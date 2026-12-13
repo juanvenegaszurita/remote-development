@@ -10,7 +10,7 @@ import { createPasswordAuth } from '../src/auth/password.js';
 import type { Database } from '../src/db/index.js';
 import { migrate } from '../src/db/migrate.js';
 import type { ProjectService } from '../src/projects/service.js';
-import { CONTENT_SECURITY_POLICY } from '../src/web/static.js';
+import { CONTENT_SECURITY_POLICY, contentSecurityPolicy } from '../src/web/static.js';
 
 const projects: ProjectService = {
   list: () => [],
@@ -57,16 +57,30 @@ afterEach(async () => {
 describe('PWA files', () => {
   it('serves the app without a session, with a strict CSP', async () => {
     for (const url of ['/', '/index.html']) {
-      const res = await app.inject({ method: 'GET', url });
+      const res = await app.inject({ method: 'GET', url, headers: { host: 'devpod.example.com' } });
       expect(res.statusCode, url).toBe(200);
       expect(res.headers['content-type']).toBe('text/html; charset=utf-8');
-      expect(res.headers['content-security-policy']).toBe(CONTENT_SECURITY_POLICY);
+      expect(res.headers['content-security-policy']).toBe(
+        CONTENT_SECURITY_POLICY.replace(
+          "connect-src 'self'",
+          "connect-src 'self' wss://devpod.example.com",
+        ),
+      );
       expect(res.headers['cache-control']).toBe('no-cache');
       expect(res.headers['x-frame-options']).toBe('DENY');
       expect(res.body).toContain('<title>DevPod</title>');
     }
     const head = await app.inject({ method: 'HEAD', url: '/' });
     expect(head.statusCode).toBe(200);
+  });
+
+  it('names only a plain Host in the CSP (older Safari needs wss:// spelled out)', () => {
+    expect(contentSecurityPolicy('DevPod.example.com:8443')).toContain(
+      "connect-src 'self' wss://devpod.example.com:8443;",
+    );
+    for (const bad of [undefined, 'x; script-src *', 'a b', 'evil.com/path', '']) {
+      expect(contentSecurityPolicy(bad)).toBe(CONTENT_SECURITY_POLICY);
+    }
   });
 
   it('caches hashed bundles forever and sends the right types', async () => {

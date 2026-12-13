@@ -30,6 +30,21 @@ export const CONTENT_SECURITY_POLICY = [
   "object-src 'none'",
 ].join('; ');
 
+const PLAIN_HOST = /^[a-z0-9.-]{1,253}(:\d{1,5})?$/i;
+
+/**
+ * The CSP for this request. Safari before 15.4 does not count wss:// as 'self', so the
+ * socket of this same host is named too. A Host header that is not a plain host name
+ * gets the policy without it.
+ */
+export function contentSecurityPolicy(host: string | undefined): string {
+  if (host === undefined || !PLAIN_HOST.test(host)) return CONTENT_SECURITY_POLICY;
+  return CONTENT_SECURITY_POLICY.replace(
+    "connect-src 'self'",
+    `connect-src 'self' wss://${host.toLowerCase()}`,
+  );
+}
+
 function listFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
@@ -63,12 +78,20 @@ export function registerWebApp(app: FastifyInstance, distDir: string): number {
         ? 'public, max-age=31536000, immutable'
         : 'no-cache',
       'last-modified': statSync(file).mtime.toUTCString(),
-      ...(isHtml ? { 'content-security-policy': CONTENT_SECURITY_POLICY } : {}),
     };
     const urls = rel === 'index.html' ? ['/', '/index.html'] : [`/${rel}`];
     for (const url of urls) {
-      app.get(url, { config: { public: true } }, async (_request, reply) =>
-        reply.headers(headers).send(body),
+      app.get(url, { config: { public: true } }, async (request, reply) =>
+        reply
+          .headers(
+            isHtml
+              ? {
+                  ...headers,
+                  'content-security-policy': contentSecurityPolicy(request.headers.host),
+                }
+              : headers,
+          )
+          .send(body),
       );
     }
   }
