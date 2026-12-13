@@ -23,7 +23,8 @@ Objetivo: crear proyectos con su repo y conversar con Claude desde escritorio y 
 
 - [x] **F1-01 Base de datos.** SQLite con migraciones: `projects`, `credentials`, `sessions`, `messages`, `workflow_runs`, `publishes`. *Listo:* migración idempotente con test.
   - *Notas:* migraciones en `apps/server/src/db/migrations.ts` (SQL en el código, una transacción por migración, registro en `schema_migrations`). El entrypoint corre `db/migrate-cli.js` antes del server; base en `DATABASE_PATH` (por defecto `/workspace/data/devpod.sqlite`). better-sqlite3 13 se compila con node-gyp: el build stage instala python3, make y g++, que no quedan en la imagen final.
-- [ ] **F1-02 Vault.** `credentials/vault.ts` cifra y descifra con AES-256-GCM y `MASTER_KEY`. *Listo:* tests de ida y vuelta y de clave incorrecta.
+- [x] **F1-02 Vault.** `credentials/vault.ts` cifra y descifra con AES-256-GCM y `MASTER_KEY`. *Listo:* tests de ida y vuelta y de clave incorrecta.
+  - *Notas:* `MASTER_KEY` son 32 bytes en base64 (`openssl rand -base64 32`) o hex. El `projectId` va como dato autenticado (AAD): un token copiado a otro proyecto no descifra. La clave vive en un campo privado `#key` y no aparece en `inspect` ni `JSON`. Falta exigir `MASTER_KEY` al arrancar: se valida en `config.ts` (F1-08).
 - [ ] **F1-03 Rutas seguras.** `projects/paths.ts` con slug validado y rechazo de `..`, symlinks y rutas absolutas. *Listo:* tests de casos maliciosos.
 - [ ] **F1-04 Alta de proyecto.** `POST /api/projects`: valida el token contra la API de GitHub (permiso de push), clona o hace `git init` + primer commit, instala Graphify y genera el grafo. *Listo:* un repo vacío y uno con código quedan listos.
 - [ ] **F1-05 Parser de stream-json.** `agent/parser.ts` convierte cada línea en eventos tipados (`text_delta`, `tool_use`, `permission_denied`, `turn_result`, `api_retry`). *Listo:* tests con fixtures `.jsonl` reales capturados en F0-05.
