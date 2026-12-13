@@ -70,6 +70,9 @@ ENV DISABLE_AUTOUPDATER=1
 # the /home/dev/.claude volume and not loosened by a cloned repo's .claude/settings.json.
 # The sandbox (bubblewrap) needs the container to run with seccomp=unconfined (F0-04).
 COPY deploy/claude-settings.json /etc/claude-code/managed-settings.json
+# GIT_ASKPASS for the server's clone/fetch/push: root-owned, so the user that runs
+# `claude` (the same as the server's) cannot replace it to catch a project token.
+COPY --chown=root:root --chmod=0755 deploy/git-askpass.sh /usr/local/libexec/devpod/git-askpass
 
 # Non-root user `dev` (reuses uid/gid 1000 from the base image's `node` user).
 RUN groupmod -n dev node \

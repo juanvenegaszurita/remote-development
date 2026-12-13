@@ -325,6 +325,7 @@ La PWA puede ejecutar comandos en tu servidor, así que trata su acceso como si 
 - **`git push` bloqueado en dos capas:** reglas de permisos (incluido `git * push*`) y, sobre todo, que el proceso `claude` nunca tiene credenciales de GitHub ni acceso de red a github.com desde el sandbox.
 - **Credenciales mínimas:** un token de GitHub por proyecto, limitado a su repo y guardado cifrado, y un token de Coolify de solo lectura.
 - **Push controlado:** `git push` está bloqueado para Claude; solo el botón Publicar empuja, y solo a `preview`.
+- **Git del servidor endurecido:** el servidor y `claude` corren con el mismo usuario, y Claude puede escribir el `.git` del proyecto. Todo git que corre el servidor (`git/exec.ts`, `runGit`) ignora la configuración global y de sistema (`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`) y desactiva hooks, fsmonitor y credential helpers (`-c core.hooksPath=/dev/null` y similares); con token, además corre sin `HOME`. El script de `GIT_ASKPASS` está en la imagen como root (`/usr/local/libexec/devpod/git-askpass`), así que ese usuario no puede reemplazarlo. Para Publicar, el push no sale de la carpeta del proyecto, donde `.git/config` (por ejemplo `url.*.insteadOf`) podría desviarlo: sale de un repo temporal limpio que trae los commits del proyecto sin token.
 - **Secretos fuera del repo:** variables en Coolify y `.env` en `.gitignore`. Claude lee lo que haya en el workspace, así que no guardes ahí claves de producción.
 - **Token OAuth:** guárdalo solo como secreto de Coolify; si se filtra, revócalo y genera otro.
 

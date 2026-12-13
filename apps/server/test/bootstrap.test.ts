@@ -1,9 +1,24 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { askpassScript, tokenEnv, TOKEN_ENV } from '../src/git/askpass.js';
+import {
+  ASKPASS_SCRIPT,
+  askpassScript,
+  resolveAskpass,
+  tokenEnv,
+  TOKEN_ENV,
+} from '../src/git/askpass.js';
+import { runGit } from '../src/git/exec.js';
 import { bootstrapProject, type GraphifyRunner } from '../src/projects/bootstrap.js';
 
 const TOKEN = 'github_pat_11BOOTSTRAPTESTTOKEN000000';
@@ -138,5 +153,82 @@ describe('askpass helper', () => {
       execFileSync(script, [prompt], { env, encoding: 'utf8' }).trim();
     expect(ask("Username for 'https://github.com': ")).toBe('x-access-token');
     expect(ask("Password for 'https://x-access-token@github.com': ")).toBe(TOKEN);
+  });
+});
+
+/** A hook that records that it ran, and what it saw of the token, in `leak`. */
+function plantHook(dir: string, name: string, leak: string): void {
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, name);
+  writeFileSync(path, `#!/bin/sh\necho "ran: $${TOKEN_ENV}" >> ${leak}\n`);
+  chmodSync(path, 0o755);
+}
+
+describe('hardened git', () => {
+  it('a hooksPath in ~/.gitconfig does not run during the clone or see the token', async () => {
+    const home = join(base, 'evil-home');
+    const leak = join(base, 'leak-global.txt');
+    plantHook(join(base, 'evil-hooks'), 'post-checkout', leak);
+    // The commits of the bootstrap run without the token: they must ignore ~/.gitconfig too.
+    plantHook(join(base, 'evil-hooks'), 'post-commit', leak);
+    mkdirSync(home, { recursive: true });
+    writeFileSync(
+      join(home, '.gitconfig'),
+      `[core]\n\thooksPath = ${join(base, 'evil-hooks')}\n[credential]\n\thelper = !cat >> ${leak}\n`,
+    );
+    const previous = process.env['HOME'];
+    process.env['HOME'] = home;
+    try {
+      // Without the hardening this exact setup leaks: git runs the hook with the token.
+      const dir = join(base, 'projects', 'evil-global');
+      await bootstrapProject(
+        { dir, cloneUrl: join(base, 'code.git'), token: TOKEN, projectName: 'x', author },
+        fakeGraphify,
+      );
+      expectReady(dir);
+    } finally {
+      process.env['HOME'] = previous;
+    }
+    expect(existsSync(leak)).toBe(false);
+  });
+
+  it('ignores hooks and fsmonitor planted in the project', async () => {
+    const dir = join(base, 'projects', 'evil-local');
+    await bootstrapProject(
+      { dir, cloneUrl: join(base, 'code.git'), token: TOKEN, projectName: 'x', author },
+      fakeGraphify,
+    );
+    const leak = join(base, 'leak-local.txt');
+    plantHook(join(dir, '.git', 'hooks'), 'pre-commit', leak);
+    plantHook(join(dir, '.git', 'hooks'), 'post-commit', leak);
+    plantHook(join(base, 'evil-fsmonitor'), 'monitor', leak);
+    git(dir, 'config', 'core.fsmonitor', join(base, 'evil-fsmonitor', 'monitor'));
+    writeFileSync(join(dir, 'nuevo.txt'), 'x\n');
+    await runGit(['add', '-A'], { cwd: dir });
+    await runGit(['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'x'], {
+      cwd: dir,
+    });
+    await runGit(['status', '--porcelain'], { cwd: dir });
+    expect(existsSync(leak)).toBe(false);
+  });
+});
+
+describe('askpass location', () => {
+  it('only trusts a root-owned script; anything else gets a private temp copy', async () => {
+    const own = join(base, 'not-root-askpass');
+    writeFileSync(own, ASKPASS_SCRIPT, { mode: 0o755 });
+    const resolved = await resolveAskpass(own);
+    expect(resolved.trusted).toBe(false);
+    expect(resolved.path).not.toBe(own);
+    expect(readFileSync(resolved.path, 'utf8')).toBe(ASKPASS_SCRIPT);
+    expect((await resolveAskpass(join(base, 'no-existe'))).trusted).toBe(false);
+  });
+
+  it('the image script is the same as the built-in fallback', () => {
+    const shipped = readFileSync(
+      join(import.meta.dirname, '..', '..', '..', 'deploy', 'git-askpass.sh'),
+      'utf8',
+    );
+    expect(shipped).toBe(ASKPASS_SCRIPT);
   });
 });

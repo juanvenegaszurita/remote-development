@@ -1,7 +1,6 @@
 import { appendFile, mkdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { tokenEnv } from '../git/askpass.js';
-import { baseEnv, run } from '../git/exec.js';
+import { baseEnv, run, runGit } from '../git/exec.js';
 
 export interface GitAuthor {
   name: string;
@@ -45,19 +44,17 @@ export async function bootstrapProject(
   const { dir, cloneUrl, token, projectName, author } = input;
   if (await exists(dir)) throw new Error('project folder already exists');
 
-  // Clone with the token only in git's environment; credential.helper is disabled so
-  // nothing is stored on disk, and the remote URL stays credential-free.
-  await run('git', ['-c', 'credential.helper=', 'clone', '--', cloneUrl, dir], {
+  // Clone with the token only in this git's environment (GIT_ASKPASS), hardened: no
+  // user/system config, hooks or credential helpers; the remote URL stays credential-free.
+  await runGit(['clone', '--', cloneUrl, dir], {
     cwd: join(dir, '..'),
-    env: baseEnv(await tokenEnv(token)),
+    token,
     timeoutMs: 10 * 60_000,
-    secrets: [token],
   });
 
   const git = (args: readonly string[]): Promise<string> =>
-    run('git', ['-c', `user.name=${author.name}`, '-c', `user.email=${author.email}`, ...args], {
+    runGit(['-c', `user.name=${author.name}`, '-c', `user.email=${author.email}`, ...args], {
       cwd: dir,
-      env: baseEnv(),
     });
 
   let initializedEmptyRepo = false;

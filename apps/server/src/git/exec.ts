@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { tokenEnv } from './askpass.js';
 
 export class GitError extends Error {
   override name = 'GitError';
@@ -57,4 +58,48 @@ export function baseEnv(extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
     GIT_TERMINAL_PROMPT: '0',
   };
   return { ...env, ...extra };
+}
+
+/**
+ * In front of every git the server runs. The server and `claude` are the same user, and
+ * Claude can write the project's .git and maybe the user's ~/.gitconfig: no hook,
+ * fsmonitor or credential helper planted there may run with the server's rights (it holds
+ * MASTER_KEY) or see a token.
+ */
+export const HARDENED_GIT_ARGS = [
+  '-c',
+  'core.hooksPath=/dev/null',
+  '-c',
+  'core.fsmonitor=false',
+  '-c',
+  'credential.helper=',
+] as const;
+
+/** Ignores the user's and the system's git config (the global one is user-writable). */
+export const HARDENED_GIT_ENV = {
+  GIT_CONFIG_GLOBAL: '/dev/null',
+  GIT_CONFIG_NOSYSTEM: '1',
+} as const;
+
+export interface GitRunOptions {
+  cwd: string;
+  /** Project token, for clone, fetch and push only. Passed via GIT_ASKPASS. */
+  token?: string | undefined;
+  timeoutMs?: number;
+}
+
+/** Runs git hardened; with a token, it lives only in this git's environment. */
+export async function runGit(args: readonly string[], options: GitRunOptions): Promise<string> {
+  const { cwd, token, timeoutMs } = options;
+  const env = baseEnv({
+    ...HARDENED_GIT_ENV,
+    // No home either: nothing like ~/.netrc or ~/.ssh near the token.
+    ...(token === undefined ? {} : { HOME: '/nonexistent', ...(await tokenEnv(token)) }),
+  });
+  return run('git', [...HARDENED_GIT_ARGS, ...args], {
+    cwd,
+    env,
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    ...(token === undefined ? {} : { secrets: [token] }),
+  });
 }

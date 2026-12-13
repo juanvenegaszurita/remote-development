@@ -8,6 +8,7 @@ import { createCloudflareAccess } from './auth/cloudflare.js';
 import { createPasswordAuth } from './auth/password.js';
 import { loadConfig } from './config.js';
 import { createGitHubClient } from './credentials/github.js';
+import { resolveAskpass } from './git/askpass.js';
 import { Vault } from './credentials/vault.js';
 import { openDatabase } from './db/index.js';
 import { bootstrapProject } from './projects/bootstrap.js';
@@ -46,6 +47,14 @@ const app = buildApp({
 
 await app.listen({ port: config.port, host: config.host });
 app.log.info({ access: auth.modes }, 'access layers on');
+const askpass = await resolveAskpass();
+if (!askpass.trusted) {
+  // Fine in development; in the image it means the root-owned script is missing.
+  app.log.warn(
+    { askpass: askpass.path },
+    'GIT_ASKPASS is not the root-owned system script: tokens are less protected',
+  );
+}
 
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.on(signal, () => {
