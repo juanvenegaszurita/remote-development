@@ -34,7 +34,14 @@ export function claudeEnv(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return env;
 }
 
+/** Claude Code session ids are UUIDs; anything else never reaches --resume. */
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const isClaudeSessionId = (value: string): boolean => SESSION_ID.test(value);
+
 export function claudeArgs(projectDir: string, resumeSessionId?: string): string[] {
+  if (resumeSessionId !== undefined && !isClaudeSessionId(resumeSessionId)) {
+    throw new Error('resume session id must be a UUID');
+  }
   // The sandbox denies /workspace/projects; each turn re-opens only its own project.
   const settings = { sandbox: { filesystem: { allowRead: [projectDir] } } };
   return [
@@ -97,6 +104,37 @@ export interface Runner {
 
 const STDERR_LIMIT = 4096;
 
+/** True while some process of the group is alive. */
+function groupAlive(pgid: number): boolean {
+  try {
+    process.kill(-pgid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * After the CLI exits, ends what it left running in its group (a dev server or a watcher
+ * started in the background): SIGTERM now, SIGKILL after the grace if anything remains.
+ */
+function reapGroup(pgid: number | undefined, graceMs: number): void {
+  if (pgid === undefined || !groupAlive(pgid)) return;
+  try {
+    process.kill(-pgid, 'SIGTERM');
+  } catch {
+    return;
+  }
+  setTimeout(() => {
+    if (!groupAlive(pgid)) return;
+    try {
+      process.kill(-pgid, 'SIGKILL');
+    } catch {
+      // Already gone.
+    }
+  }, graceMs).unref();
+}
+
 export function createRunner(options: RunnerOptions = {}): Runner {
   const {
     command = ['claude'],
@@ -155,9 +193,12 @@ export function createRunner(options: RunnerOptions = {}): Runner {
 
       const emit = (line: string): void => {
         for (const event of parser.parseLine(line)) {
-          if (event.type === 'session_init') claudeSessionId = event.claudeSessionId;
-          if (event.type === 'turn_result') {
+          // Only a UUID is kept: it goes back to the CLI as --resume on the next turn.
+          if (event.type === 'session_init' && isClaudeSessionId(event.claudeSessionId)) {
             claudeSessionId = event.claudeSessionId;
+          }
+          if (event.type === 'turn_result') {
+            if (isClaudeSessionId(event.claudeSessionId)) claudeSessionId = event.claudeSessionId;
             result = event;
           }
           onEvent(event);
@@ -183,6 +224,8 @@ export function createRunner(options: RunnerOptions = {}): Runner {
         child.on('error', (error) => {
           spawnError = error.message;
         });
+        // On exit, not close: a leftover that holds stdout open would delay close forever.
+        child.on('exit', () => reapGroup(child.pid, killGraceMs));
         child.on('close', (exitCode, signal) => {
           for (const timer of timers) clearTimeout(timer);
           lines.flush().forEach(emit);

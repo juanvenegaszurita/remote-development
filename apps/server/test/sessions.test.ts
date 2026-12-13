@@ -113,16 +113,25 @@ describe('sessions', () => {
 
   it('starts a new conversation when the stored one is gone, and says so', async () => {
     const { id } = sessions.create('p1');
-    db.prepare("UPDATE sessions SET claude_session_id = 'gone-123' WHERE id = ?").run(id);
+    const gone = '0b0b0b0b-0000-4000-8000-000000000000';
+    db.prepare('UPDATE sessions SET claude_session_id = ? WHERE id = ?').run(gone, id);
     const outcome = await sessions.send(id, 'memo:hola').done;
     expect(outcome.status).toBe('completed');
-    expect(sessions.get(id)?.claudeSessionId).not.toBe('gone-123');
+    expect(sessions.get(id)?.claudeSessionId).not.toBe(gone);
     expect(kinds(sessions.messages(id))).toEqual([
       'user:text',
       'system:notice:conversation_reset',
       'assistant:text',
       'system:turn_end',
     ]);
+  });
+
+  it('never resumes a stored id that is not a UUID', async () => {
+    const { id } = sessions.create('p1');
+    db.prepare("UPDATE sessions SET claude_session_id = '--x' WHERE id = ?").run(id);
+    const outcome = await sessions.send(id, 'memo:hola').done;
+    expect(outcome.status).toBe('completed');
+    expect(lastCallArgs('alpha')).not.toContain('--resume');
   });
 
   it('stores the turn as chat history (real fixture)', async () => {
@@ -199,6 +208,57 @@ describe('sessions', () => {
       'message',
       'turn_finished',
     ]);
+  });
+
+  it('refuses messages while the project is not ready', () => {
+    const { id } = sessions.create('p1');
+    db.prepare("UPDATE projects SET status = 'error' WHERE id = 'p1'").run();
+    expect(() => sessions.send(id, 'hola')).toThrow(
+      expect.objectContaining({ code: 'project_not_ready' }),
+    );
+    expect(sessions.messages(id)).toEqual([]);
+  });
+
+  it('after a restart, closes the turn that was running', async () => {
+    const { id } = sessions.create('p1');
+    await sessions.send(id, 'replay:explain-repo.jsonl').done;
+    // Simulate a crash mid-turn: running session, a tool card without result.
+    db.prepare("UPDATE sessions SET status = 'running' WHERE id = ?").run(id);
+    db.prepare(
+      `INSERT INTO messages (session_id, turn_id, role, content) VALUES (?, 't', 'tool', ?)`,
+    ).run(
+      id,
+      JSON.stringify({
+        kind: 'tool',
+        toolUseId: 'x',
+        name: 'Bash',
+        summary: 'ls',
+        input: {},
+        result: null,
+      }),
+    );
+    const restarted = createSessionService({
+      db,
+      paths: createProjectPaths(root),
+      runner: createRunner({
+        command: [process.execPath, FAKE],
+        env: { PATH: process.env['PATH'] },
+      }),
+      queue: new TurnQueue(),
+    });
+    expect(restarted.get(id)?.status).toBe('error');
+    const messages = restarted.messages(id);
+    expect(kinds(messages).at(-1)).toBe('system:notice:server_restarted');
+    const tool = messages.at(-2)?.content;
+    expect(tool?.kind === 'tool' && tool.result?.isError).toBe(true);
+    // A healthy session is left alone, and recovery runs once.
+    const again = createSessionService({
+      db,
+      paths: createProjectPaths(root),
+      runner: createRunner(),
+      queue: new TurnQueue(),
+    });
+    expect(again.messages(id)).toHaveLength(messages.length);
   });
 
   it('rejects empty messages and unknown sessions', () => {

@@ -5,6 +5,7 @@
 //   hang               prints an init line and waits for a signal
 //   talk:<text>        like hang, but first streams <text> as one text delta
 //   hang-ignore-sigint same, but ignores SIGINT (tests the SIGTERM escalation)
+//   orphan             starts a background `sleep` in its group, writes its pid, exits 0
 //   crash              writes to stderr and exits 1
 //   sleep:<ms>         prints init, waits <ms>, prints a result
 //   memo:<word>[:<ms>] remembers words per session (state in <cwd>/.fake-sessions) and answers
@@ -15,6 +16,8 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 
+/** Default session id: a UUID, like the real CLI's. */
+const FAKE_SESSION = 'fa4e0000-0000-4000-8000-000000000001';
 const here = new URL('.', import.meta.url).pathname;
 const record = join(process.cwd(), '.fake-claude.json');
 const signalsLog = join(process.cwd(), '.fake-claude-signals');
@@ -28,12 +31,12 @@ writeFileSync(
   JSON.stringify({ argv: process.argv.slice(2), env: process.env, prompt, cwd: process.cwd() }),
 );
 
-const init = (id = 'fake-session') =>
+const init = (id = FAKE_SESSION) =>
   JSON.stringify({ type: 'system', subtype: 'init', session_id: id, cwd: process.cwd() });
-const result = (id = 'fake-session') =>
+const result = (id = FAKE_SESSION) =>
   JSON.stringify({ type: 'result', subtype: 'success', session_id: id, result: 'listo' });
 const resumeIndex = process.argv.indexOf('--resume');
-const sessionId = resumeIndex > 0 ? process.argv[resumeIndex + 1] : 'fake-session';
+const sessionId = resumeIndex > 0 ? process.argv[resumeIndex + 1] : FAKE_SESSION;
 
 if (prompt.startsWith('replay:')) {
   const lines = readFileSync(join(here, '..', 'fixtures', prompt.slice(7).trim()), 'utf8').split(
@@ -95,6 +98,13 @@ if (prompt.startsWith('replay:')) {
   process.stdout.write(
     `${JSON.stringify({ type: 'result', subtype: 'success', session_id: id, result: answer, num_turns: 1, duration_ms: 5, total_cost_usd: 0.001 })}\n`,
   );
+  process.exit(0);
+} else if (prompt.startsWith('orphan')) {
+  const { spawn } = await import('node:child_process');
+  const child = spawn('sleep', ['60'], { stdio: 'ignore' });
+  child.unref();
+  writeFileSync(join(process.cwd(), '.fake-orphan-pid'), String(child.pid));
+  process.stdout.write(`${init(sessionId)}\n${result(sessionId)}\n`);
   process.exit(0);
 } else if (prompt.startsWith('crash')) {
   process.stderr.write(`boom with ${process.env.CLAUDE_CODE_OAUTH_TOKEN ?? 'no-token'}\n`);

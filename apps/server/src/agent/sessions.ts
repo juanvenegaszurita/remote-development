@@ -10,7 +10,7 @@ import {
 import type { ProjectPaths } from '../projects/paths.js';
 import { clipToolInput } from './parser.js';
 import type { TurnQueue } from './queue.js';
-import type { Runner, TurnHandle, TurnOutcome } from './runner.js';
+import { isClaudeSessionId, type Runner, type TurnHandle, type TurnOutcome } from './runner.js';
 
 export type SessionErrorCode =
   'project_not_found' | 'project_not_ready' | 'session_not_found' | 'empty_message';
@@ -137,6 +137,47 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
       'SELECT * FROM messages WHERE session_id = ? ORDER BY id',
     ),
   };
+
+  /**
+   * A restart kills the running CLI. Its session would stay 'running' and its tool cards
+   * "in progress" forever: close them, and say what happened.
+   */
+  function recoverInterrupted(): void {
+    const interrupted = db
+      .prepare<[], { id: string }>("SELECT id FROM sessions WHERE status = 'running'")
+      .all();
+    if (interrupted.length === 0) return;
+    const toolRows = db.prepare<[string], MessageRow>(
+      "SELECT * FROM messages WHERE session_id = ? AND role = 'tool' ORDER BY id",
+    );
+    db.transaction(() => {
+      for (const { id } of interrupted) {
+        for (const row of toolRows.all(id)) {
+          const content = messageContentSchema.parse(JSON.parse(row.content));
+          if (content.kind !== 'tool' || content.result !== null) continue;
+          content.result = {
+            isError: true,
+            output: '(interrumpida por un reinicio)',
+            truncated: false,
+          };
+          q.updateMessage.run(JSON.stringify(content), row.id);
+        }
+        q.insertMessage.run(
+          id,
+          null,
+          'system',
+          JSON.stringify({
+            kind: 'notice',
+            level: 'warning',
+            code: 'server_restarted',
+            message: 'El servidor se reinició mientras corría un turno; ese turno se cortó.',
+          } satisfies MessageContent),
+        );
+        q.setStatus.run('error', id);
+      }
+    })();
+  }
+  recoverInterrupted();
 
   function emit(sessionId: string, event: SessionEvent): void {
     for (const listener of listeners.get(sessionId) ?? []) {
@@ -275,9 +316,11 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
 
     try {
       // Read at run time: a message queued during the first turn resumes the id it produced.
-      let outcome = await attempt(session.claude_session_id);
+      const stored = session.claude_session_id;
+      const resumed = stored !== null && isClaudeSessionId(stored) ? stored : null;
+      let outcome = await attempt(resumed);
       if (
-        session.claude_session_id !== null &&
+        resumed !== null &&
         outcome.status === 'failed' &&
         MISSING_CONVERSATION.test(outcome.stderr)
       ) {
@@ -345,6 +388,11 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
     send(sessionId, text) {
       const session = mustSession(sessionId);
       if (text.trim() === '') throw new SessionError('empty_message', 'message is empty');
+      // A project being re-created or that failed has no folder to run in.
+      const project = q.project.get(session.project_id);
+      if (!project) throw new SessionError('project_not_found', 'project not found');
+      if (project.status !== 'ready')
+        throw new SessionError('project_not_ready', 'project is not ready');
       const turnId = randomUUID();
       addMessage(sessionId, turnId, 'user', { kind: 'text', text });
       // Announce before enqueueing: an idle queue starts the job synchronously.

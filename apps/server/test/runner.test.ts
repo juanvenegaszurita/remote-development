@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { StreamEvent } from '@devpod/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { claudeEnv, createRunner, type RunnerOptions } from '../src/agent/runner.js';
+import { claudeArgs, claudeEnv, createRunner, type RunnerOptions } from '../src/agent/runner.js';
 
 const FAKE = join(import.meta.dirname, 'helpers', 'fake-claude.mjs');
 const OAUTH = 'sk-ant-oat01-FAKEOAUTHTOKEN';
@@ -82,9 +82,16 @@ describe('runTurn', () => {
   });
 
   it('adds --resume with the session id', async () => {
-    const { outcome } = await run('hola', {}, 'abc-123');
-    expect(call().argv.slice(-2)).toEqual(['--resume', 'abc-123']);
-    expect(outcome.claudeSessionId).toBe('abc-123');
+    const id = '3f2b1c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
+    const { outcome } = await run('hola', {}, id);
+    expect(call().argv.slice(-2)).toEqual(['--resume', id]);
+    expect(outcome.claudeSessionId).toBe(id);
+  });
+
+  it('refuses a --resume that is not a UUID (it could be read as a flag)', () => {
+    for (const bad of ['--dangerously-skip-permissions', 'abc-123', '', ' x']) {
+      expect(() => claudeArgs('/workspace/projects/a', bad)).toThrow(/UUID/);
+    }
   });
 
   it('passes the OAuth token and none of the server secrets', async () => {
@@ -136,8 +143,24 @@ describe('runTurn', () => {
     });
     const outcome = await handle.done;
     expect(outcome.status).toBe('stopped');
-    expect(outcome.claudeSessionId).toBe('fake-session');
+    expect(outcome.claudeSessionId).toBe('fa4e0000-0000-4000-8000-000000000001');
     expect(readFileSync(join(dir, '.fake-claude-signals'), 'utf8')).toBe('SIGINT\n');
+  });
+
+  it('ends the processes the CLI left running in the background', async () => {
+    const { outcome } = await run('orphan');
+    expect(outcome.status).toBe('completed');
+    const pid = Number(readFileSync(join(dir, '.fake-orphan-pid'), 'utf8'));
+    const alive = () => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    for (let i = 0; i < 50 && alive(); i++) await new Promise((r) => setTimeout(r, 20));
+    expect(alive()).toBe(false);
   });
 
   it('escalates to SIGTERM when SIGINT is ignored', async () => {
