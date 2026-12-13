@@ -213,9 +213,14 @@ devpod/
 | Evento | Dirección | Contenido |
 | --- | --- | --- |
 | `user_message` | PWA → servidor | Texto del mensaje |
+| `session_init` | Servidor → PWA | Inicio del turno: modelo, versión del CLI, sandbox activo, `apiKeySource` (`none` = suscripción) |
 | `text_delta` | Servidor → PWA | Fragmento de respuesta en streaming |
-| `tool_use` | Servidor → PWA | Herramienta, archivo o comando que usa Claude |
+| `tool_use` | Servidor → PWA | Herramienta, archivo o comando que usa Claude, con un resumen de una línea |
+| `tool_result` | Servidor → PWA | Resultado de la herramienta (salida truncada a 4000 caracteres, error o no) |
 | `permission_denied` | Servidor → PWA | Acción bloqueada por las reglas, para que la autorices y reintentes |
+| `sandbox_unavailable` | Servidor → PWA | Bash no pudo iniciar el sandbox: todos los comandos fallarán hasta arreglar el pod |
+| `api_retry` | Servidor → PWA | Reintento de la API de Anthropic (intento, espera, código) |
+| `rate_limit` | Servidor → PWA | Estado de la cuota de la suscripción (permitido o no, cuándo se renueva) |
 | `turn_result` | Servidor → PWA | Fin del turno, costo estimado, session\_id |
 | `diff_updated` | Servidor → PWA | Resumen de archivos cambiados (+/− por archivo) |
 | `deploy_status` | Servidor → PWA | building, running o failed, con la URL |
