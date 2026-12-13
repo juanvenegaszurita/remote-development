@@ -195,6 +195,7 @@ devpod/
 | `PATCH /api/projects/:id` | Cambia token, rama de preview, app de Coolify o modo de flujo |
 | `DELETE /api/projects/:id` | Archiva el proyecto y borra su token |
 | `POST /api/projects/:id/sessions` | Crea una sesión de chat en el proyecto |
+| `GET /api/projects/:id/sessions` | Lista las sesiones del proyecto |
 | `GET /api/sessions/:id/messages` | Historial del chat |
 | `POST /api/sessions/:id/stop` | Detiene el turno en curso (SIGINT al CLI) |
 | `POST /api/projects/:id/workflows` | Inicia una feature Spec-Driven con su descripción |

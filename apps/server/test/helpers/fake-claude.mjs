@@ -6,8 +6,12 @@
 //   hang-ignore-sigint same, but ignores SIGINT (tests the SIGTERM escalation)
 //   crash              writes to stderr and exits 1
 //   sleep:<ms>         prints init, waits <ms>, prints a result
+//   memo:<word>[:<ms>] remembers words per session (state in <cwd>/.fake-sessions) and answers
+//                      with the words of earlier turns; --resume of an unknown id fails like
+//                      the real CLI 2.1.332 ("No conversation found with session ID")
 // Every call is recorded in <cwd>/.fake-claude.json (argv, env, prompt, signals).
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 
 const here = new URL('.', import.meta.url).pathname;
@@ -50,6 +54,32 @@ if (prompt.startsWith('replay:')) {
   }
   process.stdout.write(`${init(sessionId)}\n`);
   setInterval(() => undefined, 1000);
+} else if (prompt.startsWith('memo:')) {
+  const [, word, delay] = prompt.trim().split(':');
+  const dir = join(process.cwd(), '.fake-sessions');
+  mkdirSync(dir, { recursive: true });
+  const resumed = resumeIndex > 0 ? process.argv[resumeIndex + 1] : undefined;
+  if (resumed && !existsSync(join(dir, `${resumed}.json`))) {
+    process.stdout.write(
+      `${JSON.stringify({ type: 'result', subtype: 'error_during_execution', is_error: true, num_turns: 0, session_id: resumed, result: '' })}\n`,
+    );
+    process.stderr.write(`No conversation found with session ID: ${resumed}\n`);
+    process.exit(1);
+  }
+  const id = resumed ?? randomUUID();
+  const file = join(dir, `${id}.json`);
+  const words = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : [];
+  process.stdout.write(`${init(id)}\n`);
+  if (delay) await new Promise((resolve) => setTimeout(resolve, Number(delay)));
+  const answer = words.length > 0 ? `recuerdo: ${words.join(', ')}` : 'no recuerdo nada';
+  process.stdout.write(
+    `${JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: answer } }, api_message_id: `m-${randomUUID()}` })}\n`,
+  );
+  writeFileSync(file, JSON.stringify([...words, word]));
+  process.stdout.write(
+    `${JSON.stringify({ type: 'result', subtype: 'success', session_id: id, result: answer, num_turns: 1, duration_ms: 5, total_cost_usd: 0.001 })}\n`,
+  );
+  process.exit(0);
 } else if (prompt.startsWith('crash')) {
   process.stderr.write(`boom with ${process.env.CLAUDE_CODE_OAUTH_TOKEN ?? 'no-token'}\n`);
   process.exit(1);

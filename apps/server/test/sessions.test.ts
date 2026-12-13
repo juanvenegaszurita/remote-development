@@ -1,0 +1,254 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import BetterSqlite3 from 'better-sqlite3';
+import { messageDtoSchema, sessionDtoSchema, type MessageDto } from '@devpod/shared';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { TurnQueue } from '../src/agent/queue.js';
+import { createRunner } from '../src/agent/runner.js';
+import {
+  createSessionService,
+  SessionError,
+  type SessionEvent,
+  type SessionService,
+} from '../src/agent/sessions.js';
+import { buildApp } from '../src/app.js';
+import type { Database } from '../src/db/index.js';
+import { migrate } from '../src/db/migrate.js';
+import { createProjectPaths } from '../src/projects/paths.js';
+import type { ProjectService } from '../src/projects/service.js';
+
+const FAKE = join(import.meta.dirname, 'helpers', 'fake-claude.mjs');
+
+let root: string;
+let db: Database;
+let sessions: SessionService;
+
+function addProject(id: string, slug: string, status = 'ready'): string {
+  db.prepare(
+    "INSERT INTO projects (id, slug, name, repo_url, status) VALUES (?, ?, ?, 'u', ?)",
+  ).run(id, slug, slug, status);
+  mkdirSync(join(root, slug), { recursive: true });
+  return join(root, slug);
+}
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'devpod-sessions-'));
+  db = new BetterSqlite3(':memory:');
+  db.pragma('foreign_keys = ON');
+  migrate(db);
+  sessions = createSessionService({
+    db,
+    paths: createProjectPaths(root),
+    runner: createRunner({ command: [process.execPath, FAKE], env: { PATH: process.env['PATH'] } }),
+    queue: new TurnQueue(),
+  });
+  addProject('p1', 'alpha');
+});
+
+afterEach(() => {
+  db.close();
+  rmSync(root, { recursive: true, force: true });
+});
+
+const kinds = (messages: MessageDto[]) =>
+  messages.map(
+    (m) => `${m.role}:${m.content.kind}${m.content.kind === 'notice' ? `:${m.content.code}` : ''}`,
+  );
+
+const lastCallArgs = (slug: string): string[] =>
+  (JSON.parse(readFileSync(join(root, slug, '.fake-claude.json'), 'utf8')) as { argv: string[] })
+    .argv;
+
+describe('sessions', () => {
+  it('creates sessions only in ready projects', () => {
+    const session = sessionDtoSchema.parse(sessions.create('p1', 'Primera'));
+    expect(session).toMatchObject({
+      projectId: 'p1',
+      title: 'Primera',
+      status: 'idle',
+      claudeSessionId: null,
+    });
+    addProject('p2', 'beta', 'creating');
+    expect(() => sessions.create('p2')).toThrow(SessionError);
+    expect(() => sessions.create('nope')).toThrow(/project not found/);
+  });
+
+  it('saves the session id of the first turn and resumes it: Claude remembers', async () => {
+    const { id } = sessions.create('p1');
+    const first = await sessions.send(id, 'memo:albaricoque').done;
+    expect(first.status).toBe('completed');
+    expect(lastCallArgs('alpha')).not.toContain('--resume');
+    const claudeId = sessions.get(id)?.claudeSessionId;
+    expect(claudeId).toBe(first.claudeSessionId);
+    expect(claudeId).toMatch(/^[0-9a-f-]{36}$/);
+
+    const second = await sessions.send(id, 'memo:pera').done;
+    expect(lastCallArgs('alpha').slice(-2)).toEqual(['--resume', claudeId]);
+    expect(second.result?.result).toBe('recuerdo: albaricoque');
+    const third = await sessions.send(id, 'memo:uva').done;
+    expect(third.result?.result).toBe('recuerdo: albaricoque, pera');
+    expect(sessions.get(id)?.claudeSessionId).toBe(claudeId);
+  });
+
+  it('a message sent while the first turn runs resumes the id that turn produced', async () => {
+    const { id } = sessions.create('p1');
+    const first = sessions.send(id, 'memo:uno:300');
+    const second = sessions.send(id, 'memo:dos');
+    expect([first.position, second.position]).toEqual([0, 1]);
+    const [a, b] = await Promise.all([first.done, second.done]);
+    expect(b.claudeSessionId).toBe(a.claudeSessionId);
+    expect(b.result?.result).toBe('recuerdo: uno');
+  });
+
+  it('two sessions of the same project keep separate conversations', async () => {
+    const s1 = sessions.create('p1');
+    const s2 = sessions.create('p1');
+    await sessions.send(s1.id, 'memo:rojo').done;
+    await sessions.send(s2.id, 'memo:azul').done;
+    expect((await sessions.send(s1.id, 'memo:x').done).result?.result).toBe('recuerdo: rojo');
+    expect((await sessions.send(s2.id, 'memo:y').done).result?.result).toBe('recuerdo: azul');
+  });
+
+  it('starts a new conversation when the stored one is gone, and says so', async () => {
+    const { id } = sessions.create('p1');
+    db.prepare("UPDATE sessions SET claude_session_id = 'gone-123' WHERE id = ?").run(id);
+    const outcome = await sessions.send(id, 'memo:hola').done;
+    expect(outcome.status).toBe('completed');
+    expect(sessions.get(id)?.claudeSessionId).not.toBe('gone-123');
+    expect(kinds(sessions.messages(id))).toEqual([
+      'user:text',
+      'system:notice:conversation_reset',
+      'assistant:text',
+      'system:turn_end',
+    ]);
+  });
+
+  it('stores the turn as chat history (real fixture)', async () => {
+    const { id } = sessions.create('p1');
+    await sessions.send(id, 'replay:explain-repo.jsonl').done;
+    const history = sessions.messages(id);
+    for (const message of history) expect(() => messageDtoSchema.parse(message)).not.toThrow();
+    expect(kinds(history)).toEqual([
+      'user:text',
+      'tool:tool',
+      'tool:tool',
+      'assistant:text',
+      'system:turn_end',
+    ]);
+    const tool = history[1]?.content;
+    expect(tool?.kind === 'tool' && tool.result?.output).toContain('README.md');
+    expect(history.at(-1)?.content).toEqual({
+      kind: 'turn_end',
+      status: 'completed',
+      durationMs: 8481,
+      numTurns: 3,
+      costUsd: 0.0425503,
+    });
+    expect(new Set(history.map((m) => m.turnId)).size).toBe(1);
+    expect(sessions.get(id)).toMatchObject({
+      status: 'idle',
+      claudeSessionId: '6361a41b-5d19-4228-baeb-7c99e68eb18a',
+    });
+  });
+
+  it('records denials and a broken sandbox as notices', async () => {
+    const { id } = sessions.create('p1');
+    await sessions.send(id, 'replay:git-push-denied.jsonl').done;
+    expect(kinds(sessions.messages(id))).toContain('system:notice:permission_denied');
+
+    const other = sessions.create('p1');
+    const outcome = await sessions.send(other.id, 'replay:explain-sandbox-unavailable.jsonl').done;
+    expect(outcome.status).toBe('sandbox_unavailable');
+    expect(kinds(sessions.messages(other.id))).toContain('system:notice:sandbox_unavailable');
+    expect(sessions.get(other.id)?.status).toBe('error');
+  });
+
+  it('stop() ends the running turn as stopped', async () => {
+    const { id } = sessions.create('p1');
+    expect(sessions.stop(id)).toBe(false);
+    const sent = sessions.send(id, 'hang');
+    const unsubscribe = sessions.subscribe(id, (event) => {
+      if (event.type === 'stream' && event.event.type === 'session_init') sessions.stop(id);
+    });
+    const outcome = await sent.done;
+    unsubscribe();
+    expect(outcome.status).toBe('stopped');
+    expect(sessions.messages(id).at(-1)?.content).toMatchObject({
+      kind: 'turn_end',
+      status: 'stopped',
+    });
+    expect(sessions.get(id)?.status).toBe('idle');
+  });
+
+  it('notifies subscribers in order', async () => {
+    const { id } = sessions.create('p1');
+    const seen: SessionEvent['type'][] = [];
+    sessions.subscribe(id, (event) => {
+      if (seen.at(-1) !== event.type) seen.push(event.type);
+    });
+    await sessions.send(id, 'memo:hola').done;
+    // user message, queued, started, streamed events, then the stored assistant text and
+    // turn_end (consecutive duplicates collapsed), finished.
+    expect(seen).toEqual([
+      'message',
+      'turn_queued',
+      'turn_started',
+      'stream',
+      'message',
+      'turn_finished',
+    ]);
+  });
+
+  it('rejects empty messages and unknown sessions', () => {
+    const { id } = sessions.create('p1');
+    expect(() => sessions.send(id, '   ')).toThrow(/empty/);
+    expect(() => sessions.send('nope', 'x')).toThrow(/session not found/);
+  });
+});
+
+describe('session routes', () => {
+  const projects: ProjectService = {
+    list: () => [],
+    get: () => undefined,
+    create: () => Promise.reject(new Error('x')),
+  };
+  const app = () => buildApp({ projects, sessions });
+
+  it('POST /api/projects/:id/sessions', async () => {
+    const res = await app().inject({
+      method: 'POST',
+      url: '/api/projects/p1/sessions',
+      payload: { title: 'Chat' },
+    });
+    expect(res.statusCode).toBe(201);
+    expect(sessionDtoSchema.parse(res.json())).toMatchObject({ title: 'Chat' });
+    expect(
+      (await app().inject({ method: 'POST', url: '/api/projects/nope/sessions' })).statusCode,
+    ).toBe(404);
+    addProject('p3', 'gamma', 'error');
+    const notReady = await app().inject({ method: 'POST', url: '/api/projects/p3/sessions' });
+    expect(notReady.statusCode).toBe(409);
+    expect(notReady.json()).toMatchObject({ error: 'project_not_ready' });
+  });
+
+  it('GET /api/sessions/:id/messages and POST /api/sessions/:id/stop', async () => {
+    const { id } = sessions.create('p1');
+    await sessions.send(id, 'memo:hola').done;
+    const res = await app().inject({ method: 'GET', url: `/api/sessions/${id}/messages` });
+    expect(res.statusCode).toBe(200);
+    expect((res.json() as unknown[]).map((m) => messageDtoSchema.parse(m).role)).toEqual([
+      'user',
+      'assistant',
+      'system',
+    ]);
+    expect(
+      (await app().inject({ method: 'GET', url: '/api/sessions/nope/messages' })).statusCode,
+    ).toBe(404);
+    const stop = await app().inject({ method: 'POST', url: `/api/sessions/${id}/stop` });
+    expect(stop.json()).toEqual({ stopped: false });
+    expect(
+      (await app().inject({ method: 'POST', url: '/api/sessions/nope/stop' })).statusCode,
+    ).toBe(404);
+  });
+});

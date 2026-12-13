@@ -1,9 +1,12 @@
 import Fastify, { type FastifyInstance } from 'fastify';
+import type { SessionService } from './agent/sessions.js';
 import type { ProjectService } from './projects/service.js';
 import { registerProjectRoutes } from './routes/projects.js';
+import { registerSessionRoutes } from './routes/sessions.js';
 
 export interface AppDeps {
   projects: ProjectService;
+  sessions?: SessionService;
   logger?: boolean;
 }
 
@@ -15,6 +18,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   app.get('/api/health', async () => ({ status: 'ok' }));
   registerProjectRoutes(app, deps.projects);
+  if (deps.sessions) registerSessionRoutes(app, deps.sessions);
 
   app.setErrorHandler((error, request, reply) => {
     const statusCode =

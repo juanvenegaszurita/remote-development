@@ -1,0 +1,65 @@
+import { z } from 'zod';
+
+export const sessionStatusSchema = z.enum(['idle', 'running', 'error']);
+export type SessionStatus = z.infer<typeof sessionStatusSchema>;
+
+export const sessionDtoSchema = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  title: z.string().nullable(),
+  status: sessionStatusSchema,
+  /** Claude's own session id; null until the first turn finishes. */
+  claudeSessionId: z.string().nullable(),
+  createdAt: z.string(),
+  lastTurnAt: z.string().nullable(),
+});
+export type SessionDto = z.infer<typeof sessionDtoSchema>;
+
+export const createSessionInputSchema = z.object({
+  title: z.string().trim().min(1).max(120).optional(),
+});
+
+export const turnStatusSchema = z.enum(['completed', 'failed', 'stopped', 'sandbox_unavailable']);
+export type TurnStatus = z.infer<typeof turnStatusSchema>;
+
+/** What a stored chat message holds, by kind. */
+export const messageContentSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('text'), text: z.string() }),
+  z.object({
+    kind: z.literal('tool'),
+    toolUseId: z.string(),
+    name: z.string(),
+    summary: z.string(),
+    input: z.record(z.string(), z.unknown()),
+    result: z
+      .object({ isError: z.boolean(), output: z.string(), truncated: z.boolean() })
+      .nullable(),
+  }),
+  z.object({
+    kind: z.literal('notice'),
+    level: z.enum(['info', 'warning', 'error']),
+    code: z.string(),
+    /** In Spanish, ready for the UI. */
+    message: z.string(),
+  }),
+  z.object({
+    kind: z.literal('turn_end'),
+    status: turnStatusSchema,
+    durationMs: z.number().nullable(),
+    numTurns: z.number().nullable(),
+    costUsd: z.number().nullable(),
+  }),
+]);
+export type MessageContent = z.infer<typeof messageContentSchema>;
+
+export const messageRoleSchema = z.enum(['user', 'assistant', 'tool', 'system']);
+
+export const messageDtoSchema = z.object({
+  id: z.number().int(),
+  sessionId: z.string(),
+  turnId: z.string().nullable(),
+  role: messageRoleSchema,
+  content: messageContentSchema,
+  createdAt: z.string(),
+});
+export type MessageDto = z.infer<typeof messageDtoSchema>;

@@ -1,4 +1,7 @@
 import { mkdir } from 'node:fs/promises';
+import { TurnQueue } from './agent/queue.js';
+import { createRunner } from './agent/runner.js';
+import { createSessionService } from './agent/sessions.js';
 import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
 import { createGitHubClient } from './credentials/github.js';
@@ -12,12 +15,14 @@ const config = loadConfig();
 await mkdir(config.projectsRoot, { recursive: true });
 
 const db = openDatabase(config.databasePath);
+const paths = createProjectPaths(config.projectsRoot);
 const app = buildApp({
   logger: true,
+  sessions: createSessionService({ db, paths, runner: createRunner(), queue: new TurnQueue() }),
   projects: createProjectService({
     db,
     vault: new Vault(config.masterKey),
-    paths: createProjectPaths(config.projectsRoot),
+    paths,
     github: createGitHubClient(),
     bootstrap: (input) => bootstrapProject(input),
     author: config.gitAuthor,

@@ -1,0 +1,367 @@
+import { randomUUID } from 'node:crypto';
+import type { Database } from 'better-sqlite3';
+import {
+  messageContentSchema,
+  type MessageContent,
+  type MessageDto,
+  type SessionDto,
+  type StreamEvent,
+} from '@devpod/shared';
+import type { ProjectPaths } from '../projects/paths.js';
+import type { TurnQueue } from './queue.js';
+import type { Runner, TurnHandle, TurnOutcome } from './runner.js';
+
+export type SessionErrorCode =
+  'project_not_found' | 'project_not_ready' | 'session_not_found' | 'empty_message';
+
+export class SessionError extends Error {
+  override name = 'SessionError';
+  constructor(
+    readonly code: SessionErrorCode,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** Everything a subscriber (the WebSocket in F1-08) receives for a session. */
+export type SessionEvent =
+  | { type: 'turn_queued'; turnId: string; position: number }
+  | { type: 'turn_started'; turnId: string }
+  | { type: 'stream'; turnId: string; event: StreamEvent }
+  | { type: 'message'; message: MessageDto }
+  | { type: 'turn_finished'; turnId: string; outcome: TurnOutcome };
+
+export interface SendResult {
+  turnId: string;
+  /** 0 = runs now; n = n turns of this project ahead of it. */
+  position: number;
+  done: Promise<TurnOutcome>;
+}
+
+export interface SessionService {
+  create(projectId: string, title?: string): SessionDto;
+  get(sessionId: string): SessionDto | undefined;
+  listForProject(projectId: string): SessionDto[];
+  messages(sessionId: string): MessageDto[];
+  send(sessionId: string, text: string): SendResult;
+  /** Stops the running turn of this session. Returns false if it has none. */
+  stop(sessionId: string): boolean;
+  subscribe(sessionId: string, listener: (event: SessionEvent) => void): () => void;
+}
+
+export interface SessionServiceDeps {
+  db: Database;
+  paths: ProjectPaths;
+  runner: Runner;
+  queue: TurnQueue;
+}
+
+interface SessionRow {
+  id: string;
+  project_id: string;
+  title: string | null;
+  status: SessionDto['status'];
+  claude_session_id: string | null;
+  created_at: string;
+  last_turn_at: string | null;
+}
+
+interface MessageRow {
+  id: number;
+  session_id: string;
+  turn_id: string | null;
+  role: MessageDto['role'];
+  content: string;
+  created_at: string;
+}
+
+const MISSING_CONVERSATION = /No conversation found with session ID/;
+
+const toSessionDto = (row: SessionRow): SessionDto => ({
+  id: row.id,
+  projectId: row.project_id,
+  title: row.title,
+  status: row.status,
+  claudeSessionId: row.claude_session_id,
+  createdAt: row.created_at,
+  lastTurnAt: row.last_turn_at,
+});
+
+const toMessageDto = (row: MessageRow): MessageDto => ({
+  id: row.id,
+  sessionId: row.session_id,
+  turnId: row.turn_id,
+  role: row.role,
+  content: messageContentSchema.parse(JSON.parse(row.content)),
+  createdAt: row.created_at,
+});
+
+const NOW = `strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`;
+
+export function createSessionService(deps: SessionServiceDeps): SessionService {
+  const { db, paths, runner, queue } = deps;
+  const listeners = new Map<string, Set<(event: SessionEvent) => void>>();
+  /** Running turn per session. */
+  const running = new Map<string, { turnId: string; handle: TurnHandle }>();
+
+  const q = {
+    project: db.prepare<[string], { slug: string; status: string }>(
+      'SELECT slug, status FROM projects WHERE id = ?',
+    ),
+    insertSession: db.prepare('INSERT INTO sessions (id, project_id, title) VALUES (?, ?, ?)'),
+    session: db.prepare<[string], SessionRow>('SELECT * FROM sessions WHERE id = ?'),
+    sessionsOf: db.prepare<[string], SessionRow>(
+      'SELECT * FROM sessions WHERE project_id = ? ORDER BY created_at DESC, rowid DESC',
+    ),
+    setStatus: db.prepare(`UPDATE sessions SET status = ?, updated_at = ${NOW} WHERE id = ?`),
+    finishTurn: db.prepare(
+      `UPDATE sessions SET status = ?, claude_session_id = COALESCE(?, claude_session_id),
+         last_turn_at = ${NOW}, updated_at = ${NOW} WHERE id = ?`,
+    ),
+    clearClaudeSession: db.prepare('UPDATE sessions SET claude_session_id = NULL WHERE id = ?'),
+    insertMessage: db.prepare<[string, string | null, string, string]>(
+      'INSERT INTO messages (session_id, turn_id, role, content) VALUES (?, ?, ?, ?)',
+    ),
+    updateMessage: db.prepare<[string, number]>('UPDATE messages SET content = ? WHERE id = ?'),
+    message: db.prepare<[number], MessageRow>('SELECT * FROM messages WHERE id = ?'),
+    messages: db.prepare<[string], MessageRow>(
+      'SELECT * FROM messages WHERE session_id = ? ORDER BY id',
+    ),
+  };
+
+  function emit(sessionId: string, event: SessionEvent): void {
+    for (const listener of listeners.get(sessionId) ?? []) {
+      try {
+        listener(event);
+      } catch {
+        // A broken subscriber must not break the turn.
+      }
+    }
+  }
+
+  function addMessage(
+    sessionId: string,
+    turnId: string | null,
+    role: MessageDto['role'],
+    content: MessageContent,
+  ): number {
+    const info = q.insertMessage.run(sessionId, turnId, role, JSON.stringify(content));
+    const id = Number(info.lastInsertRowid);
+    publishMessage(sessionId, id);
+    return id;
+  }
+
+  function publishMessage(sessionId: string, id: number): void {
+    const row = q.message.get(id);
+    if (row) emit(sessionId, { type: 'message', message: toMessageDto(row) });
+  }
+
+  function mustSession(sessionId: string): SessionRow {
+    const row = q.session.get(sessionId);
+    if (!row) throw new SessionError('session_not_found', 'session not found');
+    return row;
+  }
+
+  /** Persists the stream of one turn as chat messages, in order. */
+  function recorder(sessionId: string, turnId: string) {
+    let pending: { messageId: string; text: string } | null = null;
+    const tools = new Map<
+      string,
+      { rowId: number; content: Extract<MessageContent, { kind: 'tool' }> }
+    >();
+
+    const flush = (): void => {
+      if (pending && pending.text.trim() !== '') {
+        addMessage(sessionId, turnId, 'assistant', { kind: 'text', text: pending.text });
+      }
+      pending = null;
+    };
+
+    return {
+      flush,
+      onEvent(event: StreamEvent): void {
+        switch (event.type) {
+          case 'text_delta':
+            if (pending && pending.messageId !== event.messageId) flush();
+            pending ??= { messageId: event.messageId, text: '' };
+            pending.text += event.text;
+            break;
+          case 'tool_use': {
+            flush();
+            const content: Extract<MessageContent, { kind: 'tool' }> = {
+              kind: 'tool',
+              toolUseId: event.toolUseId,
+              name: event.name,
+              summary: event.summary,
+              input: event.input,
+              result: null,
+            };
+            tools.set(event.toolUseId, {
+              rowId: addMessage(sessionId, turnId, 'tool', content),
+              content,
+            });
+            break;
+          }
+          case 'tool_result': {
+            const tool = tools.get(event.toolUseId);
+            if (!tool) break;
+            tool.content.result = {
+              isError: event.isError,
+              output: event.output,
+              truncated: event.truncated,
+            };
+            q.updateMessage.run(JSON.stringify(tool.content), tool.rowId);
+            publishMessage(sessionId, tool.rowId);
+            break;
+          }
+          case 'permission_denied':
+            flush();
+            addMessage(sessionId, turnId, 'system', {
+              kind: 'notice',
+              level: 'warning',
+              code: 'permission_denied',
+              message: `Las reglas bloquearon ${event.toolName}: ${event.summary}`,
+            });
+            break;
+          case 'sandbox_unavailable':
+            flush();
+            addMessage(sessionId, turnId, 'system', {
+              kind: 'notice',
+              level: 'error',
+              code: 'sandbox_unavailable',
+              message:
+                'El sandbox de Bash no pudo iniciarse en el pod, así que se detuvo el turno. Revisa el security_opt del contenedor.',
+            });
+            break;
+          default:
+            break;
+        }
+      },
+    };
+  }
+
+  async function runTurn(sessionId: string, turnId: string, text: string): Promise<TurnOutcome> {
+    const session = mustSession(sessionId);
+    const project = q.project.get(session.project_id);
+    if (!project) throw new SessionError('project_not_found', 'project not found');
+    const projectDir = paths.projectDir(project.slug);
+
+    q.setStatus.run('running', sessionId);
+    emit(sessionId, { type: 'turn_started', turnId });
+
+    const attempt = (resumeSessionId: string | null): Promise<TurnOutcome> => {
+      const record = recorder(sessionId, turnId);
+      const handle = runner.runTurn({
+        projectDir,
+        prompt: text,
+        resumeSessionId: resumeSessionId ?? undefined,
+        onEvent: (event) => {
+          record.onEvent(event);
+          emit(sessionId, { type: 'stream', turnId, event });
+        },
+      });
+      running.set(sessionId, { turnId, handle });
+      return handle.done.finally(() => record.flush());
+    };
+
+    try {
+      // Read at run time: a message queued during the first turn resumes the id it produced.
+      let outcome = await attempt(session.claude_session_id);
+      if (
+        session.claude_session_id !== null &&
+        outcome.status === 'failed' &&
+        MISSING_CONVERSATION.test(outcome.stderr)
+      ) {
+        q.clearClaudeSession.run(sessionId);
+        addMessage(sessionId, turnId, 'system', {
+          kind: 'notice',
+          level: 'warning',
+          code: 'conversation_reset',
+          message:
+            'La conversación anterior ya no estaba guardada en el pod; este mensaje empezó una conversación nueva.',
+        });
+        outcome = await attempt(null);
+      }
+
+      if (outcome.status === 'failed') {
+        addMessage(sessionId, turnId, 'system', {
+          kind: 'notice',
+          level: 'error',
+          code: 'turn_failed',
+          message: `El turno falló${outcome.error ? `: ${outcome.error}` : outcome.stderr ? `: ${outcome.stderr.trim().split('\n').at(-1) ?? ''}` : '.'}`,
+        });
+      }
+      addMessage(sessionId, turnId, 'system', {
+        kind: 'turn_end',
+        status: outcome.status,
+        durationMs: outcome.result?.durationMs ?? null,
+        numTurns: outcome.result?.numTurns ?? null,
+        costUsd: outcome.result?.costUsd ?? null,
+      });
+      q.finishTurn.run(
+        outcome.status === 'failed' || outcome.status === 'sandbox_unavailable' ? 'error' : 'idle',
+        outcome.claudeSessionId,
+        sessionId,
+      );
+      emit(sessionId, { type: 'turn_finished', turnId, outcome });
+      return outcome;
+    } finally {
+      running.delete(sessionId);
+    }
+  }
+
+  return {
+    create(projectId, title) {
+      const project = q.project.get(projectId);
+      if (!project) throw new SessionError('project_not_found', 'project not found');
+      if (project.status !== 'ready')
+        throw new SessionError('project_not_ready', 'project is not ready');
+      const id = randomUUID();
+      q.insertSession.run(id, projectId, title ?? null);
+      return toSessionDto(mustSession(id));
+    },
+
+    get: (sessionId) => {
+      const row = q.session.get(sessionId);
+      return row ? toSessionDto(row) : undefined;
+    },
+
+    listForProject: (projectId) => q.sessionsOf.all(projectId).map(toSessionDto),
+
+    messages(sessionId) {
+      mustSession(sessionId);
+      return q.messages.all(sessionId).map(toMessageDto);
+    },
+
+    send(sessionId, text) {
+      const session = mustSession(sessionId);
+      if (text.trim() === '') throw new SessionError('empty_message', 'message is empty');
+      const turnId = randomUUID();
+      addMessage(sessionId, turnId, 'user', { kind: 'text', text });
+      // Announce before enqueueing: an idle queue starts the job synchronously.
+      const key = session.project_id;
+      const position = (queue.isBusy(key) ? 1 : 0) + queue.waiting(key).length;
+      emit(sessionId, { type: 'turn_queued', turnId, position });
+      const job = queue.enqueue(key, () => runTurn(sessionId, turnId, text));
+      return { turnId, position: job.position, done: job.promise };
+    },
+
+    stop(sessionId) {
+      const current = running.get(sessionId);
+      if (!current) return false;
+      current.handle.stop();
+      return true;
+    },
+
+    subscribe(sessionId, listener) {
+      const set = listeners.get(sessionId) ?? new Set();
+      set.add(listener);
+      listeners.set(sessionId, set);
+      return () => {
+        set.delete(listener);
+        if (set.size === 0) listeners.delete(sessionId);
+      };
+    },
+  };
+}

@@ -1,0 +1,58 @@
+import type { FastifyInstance } from 'fastify';
+import { createSessionInputSchema } from '@devpod/shared';
+import { SessionError, type SessionErrorCode, type SessionService } from '../agent/sessions.js';
+
+const messages: Record<SessionErrorCode, [number, string]> = {
+  project_not_found: [404, 'No existe ese proyecto.'],
+  project_not_ready: [
+    409,
+    'El proyecto todavía no está listo (se está clonando o falló al crearse).',
+  ],
+  session_not_found: [404, 'No existe esa sesión.'],
+  empty_message: [400, 'El mensaje está vacío.'],
+};
+
+export function registerSessionRoutes(app: FastifyInstance, sessions: SessionService): void {
+  const handle = <T>(fn: () => T) => {
+    try {
+      return { ok: true as const, value: fn() };
+    } catch (error) {
+      if (error instanceof SessionError) return { ok: false as const, code: error.code };
+      throw error;
+    }
+  };
+
+  app.post<{ Params: { id: string } }>('/api/projects/:id/sessions', async (request, reply) => {
+    const input = createSessionInputSchema.safeParse(request.body ?? {});
+    if (!input.success) {
+      return reply.code(400).send({ error: 'invalid_input', message: 'Título inválido' });
+    }
+    const result = handle(() => sessions.create(request.params.id, input.data.title));
+    if (!result.ok) {
+      const [status, message] = messages[result.code];
+      return reply.code(status).send({ error: result.code, message });
+    }
+    return reply.code(201).send(result.value);
+  });
+
+  app.get<{ Params: { id: string } }>('/api/projects/:id/sessions', async (request) =>
+    sessions.listForProject(request.params.id),
+  );
+
+  app.get<{ Params: { id: string } }>('/api/sessions/:id/messages', async (request, reply) => {
+    const result = handle(() => sessions.messages(request.params.id));
+    if (!result.ok) {
+      const [status, message] = messages[result.code];
+      return reply.code(status).send({ error: result.code, message });
+    }
+    return result.value;
+  });
+
+  app.post<{ Params: { id: string } }>('/api/sessions/:id/stop', async (request, reply) => {
+    if (!sessions.get(request.params.id)) {
+      const [status, message] = messages.session_not_found;
+      return reply.code(status).send({ error: 'session_not_found', message });
+    }
+    return { stopped: sessions.stop(request.params.id) };
+  });
+}
