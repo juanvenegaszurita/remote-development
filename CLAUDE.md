@@ -34,7 +34,7 @@ App web (PWA, escritorio y celular) que controla Claude Code CLI dentro de un po
 - `npm install` en la raíz.
 - `npm run dev` levanta server y web.
 - `npm test`, `npm run lint`, `npm run typecheck`.
-- `docker compose -f docker-compose.yml up --build` prueba el pod en local.
+- `docker compose up --build` prueba el pod en local (`docker-compose.override.yml` publica el puerto solo en `127.0.0.1:3000`; Coolify no lo usa).
 
 ## Cómo trabajar en este repo
 

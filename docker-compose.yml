@@ -4,8 +4,10 @@ services:
       context: .
       dockerfile: deploy/Dockerfile
     restart: unless-stopped
-    ports:
-      - '3000:3000'
+    # No host port: in Coolify traffic enters through its proxy (domain), never IP:3000.
+    # Local runs publish it via docker-compose.override.yml.
+    expose:
+      - '3000'
     volumes:
       - workspace:/workspace
       - claude-home:/home/dev/.claude
