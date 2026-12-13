@@ -100,12 +100,15 @@ export interface GitRunOptions {
   timeoutMs?: number;
   okExitCodes?: readonly number[];
   maxBuffer?: number;
+  /** Extra non-secret variables (GIT_DIR, GIT_WORK_TREE). */
+  env?: Readonly<Record<string, string>>;
 }
 
 /** Runs git hardened; with a token, it lives only in this git's environment. */
 export async function runGit(args: readonly string[], options: GitRunOptions): Promise<string> {
   const { cwd, token, timeoutMs, okExitCodes, maxBuffer } = options;
   const env = baseEnv({
+    ...options.env,
     ...HARDENED_GIT_ENV,
     // No home either: nothing like ~/.netrc or ~/.ssh near the token.
     ...(token === undefined ? {} : { HOME: '/nonexistent', ...(await tokenEnv(token)) }),
@@ -126,13 +129,19 @@ export async function runGit(args: readonly string[], options: GitRunOptions): P
  */
 export function runGitCapped(
   args: readonly string[],
-  options: { cwd: string; limitBytes: number; okExitCodes?: readonly number[]; timeoutMs?: number },
+  options: {
+    cwd: string;
+    limitBytes: number;
+    okExitCodes?: readonly number[];
+    timeoutMs?: number;
+    env?: Readonly<Record<string, string>>;
+  },
 ): Promise<{ stdout: string; truncated: boolean }> {
   const { cwd, limitBytes, okExitCodes = [], timeoutMs = 60_000 } = options;
   return new Promise((resolve, reject) => {
     const child = spawn('git', [...HARDENED_GIT_ARGS, ...args], {
       cwd,
-      env: baseEnv({ ...HARDENED_GIT_ENV }),
+      env: baseEnv({ ...options.env, ...HARDENED_GIT_ENV }),
       stdio: ['ignore', 'pipe', 'pipe'],
       timeout: timeoutMs,
     });
