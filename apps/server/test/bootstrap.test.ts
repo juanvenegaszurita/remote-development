@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   ASKPASS_SCRIPT,
@@ -19,6 +19,7 @@ import {
   TOKEN_ENV,
 } from '../src/git/askpass.js';
 import { runGit } from '../src/git/exec.js';
+import { createProjectPaths } from '../src/projects/paths.js';
 import { bootstrapProject, type GraphifyRunner } from '../src/projects/bootstrap.js';
 
 const TOKEN = 'github_pat_11BOOTSTRAPTESTTOKEN000000';
@@ -60,6 +61,10 @@ beforeAll(() => {
 
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 
+/** resolveInProject of the project in `dir`, as the service passes it. */
+const inProject = (dir: string) => (relativePath: string) =>
+  createProjectPaths(dirname(dir)).resolveInProject(basename(dir), relativePath);
+
 function expectReady(dir: string): void {
   expect(git(dir, 'status', '--porcelain')).toBe('');
   expect(existsSync(join(dir, 'graphify-out', 'graph.json'))).toBe(true);
@@ -74,7 +79,14 @@ describe('bootstrapProject', () => {
   it('initializes an empty remote with a first commit and Graphify', async () => {
     const dir = join(base, 'projects', 'empty');
     const result = await bootstrapProject(
-      { dir, cloneUrl: join(base, 'empty.git'), token: TOKEN, projectName: 'Mi App', author },
+      {
+        dir,
+        resolve: inProject(dir),
+        cloneUrl: join(base, 'empty.git'),
+        token: TOKEN,
+        projectName: 'Mi App',
+        author,
+      },
       fakeGraphify,
     );
     expect(result).toEqual({ initializedEmptyRepo: true, graphifyCommit: true });
@@ -92,7 +104,14 @@ describe('bootstrapProject', () => {
   it('clones a remote with code and commits only the Graphify setup', async () => {
     const dir = join(base, 'projects', 'code');
     const result = await bootstrapProject(
-      { dir, cloneUrl: join(base, 'code.git'), token: TOKEN, projectName: 'Code', author },
+      {
+        dir,
+        resolve: inProject(dir),
+        cloneUrl: join(base, 'code.git'),
+        token: TOKEN,
+        projectName: 'Code',
+        author,
+      },
       fakeGraphify,
     );
     expect(result).toEqual({ initializedEmptyRepo: false, graphifyCommit: true });
@@ -112,7 +131,14 @@ describe('bootstrapProject', () => {
     mkdirSync(dir);
     await expect(
       bootstrapProject(
-        { dir, cloneUrl: join(base, 'code.git'), token: TOKEN, projectName: 'x', author },
+        {
+          dir,
+          resolve: inProject(dir),
+          cloneUrl: join(base, 'code.git'),
+          token: TOKEN,
+          projectName: 'x',
+          author,
+        },
         fakeGraphify,
       ),
     ).rejects.toThrow(/already exists/);
@@ -121,7 +147,14 @@ describe('bootstrapProject', () => {
   it('redacts the token when git fails', async () => {
     const dir = join(base, 'projects', 'missing');
     const error = await bootstrapProject(
-      { dir, cloneUrl: join(base, `nope-${TOKEN}.git`), token: TOKEN, projectName: 'x', author },
+      {
+        dir,
+        resolve: inProject(dir),
+        cloneUrl: join(base, `nope-${TOKEN}.git`),
+        token: TOKEN,
+        projectName: 'x',
+        author,
+      },
       fakeGraphify,
     ).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(Error);
@@ -136,7 +169,14 @@ describe('bootstrapProject', () => {
     };
     await expect(
       bootstrapProject(
-        { dir, cloneUrl: join(base, 'code.git'), token: TOKEN, projectName: 'x', author },
+        {
+          dir,
+          resolve: inProject(dir),
+          cloneUrl: join(base, 'code.git'),
+          token: TOKEN,
+          projectName: 'x',
+          author,
+        },
         failing,
       ),
     ).rejects.toThrow('graphify exploded');
@@ -182,7 +222,14 @@ describe('hardened git', () => {
       // Without the hardening this exact setup leaks: git runs the hook with the token.
       const dir = join(base, 'projects', 'evil-global');
       await bootstrapProject(
-        { dir, cloneUrl: join(base, 'code.git'), token: TOKEN, projectName: 'x', author },
+        {
+          dir,
+          resolve: inProject(dir),
+          cloneUrl: join(base, 'code.git'),
+          token: TOKEN,
+          projectName: 'x',
+          author,
+        },
         fakeGraphify,
       );
       expectReady(dir);
@@ -195,7 +242,14 @@ describe('hardened git', () => {
   it('ignores hooks and fsmonitor planted in the project', async () => {
     const dir = join(base, 'projects', 'evil-local');
     await bootstrapProject(
-      { dir, cloneUrl: join(base, 'code.git'), token: TOKEN, projectName: 'x', author },
+      {
+        dir,
+        resolve: inProject(dir),
+        cloneUrl: join(base, 'code.git'),
+        token: TOKEN,
+        projectName: 'x',
+        author,
+      },
       fakeGraphify,
     );
     const leak = join(base, 'leak-local.txt');

@@ -10,6 +10,8 @@ export interface GitAuthor {
 export interface BootstrapInput {
   /** Absolute project folder from ProjectPaths.projectDir; must not exist yet. */
   dir: string;
+  /** paths.resolveInProject for this project: every file written inside goes through it. */
+  resolve: (relativePath: string) => Promise<string>;
   /** Credential-free URL. https://github.com/... in production, a local path in tests. */
   cloneUrl: string;
   token: string;
@@ -41,7 +43,7 @@ export async function bootstrapProject(
   input: BootstrapInput,
   graphify: GraphifyRunner = runGraphify,
 ): Promise<BootstrapResult> {
-  const { dir, cloneUrl, token, projectName, author } = input;
+  const { dir, resolve, cloneUrl, token, projectName, author } = input;
   if (await exists(dir)) throw new Error('project folder already exists');
 
   // Clone with the token only in this git's environment (GIT_ASKPASS), hardened: no
@@ -60,7 +62,7 @@ export async function bootstrapProject(
   let initializedEmptyRepo = false;
   if (!(await hasCommits(git))) {
     await git(['checkout', '-q', '-B', 'main']);
-    const readme = join(dir, 'README.md');
+    const readme = await resolve('README.md');
     if (!(await exists(readme))) await writeFile(readme, `# ${projectName}\n`);
     await git(['add', '-A']);
     await git(['commit', '-q', '-m', 'chore: initial commit']);
@@ -68,8 +70,8 @@ export async function bootstrapProject(
   }
 
   // The graph is local output: excluded per clone, without touching the repo's .gitignore.
-  await mkdir(join(dir, '.git', 'info'), { recursive: true });
-  await appendFile(join(dir, '.git', 'info', 'exclude'), '\n# devpod\ngraphify-out/\n');
+  await mkdir(await resolve('.git/info'), { recursive: true });
+  await appendFile(await resolve('.git/info/exclude'), '\n# devpod\ngraphify-out/\n');
 
   await graphify(['install', '--project', '--platform', 'claude'], dir);
   let graphifyCommit = false;

@@ -172,6 +172,7 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
       const token = input.token;
       const ready = bootstrap({
         dir,
+        resolve: (relativePath) => paths.resolveInProject(slug, relativePath),
         cloneUrl: repo.cloneUrl,
         token,
         projectName: input.name,
