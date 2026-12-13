@@ -72,5 +72,15 @@ export function useProjects() {
     });
   }, []);
 
-  return { state, reload, upsert };
+  /** Deletes a project whose creation failed and drops it from the list. */
+  const removeFailed = useCallback(async (id: string) => {
+    await api(`/api/projects/${encodeURIComponent(id)}`, z.undefined(), { method: 'DELETE' });
+    setState((current) =>
+      current.status === 'ready'
+        ? { status: 'ready', projects: current.projects.filter((p) => p.id !== id) }
+        : current,
+    );
+  }, []);
+
+  return { state, reload, upsert, removeFailed };
 }

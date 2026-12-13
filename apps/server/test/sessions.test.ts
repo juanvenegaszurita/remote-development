@@ -273,6 +273,7 @@ describe('session routes', () => {
     list: () => [],
     get: () => undefined,
     create: () => Promise.reject(new Error('x')),
+    removeFailed: () => Promise.reject(new Error('x')),
   };
   const app = () => buildApp({ auth: openAccess, projects, sessions });
 

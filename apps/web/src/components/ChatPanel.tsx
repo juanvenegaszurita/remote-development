@@ -8,8 +8,18 @@ import { useSession } from '../hooks/useSession.js';
 import { EmptyState } from './EmptyState.js';
 import { Icon } from './Icon.js';
 
-export function ChatPanel({ project }: { project: ProjectDto }) {
+export function ChatPanel({
+  project,
+  onRemoveFailed,
+}: {
+  project: ProjectDto;
+  /** Deletes the failed project; the layout then opens the form again. */
+  onRemoveFailed: (id: string) => Promise<void>;
+}) {
   const ready = project.status === 'ready';
+  if (project.status === 'error') {
+    return <FailedProject project={project} onRemove={onRemoveFailed} />;
+  }
   if (!ready) {
     return (
       <EmptyState
@@ -23,6 +33,49 @@ export function ChatPanel({ project }: { project: ProjectDto }) {
     );
   }
   return <Chat project={project} />;
+}
+
+function FailedProject({
+  project,
+  onRemove,
+}: {
+  project: ProjectDto;
+  onRemove: (id: string) => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function remove() {
+    setBusy(true);
+    setError(null);
+    try {
+      await onRemove(project.id);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'No se pudo eliminar el proyecto.');
+      setBusy(false);
+    }
+  }
+  return (
+    <EmptyState icon="chat" title="No se pudo crear el proyecto">
+      <p className="break-words">{project.statusDetail ?? 'El clonado falló.'}</p>
+      <p className="mt-3">
+        Elimínalo para liberar el nombre y volver a crearlo. Se borran su token y lo que se alcanzó
+        a clonar en el servidor; el repo de GitHub no se toca.
+      </p>
+      <button
+        type="button"
+        onClick={() => void remove()}
+        disabled={busy}
+        className="mt-4 rounded-xl bg-red-500/15 px-4 py-2 font-medium text-red-300 ring-1 ring-red-500/30 disabled:opacity-50"
+      >
+        {busy ? 'Eliminando…' : 'Eliminar y volver a intentar'}
+      </button>
+      {error && (
+        <p role="alert" className="mt-2 text-red-300">
+          {error}
+        </p>
+      )}
+    </EmptyState>
+  );
 }
 
 function Chat({ project }: { project: ProjectDto }) {

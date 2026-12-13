@@ -16,6 +16,7 @@ const projects: ProjectService = {
   list: () => [],
   get: () => undefined,
   create: () => Promise.reject(new Error('not used')),
+  removeFailed: () => Promise.reject(new Error('not used')),
 };
 
 let dir: string;

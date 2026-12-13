@@ -22,6 +22,8 @@ const messages: Record<GitHubErrorCode | ProjectErrorCode, [number, string]> = {
   invalid_name: [400, 'El nombre debe tener al menos una letra o un número.'],
   slug_taken: [409, 'Ya existe un proyecto con ese nombre.'],
   folder_exists: [409, 'Ya existe una carpeta para ese proyecto en el servidor.'],
+  project_not_found: [404, 'No existe ese proyecto.'],
+  project_not_failed: [409, 'Solo se puede eliminar un proyecto cuya creación falló.'],
 };
 
 // The form field each error belongs to, so the PWA can show it next to that field.
@@ -60,6 +62,16 @@ export function registerProjectRoutes(app: FastifyInstance, projects: ProjectSer
       if (error instanceof GitHubError || error instanceof ProjectError) {
         return sendError(reply, error.code);
       }
+      throw error;
+    }
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/projects/:id', async (request, reply) => {
+    try {
+      await projects.removeFailed(request.params.id);
+      return reply.code(204).send();
+    } catch (error) {
+      if (error instanceof ProjectError) return sendError(reply, error.code);
       throw error;
     }
   });

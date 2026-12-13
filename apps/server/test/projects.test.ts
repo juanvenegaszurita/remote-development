@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
@@ -190,5 +190,54 @@ describe('POST /api/projects', () => {
     const res = await post(body);
     expect(res.statusCode).toBe(500);
     expect(res.json()).toEqual({ error: 'internal_error', message: 'Error interno del servidor' });
+  });
+});
+
+describe('DELETE /api/projects/:id', () => {
+  const del = (id: string) =>
+    buildApp({ auth: openAccess, projects: service }).inject({
+      method: 'DELETE',
+      url: `/api/projects/${id}`,
+    });
+
+  it('deletes a failed project, its token and its partial clone, and frees the name', async () => {
+    bootstrapResult = async () => {
+      mkdirSync(join(root, 'mi-tienda', '.git'), { recursive: true });
+      throw new Error('clone failed');
+    };
+    const { project, ready } = await service.create(body);
+    expect((await ready).status).toBe('error');
+    // A symlink in the partial clone is removed, never followed.
+    const outside = mkdtempSync(join(tmpdir(), 'devpod-outside-'));
+    writeFileSync(join(outside, 'keep.txt'), 'x');
+    symlinkSync(outside, join(root, 'mi-tienda', 'link'));
+
+    const res = await del(project.id);
+    expect(res.statusCode).toBe(204);
+    expect(existsSync(join(root, 'mi-tienda'))).toBe(false);
+    expect(existsSync(join(outside, 'keep.txt'))).toBe(true);
+    expect(service.get(project.id)).toBeUndefined();
+    expect(db.prepare('SELECT COUNT(*) AS n FROM credentials').get()).toEqual({ n: 0 });
+    rmSync(outside, { recursive: true, force: true });
+
+    bootstrapResult = async () => undefined;
+    expect((await post(body)).statusCode).toBe(202);
+  });
+
+  it('refuses projects that are ready or still being created, and unknown ids', async () => {
+    let release: () => void = () => undefined;
+    bootstrapResult = () =>
+      new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    const { project, ready } = await service.create(body);
+    expect((await del(project.id)).json()).toMatchObject({ error: 'project_not_failed' });
+    release();
+    await ready;
+    const res = await del(project.id);
+    expect(res.statusCode).toBe(409);
+    expect(existsSync(join(root, 'mi-tienda'))).toBe(false); // the fake bootstrap made none
+    expect(service.get(project.id)?.status).toBe('ready');
+    expect((await del('nope')).statusCode).toBe(404);
   });
 });

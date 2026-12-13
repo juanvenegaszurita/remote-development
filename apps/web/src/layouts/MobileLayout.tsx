@@ -116,7 +116,11 @@ export function MobileLayout(props: LayoutProps) {
             </EmptyState>
           )
         ) : route.tab === 'chat' ? (
-          <ChatPanel key={project.id} project={project} />
+          <ChatPanel
+            key={project.id}
+            project={project}
+            onRemoveFailed={props.removeFailedProject}
+          />
         ) : route.tab === 'changes' ? (
           <ChangesPanel layout="unified" />
         ) : (

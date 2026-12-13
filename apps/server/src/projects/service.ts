@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import type { Database } from 'better-sqlite3';
 import type { CreateProjectInput, ProjectDto } from '@devpod/shared';
 import { createProjectInputSchema } from '@devpod/shared';
@@ -9,7 +10,8 @@ import { redact } from '../git/exec.js';
 import type { BootstrapInput, BootstrapResult, GitAuthor } from './bootstrap.js';
 import { PathError, slugify, type ProjectPaths } from './paths.js';
 
-export type ProjectErrorCode = 'invalid_name' | 'slug_taken' | 'folder_exists';
+export type ProjectErrorCode =
+  'invalid_name' | 'slug_taken' | 'folder_exists' | 'project_not_found' | 'project_not_failed';
 
 export class ProjectError extends Error {
   override name = 'ProjectError';
@@ -41,6 +43,11 @@ export interface ProjectService {
   list(): ProjectDto[];
   get(id: string): ProjectDto | undefined;
   create(input: CreateProjectInput): Promise<CreatedProject>;
+  /**
+   * Deletes a project whose creation failed: its row, token, sessions and the partial clone.
+   * Frees its name for a new try. Other states are refused (archiving is not built yet).
+   */
+  removeFailed(id: string): Promise<void>;
 }
 
 interface ProjectRow {
@@ -94,6 +101,9 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
     `INSERT INTO credentials (id, project_id, ciphertext, iv, auth_tag, key_version)
      VALUES (?, ?, ?, ?, ?, ?)`,
   );
+  const deleteProject = db.prepare<[string]>(
+    "DELETE FROM projects WHERE id = ? AND status = 'error'",
+  );
   const setStatus = db.prepare(
     `UPDATE projects SET status = ?, status_detail = ?,
        updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`,
@@ -113,6 +123,20 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
   return {
     list: () => selectAll.all().map(toDto),
     get,
+
+    async removeFailed(id) {
+      const project = selectOne.get(id);
+      if (!project || project.status === 'archived') {
+        throw new ProjectError('project_not_found', 'project not found');
+      }
+      if (project.status !== 'error') {
+        throw new ProjectError('project_not_failed', 'only failed projects can be deleted');
+      }
+      // Folder first: if it cannot be removed, the row stays and the delete can be retried.
+      // projectDir validates the slug; rm removes a symlink itself, never its target.
+      await rm(paths.projectDir(project.slug), { recursive: true, force: true });
+      deleteProject.run(id);
+    },
 
     async create(rawInput) {
       const input = createProjectInputSchema.parse(rawInput);
