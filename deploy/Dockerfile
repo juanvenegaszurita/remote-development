@@ -9,6 +9,10 @@ FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
 
 # ---- Build: compile the server and keep production dependencies only ----
 FROM ${NODE_IMAGE} AS build
+# Toolchain for native modules (better-sqlite3); it stays in this stage only.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3 make g++ \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY packages/shared/package.json packages/shared/

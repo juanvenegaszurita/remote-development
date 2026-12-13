@@ -23,6 +23,8 @@ git config --global user.email "${GIT_AUTHOR_EMAIL:-devpod@localhost}"
 git config --global init.defaultBranch main
 git config --global --unset-all credential.helper 2>/dev/null || true
 
-# TODO(F1-01): run SQLite migrations here.
+# SQLite lives in /workspace/data, outside the projects folder (the CLI sandbox denies it).
+export DATABASE_PATH="${DATABASE_PATH:-/workspace/data/devpod.sqlite}"
+node /app/apps/server/dist/db/migrate-cli.js
 
 exec node /app/apps/server/dist/index.js

@@ -1,0 +1,98 @@
+export interface Migration {
+  /** Strictly increasing, never reused. */
+  id: number;
+  name: string;
+  sql: string;
+}
+
+const now = `(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`;
+
+/**
+ * Schema history. Append new migrations at the end; never edit one that has shipped.
+ * SQL lives in code (not .sql files) so it travels with the compiled server.
+ */
+export const migrations: readonly Migration[] = [
+  {
+    id: 1,
+    name: 'initial_schema',
+    sql: `
+      CREATE TABLE projects (
+        id               TEXT PRIMARY KEY,
+        slug             TEXT NOT NULL UNIQUE,
+        name             TEXT NOT NULL,
+        repo_url         TEXT NOT NULL,
+        preview_branch   TEXT NOT NULL DEFAULT 'preview',
+        coolify_app_uuid TEXT,
+        workflow_mode    TEXT NOT NULL DEFAULT 'chat' CHECK (workflow_mode IN ('chat', 'spec')),
+        status           TEXT NOT NULL DEFAULT 'creating'
+                         CHECK (status IN ('creating', 'ready', 'error', 'archived')),
+        created_at       TEXT NOT NULL DEFAULT ${now},
+        updated_at       TEXT NOT NULL DEFAULT ${now},
+        archived_at      TEXT
+      );
+
+      -- One GitHub token per project, encrypted by credentials/vault.ts (AES-256-GCM).
+      CREATE TABLE credentials (
+        id          TEXT PRIMARY KEY,
+        project_id  TEXT NOT NULL UNIQUE REFERENCES projects(id) ON DELETE CASCADE,
+        kind        TEXT NOT NULL DEFAULT 'github_token' CHECK (kind IN ('github_token')),
+        ciphertext  BLOB NOT NULL,
+        iv          BLOB NOT NULL,
+        auth_tag    BLOB NOT NULL,
+        key_version INTEGER NOT NULL DEFAULT 1,
+        created_at  TEXT NOT NULL DEFAULT ${now},
+        updated_at  TEXT NOT NULL DEFAULT ${now}
+      );
+
+      CREATE TABLE sessions (
+        id                TEXT PRIMARY KEY,
+        project_id        TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        claude_session_id TEXT,
+        title             TEXT,
+        status            TEXT NOT NULL DEFAULT 'idle' CHECK (status IN ('idle', 'running', 'error')),
+        created_at        TEXT NOT NULL DEFAULT ${now},
+        updated_at        TEXT NOT NULL DEFAULT ${now},
+        last_turn_at      TEXT
+      );
+      CREATE INDEX sessions_project_idx ON sessions (project_id);
+
+      CREATE TABLE messages (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+        turn_id    TEXT,
+        role       TEXT NOT NULL CHECK (role IN ('user', 'assistant', 'tool', 'system')),
+        content    TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT ${now}
+      );
+      CREATE INDEX messages_session_idx ON messages (session_id, id);
+
+      CREATE TABLE workflow_runs (
+        id           TEXT PRIMARY KEY,
+        project_id   TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        session_id   TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+        feature_name TEXT NOT NULL,
+        branch       TEXT,
+        phase        TEXT NOT NULL,
+        status       TEXT NOT NULL DEFAULT 'pending'
+                     CHECK (status IN ('pending', 'running', 'awaiting_approval', 'approved', 'failed')),
+        artifacts    TEXT NOT NULL DEFAULT '{}',
+        created_at   TEXT NOT NULL DEFAULT ${now},
+        updated_at   TEXT NOT NULL DEFAULT ${now}
+      );
+      CREATE INDEX workflow_runs_project_idx ON workflow_runs (project_id);
+
+      CREATE TABLE publishes (
+        id            TEXT PRIMARY KEY,
+        project_id    TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        branch        TEXT NOT NULL,
+        commit_sha    TEXT,
+        message       TEXT NOT NULL,
+        status        TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'pushed', 'failed')),
+        error         TEXT,
+        deploy_status TEXT CHECK (deploy_status IN ('building', 'running', 'failed')),
+        created_at    TEXT NOT NULL DEFAULT ${now}
+      );
+      CREATE INDEX publishes_project_idx ON publishes (project_id, created_at);
+    `,
+  },
+];
