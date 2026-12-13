@@ -95,4 +95,9 @@ export const migrations: readonly Migration[] = [
       CREATE INDEX publishes_project_idx ON publishes (project_id, created_at);
     `,
   },
+  {
+    id: 2,
+    name: 'project_status_detail',
+    sql: `ALTER TABLE projects ADD COLUMN status_detail TEXT;`,
+  },
 ];

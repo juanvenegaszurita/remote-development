@@ -27,12 +27,14 @@ Cada proyecto tiene su carpeta, su repo de GitHub, su token y su conversación; 
 **Crear un proyecto desde la interfaz:**
 
 1. Pulsas Nuevo proyecto e ingresas nombre, link de GitHub y token.
-2. El backend valida el token contra la API de GitHub y verifica permiso de push.
-3. Si el repo tiene código, lo clona; si está vacío, crea la carpeta, hace `git init` y el primer commit.
-4. Instala Graphify en el proyecto y construye el primer grafo.
+2. El backend valida el token contra la API de GitHub y verifica permiso de push: la API confirma que el repo existe y que el usuario puede escribir, y una consulta a `info/refs?service=git-receive-pack` confirma que el token mismo tiene Contents de escritura (en tokens fine-grained la API informa el permiso del usuario, no el del token).
+3. Clona el repo con el token vía `GIT_ASKPASS` (un repo vacío también se clona); si no tiene commits, crea un `README.md` y el primer commit en `main`.
+4. Instala Graphify en el proyecto (`graphify install --project --platform claude`), lo commitea como `chore: set up Graphify for Claude Code` para que el diff parta limpio, excluye `graphify-out/` en `.git/info/exclude` y construye el primer grafo (`graphify update .`).
+
+`POST /api/projects` responde 202 con el proyecto en estado `creating`; el clonado sigue en segundo plano y termina en `ready` o en `error` con el detalle en `status_detail`.
 5. Opcional: indicas el UUID de la app de Coolify que despliega su rama `preview`.
 
-**Subir el código:** el botón Publicar empuja al repo de ese proyecto con su propio token, que se pasa a git solo durante el push (`GIT_ASKPASS`). Claude nunca ve el token ni puede empujar por su cuenta.
+**Subir el código:** el botón Publicar empuja al repo de ese proyecto con su propio token, que se pasa a git solo durante clone, fetch y push (`GIT_ASKPASS`, en el entorno de ese proceso git). Claude nunca ve el token ni puede empujar por su cuenta.
 
 **Aislamiento:** cada turno corre el CLI con la carpeta del proyecto como directorio de trabajo y reglas que bloquean leer fuera de ella. Para un aislamiento total, la fase 5 pasa a un contenedor por proyecto.
 

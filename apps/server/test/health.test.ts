@@ -1,28 +1,24 @@
-import type { AddressInfo } from 'node:net';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createHealthServer } from '../src/health.js';
+import { describe, expect, it } from 'vitest';
+import { buildApp } from '../src/app.js';
+import type { ProjectService } from '../src/projects/service.js';
 
-describe('health server', () => {
-  const server = createHealthServer();
-  let base = '';
+const noProjects: ProjectService = {
+  list: () => [],
+  get: () => undefined,
+  create: () => Promise.reject(new Error('not used')),
+};
 
-  beforeAll(async () => {
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  });
-
-  afterAll(async () => {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-  });
-
+describe('health', () => {
   it('answers ok on /api/health', async () => {
-    const res = await fetch(`${base}/api/health`);
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ status: 'ok' });
+    const app = buildApp({ projects: noProjects });
+    const res = await app.inject({ method: 'GET', url: '/api/health' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ status: 'ok' });
   });
 
   it('answers 404 elsewhere', async () => {
-    const res = await fetch(`${base}/api/nope`);
-    expect(res.status).toBe(404);
+    const app = buildApp({ projects: noProjects });
+    const res = await app.inject({ method: 'GET', url: '/api/nope' });
+    expect(res.statusCode).toBe(404);
   });
 });

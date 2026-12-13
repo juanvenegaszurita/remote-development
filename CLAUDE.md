@@ -16,7 +16,7 @@ App web (PWA, escritorio y celular) que controla Claude Code CLI dentro de un po
 - No usar el Agent SDK con login de claude.ai: el sistema es de uso personal y corre el CLI.
 - Todo lleva `projectId`. `projects/paths.ts` resuelve rutas solo dentro de `/workspace/projects/<slug>` y rechaza cualquier otra.
 - Una cola de turnos por proyecto: un turno a la vez en el mismo proyecto; proyectos distintos en paralelo.
-- Los tokens de GitHub se guardan cifrados (AES-256-GCM con `MASTER_KEY`) y solo se pasan a git durante el push vía `GIT_ASKPASS`. Nunca van al entorno del proceso `claude`, a logs ni al frontend.
+- Los tokens de GitHub se guardan cifrados (AES-256-GCM con `MASTER_KEY`) y solo se pasan a git durante clone, fetch y push vía `GIT_ASKPASS` (en el entorno de ese proceso git, nunca en la URL ni en `.git/config`). Nunca van al entorno del proceso `claude`, a logs ni al frontend.
 - Claude no hace `git push`: lo bloquean las reglas del pod; solo el endpoint Publicar empuja.
 - El diff sale de `git` (status, diff, numstat), no del stream del chat.
 - Los eventos del stream se tipan en `packages/shared` y se validan con zod en ambos lados.

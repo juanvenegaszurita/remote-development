@@ -1,0 +1,195 @@
+import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import type { Database } from 'better-sqlite3';
+import type { CreateProjectInput, ProjectDto } from '@devpod/shared';
+import { createProjectInputSchema } from '@devpod/shared';
+import { parseGitHubRepoUrl, type GitHubClient } from '../credentials/github.js';
+import type { Vault } from '../credentials/vault.js';
+import { redact } from '../git/exec.js';
+import type { BootstrapInput, BootstrapResult, GitAuthor } from './bootstrap.js';
+import { PathError, slugify, type ProjectPaths } from './paths.js';
+
+export type ProjectErrorCode = 'invalid_name' | 'slug_taken' | 'folder_exists';
+
+export class ProjectError extends Error {
+  override name = 'ProjectError';
+  constructor(
+    readonly code: ProjectErrorCode,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export interface ProjectServiceDeps {
+  db: Database;
+  vault: Vault;
+  paths: ProjectPaths;
+  github: GitHubClient;
+  bootstrap: (input: BootstrapInput) => Promise<BootstrapResult>;
+  author: GitAuthor;
+  onBootstrapError?: (projectId: string, error: unknown) => void;
+}
+
+export interface CreatedProject {
+  project: ProjectDto;
+  /** Settles when the folder is ready or failed; never rejects. */
+  ready: Promise<ProjectDto>;
+}
+
+export interface ProjectService {
+  list(): ProjectDto[];
+  get(id: string): ProjectDto | undefined;
+  create(input: CreateProjectInput): Promise<CreatedProject>;
+}
+
+interface ProjectRow {
+  id: string;
+  slug: string;
+  name: string;
+  repo_url: string;
+  preview_branch: string;
+  coolify_app_uuid: string | null;
+  workflow_mode: ProjectDto['workflowMode'];
+  status: ProjectDto['status'];
+  status_detail: string | null;
+  created_at: string;
+}
+
+const COLUMNS = `id, slug, name, repo_url, preview_branch, coolify_app_uuid, workflow_mode,
+                 status, status_detail, created_at`;
+
+function toDto(row: ProjectRow): ProjectDto {
+  return {
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    repoUrl: row.repo_url,
+    previewBranch: row.preview_branch,
+    coolifyAppUuid: row.coolify_app_uuid,
+    workflowMode: row.workflow_mode,
+    status: row.status,
+    statusDetail: row.status_detail,
+    createdAt: row.created_at,
+  };
+}
+
+export function createProjectService(deps: ProjectServiceDeps): ProjectService {
+  const { db, vault, paths, github, bootstrap, author } = deps;
+
+  const selectAll = db.prepare<[], ProjectRow>(
+    `SELECT ${COLUMNS} FROM projects WHERE status != 'archived' ORDER BY created_at, rowid`,
+  );
+  const selectOne = db.prepare<[string], ProjectRow>(
+    `SELECT ${COLUMNS} FROM projects WHERE id = ?`,
+  );
+  const slugExists = db.prepare<[string], { n: number }>(
+    'SELECT COUNT(*) AS n FROM projects WHERE slug = ?',
+  );
+  const insertProject = db.prepare(
+    `INSERT INTO projects (id, slug, name, repo_url, preview_branch, coolify_app_uuid, workflow_mode)
+     VALUES (@id, @slug, @name, @repoUrl, @previewBranch, @coolifyAppUuid, @workflowMode)`,
+  );
+  const insertCredential = db.prepare(
+    `INSERT INTO credentials (id, project_id, ciphertext, iv, auth_tag, key_version)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+  );
+  const setStatus = db.prepare(
+    `UPDATE projects SET status = ?, status_detail = ?,
+       updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`,
+  );
+
+  function get(id: string): ProjectDto | undefined {
+    const row = selectOne.get(id);
+    return row ? toDto(row) : undefined;
+  }
+
+  function mustGet(id: string): ProjectDto {
+    const project = get(id);
+    if (!project) throw new Error(`project ${id} disappeared`);
+    return project;
+  }
+
+  return {
+    list: () => selectAll.all().map(toDto),
+    get,
+
+    async create(rawInput) {
+      const input = createProjectInputSchema.parse(rawInput);
+
+      let slug: string;
+      try {
+        slug = slugify(input.name);
+      } catch (error) {
+        if (error instanceof PathError) {
+          throw new ProjectError('invalid_name', 'name has no letters or digits');
+        }
+        throw error;
+      }
+      if ((slugExists.get(slug)?.n ?? 0) > 0) {
+        throw new ProjectError('slug_taken', 'a project with this slug already exists');
+      }
+      const dir = paths.projectDir(slug);
+      if (existsSync(dir)) {
+        throw new ProjectError('folder_exists', 'the project folder already exists');
+      }
+
+      const repo = parseGitHubRepoUrl(input.repoUrl);
+      await github.verifyPushAccess(repo, input.token);
+
+      const id = randomUUID();
+      const secret = vault.encrypt(input.token, id);
+      try {
+        db.transaction(() => {
+          insertProject.run({
+            id,
+            slug,
+            name: input.name,
+            repoUrl: repo.cloneUrl,
+            previewBranch: input.previewBranch,
+            coolifyAppUuid: input.coolifyAppUuid ?? null,
+            workflowMode: input.workflowMode,
+          });
+          insertCredential.run(
+            randomUUID(),
+            id,
+            secret.ciphertext,
+            secret.iv,
+            secret.authTag,
+            secret.keyVersion,
+          );
+        })();
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          /UNIQUE constraint failed: projects\.slug/.test(error.message)
+        ) {
+          throw new ProjectError('slug_taken', 'a project with this slug already exists');
+        }
+        throw error;
+      }
+
+      const token = input.token;
+      const ready = bootstrap({
+        dir,
+        cloneUrl: repo.cloneUrl,
+        token,
+        projectName: input.name,
+        author,
+      }).then(
+        () => {
+          setStatus.run('ready', null, id);
+          return mustGet(id);
+        },
+        (error: unknown) => {
+          deps.onBootstrapError?.(id, error);
+          const message = error instanceof Error ? error.message : String(error);
+          setStatus.run('error', redact(message, [token]).slice(0, 2000), id);
+          return mustGet(id);
+        },
+      );
+
+      return { project: mustGet(id), ready };
+    },
+  };
+}
