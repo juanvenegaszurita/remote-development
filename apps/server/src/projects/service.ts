@@ -7,11 +7,19 @@ import { createProjectInputSchema } from '@devpod/shared';
 import { parseGitHubRepoUrl, type GitHubClient } from '../credentials/github.js';
 import type { Vault } from '../credentials/vault.js';
 import { redact } from '../git/exec.js';
+import type { TurnQueue } from '../agent/queue.js';
 import type { BootstrapInput, BootstrapResult, GitAuthor } from './bootstrap.js';
 import { PathError, slugify, type ProjectPaths } from './paths.js';
 
 export type ProjectErrorCode =
-  'invalid_name' | 'slug_taken' | 'folder_exists' | 'project_not_found' | 'project_not_failed';
+  | 'invalid_name'
+  | 'slug_taken'
+  | 'slug_archived'
+  | 'folder_exists'
+  | 'project_not_found'
+  | 'project_not_failed'
+  | 'project_creating'
+  | 'project_busy';
 
 export class ProjectError extends Error {
   override name = 'ProjectError';
@@ -31,6 +39,10 @@ export interface ProjectServiceDeps {
   bootstrap: (input: BootstrapInput) => Promise<BootstrapResult>;
   author: GitAuthor;
   onBootstrapError?: (projectId: string, error: unknown) => void;
+  /** Turns and git jobs of each project: a busy project is not archived. */
+  queue?: Pick<TurnQueue, 'isBusy' | 'waiting'>;
+  /** After archiving: close the project's chats. */
+  onArchived?: (projectId: string) => void;
 }
 
 export interface CreatedProject {
@@ -48,6 +60,14 @@ export interface ProjectService {
    * Frees its name for a new try. Other states are refused (archiving is not built yet).
    */
   removeFailed(id: string): Promise<void>;
+  /**
+   * Archives a ready project: it leaves the list, its sessions stop taking messages and its
+   * GitHub token is deleted. The folder and the history stay on the server, and the name stays
+   * taken (there is no restore yet). Refused while a turn or a git job runs or waits.
+   */
+  archive(id: string): void;
+  /** DELETE /api/projects/:id: removeFailed for a failed project, archive for a ready one. */
+  remove(id: string): Promise<void>;
 }
 
 interface ProjectRow {
@@ -90,9 +110,16 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
   const selectOne = db.prepare<[string], ProjectRow>(
     `SELECT ${COLUMNS} FROM projects WHERE id = ?`,
   );
-  const slugExists = db.prepare<[string], { n: number }>(
-    'SELECT COUNT(*) AS n FROM projects WHERE slug = ?',
+  const slugOwner = db.prepare<[string], { status: ProjectDto['status'] }>(
+    'SELECT status FROM projects WHERE slug = ?',
   );
+  const archiveProject = db.prepare<[string]>(
+    `UPDATE projects SET status = 'archived', status_detail = NULL,
+       archived_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+       updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+     WHERE id = ? AND status = 'ready'`,
+  );
+  const deleteCredentials = db.prepare<[string]>('DELETE FROM credentials WHERE project_id = ?');
   const insertProject = db.prepare(
     `INSERT INTO projects (id, slug, name, repo_url, preview_branch, coolify_app_uuid, workflow_mode)
      VALUES (@id, @slug, @name, @repoUrl, @previewBranch, @coolifyAppUuid, @workflowMode)`,
@@ -121,9 +148,40 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
     return project;
   }
 
+  function archive(id: string): void {
+    const project = selectOne.get(id);
+    if (!project || project.status === 'archived') {
+      throw new ProjectError('project_not_found', 'project not found');
+    }
+    if (project.status === 'creating') {
+      throw new ProjectError('project_creating', 'the project is still being created');
+    }
+    if (project.status !== 'ready') {
+      throw new ProjectError('project_not_found', 'only ready projects are archived');
+    }
+    // All synchronous from here: no turn can be enqueued between the check and the update
+    // (sessions.send checks the status and enqueues in one go too).
+    const queue = deps.queue;
+    if (queue && (queue.isBusy(id) || queue.waiting(id).length > 0)) {
+      throw new ProjectError('project_busy', 'a turn or a git job is running');
+    }
+    db.transaction(() => {
+      deleteCredentials.run(id);
+      archiveProject.run(id);
+    })();
+    deps.onArchived?.(id);
+  }
+
   return {
     list: () => selectAll.all().map(toDto),
     get,
+    archive,
+
+    async remove(id) {
+      const project = selectOne.get(id);
+      if (project?.status === 'error') await this.removeFailed(id);
+      else archive(id);
+    },
 
     async removeFailed(id) {
       const project = selectOne.get(id);
@@ -151,8 +209,11 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
         }
         throw error;
       }
-      if ((slugExists.get(slug)?.n ?? 0) > 0) {
-        throw new ProjectError('slug_taken', 'a project with this slug already exists');
+      const owner = slugOwner.get(slug);
+      if (owner) {
+        throw owner.status === 'archived'
+          ? new ProjectError('slug_archived', 'an archived project has this slug')
+          : new ProjectError('slug_taken', 'a project with this slug already exists');
       }
       const dir = paths.projectDir(slug);
       if (existsSync(dir)) {

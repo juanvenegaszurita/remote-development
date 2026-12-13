@@ -1,3 +1,4 @@
+import { ArchiveButton } from '../components/ArchiveButton.js';
 import { ChangesPanel } from '../components/ChangesPanel.js';
 import { DeployChip } from '../components/DeployStatus.js';
 import { ChatPanel } from '../components/ChatPanel.js';
@@ -40,6 +41,11 @@ export function DesktopLayout(props: LayoutProps) {
             <>
               <DeployChip key={project.id} projectId={project.id} />
               <PublishButton key={project.id} project={project} className="text-sm" />
+              <ArchiveButton
+                key={`a-${project.id}`}
+                project={project}
+                onArchive={props.archiveProject}
+              />
             </>
           )}
           {props.onLogout && (

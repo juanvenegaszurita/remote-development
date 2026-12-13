@@ -45,3 +45,15 @@ export function onDeploy(
   window.addEventListener(DEPLOY, handler);
   return () => window.removeEventListener(DEPLOY, handler);
 }
+
+/** The project list changed elsewhere (a project was archived): reload it. */
+const PROJECTS = 'devpod:projects';
+
+export function notifyProjectsChanged(): void {
+  window.dispatchEvent(new Event(PROJECTS));
+}
+
+export function onProjectsChanged(listener: () => void): () => void {
+  window.addEventListener(PROJECTS, listener);
+  return () => window.removeEventListener(PROJECTS, listener);
+}

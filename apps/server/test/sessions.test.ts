@@ -323,6 +323,10 @@ describe('session routes', () => {
     get: () => undefined,
     create: () => Promise.reject(new Error('x')),
     removeFailed: () => Promise.reject(new Error('x')),
+    remove: () => Promise.reject(new Error('x')),
+    archive: () => {
+      throw new Error('x');
+    },
   };
   const app = () => buildApp({ auth: openAccess, projects, sessions });
 

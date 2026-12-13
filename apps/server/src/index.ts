@@ -84,6 +84,8 @@ const app = buildApp({
     github: createGitHubClient(),
     bootstrap: (input) => bootstrapProject(input),
     author: config.gitAuthor,
+    queue,
+    onArchived: (projectId) => sessions.broadcast(projectId, { type: 'project_archived' }),
     onBootstrapError: (projectId, error) =>
       app.log.error({ projectId, err: error }, 'project bootstrap failed'),
   }),

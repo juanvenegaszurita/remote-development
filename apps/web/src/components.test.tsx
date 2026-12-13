@@ -7,6 +7,7 @@ import { Composer } from './chat/Composer.js';
 import { ToolCard } from './chat/ToolCard.js';
 import { ChatPanel } from './components/ChatPanel.js';
 import { ApiError } from './api.js';
+import { ArchiveButton } from './components/ArchiveButton.js';
 import { ChangesPanel } from './components/ChangesPanel.js';
 import { PublishButton } from './components/PublishButton.js';
 import { DeployChip } from './components/DeployStatus.js';
@@ -489,5 +490,81 @@ describe('Preview', () => {
     render(<DeployChip projectId="p1" />);
     const chip = await screen.findByRole('link', { name: /Preview:.*En línea/ });
     expect(chip.getAttribute('href')).toBe('https://tienda.example.com/');
+  });
+});
+
+describe('ArchiveButton', () => {
+  const project: ProjectDto = {
+    id: 'p1',
+    slug: 'tienda',
+    name: 'Tienda',
+    repoUrl: 'https://github.com/acme/tienda.git',
+    previewBranch: 'preview',
+    coolifyAppUuid: null,
+    workflowMode: 'chat',
+    status: 'ready',
+    statusDetail: null,
+    createdAt: '',
+  };
+  const diff = (files: number) => ({
+    base: 'a'.repeat(40),
+    version: 'v1',
+    additions: files,
+    deletions: 0,
+    files: Array.from({ length: files }, (_, i) => ({
+      path: `f${i}.txt`,
+      oldPath: null,
+      status: 'modified',
+      additions: 1,
+      deletions: 0,
+      binary: false,
+      untracked: false,
+    })),
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('warns about unpublished changes and archives on confirm', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response(JSON.stringify(diff(2))))),
+    );
+    const onArchive = vi.fn(() => Promise.resolve());
+    render(<ArchiveButton project={project} onArchive={onArchive} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Archivar proyecto' }));
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
+    expect((await screen.findByRole('note')).textContent).toContain(
+      '2 archivos con cambios sin publicar',
+    );
+    // Cancel has the focus: archiving is never one tap away.
+    expect(document.activeElement?.textContent).toBe('Cancelar');
+    fireEvent.click(screen.getByRole('button', { name: 'Archivar' }));
+    await waitFor(() => expect(onArchive).toHaveBeenCalledWith('p1'));
+  });
+
+  it('says nothing about changes when there are none, and shows the server error', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response(JSON.stringify(diff(0))))),
+    );
+    const onArchive = vi.fn(() =>
+      Promise.reject(new ApiError(409, 'project_busy', 'Claude está trabajando.', null)),
+    );
+    render(<ArchiveButton project={project} onArchive={onArchive} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Archivar proyecto' }));
+    await waitFor(() => expect(screen.queryByText('Revisando cambios…')).toBeNull());
+    expect(screen.queryByRole('note')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Archivar' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Claude está trabajando.');
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
+  });
+
+  it('is not offered for a project that is not ready', () => {
+    render(
+      <ArchiveButton
+        project={{ ...project, status: 'creating' }}
+        onArchive={() => Promise.resolve()}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: 'Archivar proyecto' })).toBeNull();
   });
 });

@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
-import { serverMessageSchema, SOCKET_CLOSE_UNAUTHORIZED, type ClientMessage } from '@devpod/shared';
+import {
+  serverMessageSchema,
+  SOCKET_CLOSE_GONE,
+  SOCKET_CLOSE_UNAUTHORIZED,
+  type ClientMessage,
+} from '@devpod/shared';
 import { z } from 'zod';
 import { api, ApiError } from '../api.js';
 import { notifyUnauthorized } from '../authEvents.js';
 import { chatReducer, initialChatState } from '../chat/state.js';
-import { notifyDeploy, notifyDiff } from '../projectEvents.js';
+import { notifyDeploy, notifyDiff, notifyProjectsChanged } from '../projectEvents.js';
 
 export type Connection = 'connecting' | 'open' | 'reconnecting';
 
@@ -20,8 +25,12 @@ export { SOCKET_CLOSE_UNAUTHORIZED as CLOSE_UNAUTHORIZED };
  * What to do when the socket closes. A refused upgrade (401) reaches the browser only as a
  * close before open, so that case asks the API whether the access is still there.
  */
-export function afterClose(code: number, opened: boolean): 'unauthorized' | 'check' | 'retry' {
+export function afterClose(
+  code: number,
+  opened: boolean,
+): 'unauthorized' | 'gone' | 'check' | 'retry' {
   if (code === SOCKET_CLOSE_UNAUTHORIZED) return 'unauthorized';
+  if (code === SOCKET_CLOSE_GONE) return 'gone';
   return opened ? 'retry' : 'check';
 }
 
@@ -95,6 +104,10 @@ export function useSession(sessionId: string | null) {
         switch (afterClose(event.code, opened)) {
           case 'unauthorized':
             notifyUnauthorized();
+            return;
+          case 'gone':
+            // The project was archived (here or on another device): the list drops it.
+            notifyProjectsChanged();
             return;
           case 'check':
             void accessEnded().then((ended) => (ended ? notifyUnauthorized() : retry()));

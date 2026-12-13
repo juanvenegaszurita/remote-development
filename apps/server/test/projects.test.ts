@@ -224,20 +224,70 @@ describe('DELETE /api/projects/:id', () => {
     expect((await post(body)).statusCode).toBe(202);
   });
 
-  it('refuses projects that are ready or still being created, and unknown ids', async () => {
+  it('refuses a project still being created, and unknown ids', async () => {
     let release: () => void = () => undefined;
     bootstrapResult = () =>
       new Promise<void>((resolve) => {
         release = resolve;
       });
     const { project, ready } = await service.create(body);
-    expect((await del(project.id)).json()).toMatchObject({ error: 'project_not_failed' });
+    const creating = await del(project.id);
+    expect(creating.statusCode).toBe(409);
+    expect(creating.json()).toMatchObject({ error: 'project_creating' });
     release();
     await ready;
-    const res = await del(project.id);
-    expect(res.statusCode).toBe(409);
-    expect(existsSync(join(root, 'mi-tienda'))).toBe(false); // the fake bootstrap made none
-    expect(service.get(project.id)?.status).toBe('ready');
     expect((await del('nope')).statusCode).toBe(404);
+  });
+
+  it('archives a ready project: off the list, token gone, folder kept, name still taken', async () => {
+    const archived: string[] = [];
+    const busy = new Set<string>();
+    const archiving = createProjectService({
+      db,
+      vault,
+      paths: createProjectPaths(root),
+      github: { verifyPushAccess: (repo, token) => github.verifyPushAccess(repo, token) },
+      bootstrap: async (input) => {
+        mkdirSync(join(input.dir, '.git'), { recursive: true });
+        writeFileSync(join(input.dir, 'a.txt'), 'sin publicar');
+        return { initializedEmptyRepo: false, graphifyCommit: true, headCommit: 'a'.repeat(40) };
+      },
+      author: { name: 'a', email: 'a@a' },
+      queue: { isBusy: (id) => busy.has(id), waiting: () => [] },
+      onArchived: (id) => archived.push(id),
+    });
+    const app = buildApp({ auth: openAccess, projects: archiving });
+    const { project, ready } = await archiving.create(body);
+    await ready;
+
+    busy.add(project.id);
+    const refused = await app.inject({ method: 'DELETE', url: `/api/projects/${project.id}` });
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json()).toMatchObject({ error: 'project_busy' });
+    expect(archived).toEqual([]);
+    busy.clear();
+
+    const res = await app.inject({ method: 'DELETE', url: `/api/projects/${project.id}` });
+    expect(res.statusCode).toBe(204);
+    expect(archived).toEqual([project.id]);
+    expect(archiving.list()).toEqual([]);
+    expect(archiving.get(project.id)?.status).toBe('archived');
+    expect(db.prepare('SELECT COUNT(*) AS n FROM credentials').get()).toEqual({ n: 0 });
+    expect(
+      db
+        .prepare('SELECT archived_at IS NOT NULL AS done FROM projects WHERE id = ?')
+        .get(project.id),
+    ).toEqual({ done: 1 });
+    expect(existsSync(join(root, 'mi-tienda', 'a.txt'))).toBe(true);
+    // The token is not in the database in any form.
+    const dump = JSON.stringify(db.prepare('SELECT * FROM projects').all());
+    expect(dump).not.toContain(TOKEN);
+
+    const again = await app.inject({ method: 'DELETE', url: `/api/projects/${project.id}` });
+    expect(again.statusCode).toBe(404);
+    const retry = await app.inject({ method: 'POST', url: '/api/projects', payload: body });
+    expect(retry.statusCode).toBe(409);
+    expect(retry.json()).toMatchObject({ error: 'slug_archived', field: 'name' });
+    await app.close();
   });
 });

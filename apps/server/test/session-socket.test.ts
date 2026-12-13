@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
-import { serverMessageSchema, type ServerMessage } from '@devpod/shared';
+import { serverMessageSchema, SOCKET_CLOSE_GONE, type ServerMessage } from '@devpod/shared';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
@@ -24,6 +24,10 @@ const projects: ProjectService = {
   get: () => undefined,
   create: () => Promise.reject(new Error('not used')),
   removeFailed: () => Promise.reject(new Error('not used')),
+  remove: () => Promise.reject(new Error('not used')),
+  archive: () => {
+    throw new Error('not used');
+  },
 };
 
 let root: string;
@@ -120,6 +124,19 @@ describe('session WebSocket', () => {
     sessions.broadcast('p1', { type: 'diff_updated', diff });
     expect((await a.waitFor('diff_updated')).diff).toEqual(diff);
     expect((await b.waitFor('diff_updated')).diff).toEqual(diff);
+  });
+
+  it('closes every chat of an archived project for good', async () => {
+    const id = sessions.create('p1').id;
+    const a = new Client(id);
+    await a.waitFor('snapshot');
+    const code = closed(a.ws);
+    db.prepare("UPDATE projects SET status = 'archived' WHERE id = 'p1'").run();
+    sessions.broadcast('p1', { type: 'project_archived' });
+    expect(await code).toBe(SOCKET_CLOSE_GONE);
+    expect(await upgradeStatus(`/api/sessions/${id}/ws`)).toBe(404);
+    expect(sessions.get(id)).toBeUndefined();
+    expect(() => sessions.send(id, 'hola')).toThrow(/session/);
   });
 
   it('sends a snapshot first, with the stored history', async () => {

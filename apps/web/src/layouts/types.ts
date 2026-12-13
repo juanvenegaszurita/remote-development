@@ -8,6 +8,8 @@ export interface LayoutProps {
   onProjectCreated: (project: ProjectDto) => void;
   /** Deletes a project whose creation failed, then opens the new-project form. */
   removeFailedProject: (id: string) => Promise<void>;
+  /** Archives a ready project (after the user confirmed), then shows the list. */
+  archiveProject: (id: string) => Promise<void>;
   route: Route;
   navigate: (route: Route) => void;
   onLogout: (() => void) | undefined;

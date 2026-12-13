@@ -188,6 +188,11 @@ export function createDeployService(options: DeployServiceOptions): DeployServic
     try {
       measured = await read(projectId, true);
     } catch (error) {
+      if (error instanceof DeployError) {
+        // The project was archived meanwhile.
+        stop(projectId, watch);
+        return;
+      }
       options.onError?.(error, projectId);
     }
     if (closed || watches.get(projectId) !== watch) return;

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { projectDtoSchema, type ProjectDto } from '@devpod/shared';
 import { z } from 'zod';
+import { onProjectsChanged } from '../projectEvents.js';
 import { api, ApiError } from '../api.js';
 
 export type ProjectsState =
@@ -72,8 +73,19 @@ export function useProjects() {
     });
   }, []);
 
-  /** Deletes a project whose creation failed and drops it from the list. */
-  const removeFailed = useCallback(async (id: string) => {
+  // A project archived on another device: its chat socket closes and the list reloads.
+  useEffect(
+    () =>
+      onProjectsChanged(() => {
+        void fetchProjects().then((next) => {
+          if (next.status === 'ready') setState(next);
+        });
+      }),
+    [],
+  );
+
+  /** Deletes a failed project, or archives a ready one, and drops it from the list. */
+  const remove = useCallback(async (id: string) => {
     await api(`/api/projects/${encodeURIComponent(id)}`, z.undefined(), { method: 'DELETE' });
     setState((current) =>
       current.status === 'ready'
@@ -82,5 +94,5 @@ export function useProjects() {
     );
   }, []);
 
-  return { state, reload, upsert, removeFailed };
+  return { state, reload, upsert, remove };
 }

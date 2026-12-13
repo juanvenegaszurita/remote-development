@@ -66,3 +66,5 @@ export type ServerMessage = z.infer<typeof serverMessageSchema>;
 
 /** Close code of a session socket whose access ended (logout, expired session or Access token). */
 export const SOCKET_CLOSE_UNAUTHORIZED = 4401;
+/** The session's project was archived: do not reconnect. */
+export const SOCKET_CLOSE_GONE = 4410;

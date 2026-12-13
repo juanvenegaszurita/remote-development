@@ -35,10 +35,15 @@ export type SessionEvent =
   | { type: 'message'; message: MessageDto }
   | { type: 'turn_finished'; turnId: string; outcome: TurnOutcome }
   | { type: 'diff_updated'; diff: DiffSummary }
-  | { type: 'deploy_status'; deploy: DeployStatus };
+  | { type: 'deploy_status'; deploy: DeployStatus }
+  /** The project was archived: the socket closes (it is not a wire frame). */
+  | { type: 'project_archived' };
 
 /** Events of a whole project, sent to every session of it. */
-export type ProjectEvent = Extract<SessionEvent, { type: 'diff_updated' | 'deploy_status' }>;
+export type ProjectEvent = Extract<
+  SessionEvent,
+  { type: 'diff_updated' | 'deploy_status' | 'project_archived' }
+>;
 
 export interface SendResult {
   turnId: string;
@@ -133,7 +138,11 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
       'SELECT slug, status FROM projects WHERE id = ?',
     ),
     insertSession: db.prepare('INSERT INTO sessions (id, project_id, title) VALUES (?, ?, ?)'),
-    session: db.prepare<[string], SessionRow>('SELECT * FROM sessions WHERE id = ?'),
+    // Sessions of an archived project are gone for the API and the socket.
+    session: db.prepare<[string], SessionRow>(
+      `SELECT s.* FROM sessions s JOIN projects p ON p.id = s.project_id
+       WHERE s.id = ? AND p.status != 'archived'`,
+    ),
     sessionsOf: db.prepare<[string], SessionRow>(
       'SELECT * FROM sessions WHERE project_id = ? ORDER BY created_at DESC, rowid DESC',
     ),

@@ -1,3 +1,4 @@
+import { SOCKET_CLOSE_GONE } from '@devpod/shared';
 import { describe, expect, it } from 'vitest';
 import { afterClose, CLOSE_UNAUTHORIZED, retryDelay } from './useSession.js';
 
@@ -5,6 +6,9 @@ describe('socket reconnection', () => {
   it('stops when the server closes for lost access', () => {
     expect(afterClose(CLOSE_UNAUTHORIZED, true)).toBe('unauthorized');
     expect(afterClose(CLOSE_UNAUTHORIZED, false)).toBe('unauthorized');
+    // Archived project: never reconnect.
+    expect(afterClose(SOCKET_CLOSE_GONE, true)).toBe('gone');
+    expect(afterClose(SOCKET_CLOSE_GONE, false)).toBe('gone');
   });
 
   it('asks the API when the upgrade was refused (closed before open)', () => {

@@ -1,3 +1,4 @@
+import { ArchiveButton } from '../components/ArchiveButton.js';
 import { ChangesPanel } from '../components/ChangesPanel.js';
 import { ChatPanel } from '../components/ChatPanel.js';
 import { EmptyState } from '../components/EmptyState.js';
@@ -104,6 +105,14 @@ export function MobileLayout(props: LayoutProps) {
           </h1>
           {project && <ProjectStatus status={project.status} />}
         </div>
+        {project && (
+          <ArchiveButton
+            key={project.id}
+            project={project}
+            onArchive={props.archiveProject}
+            className="-mr-2 grid size-11 shrink-0 place-items-center rounded-xl text-zinc-400 active:bg-zinc-900"
+          />
+        )}
       </header>
 
       <main className="min-h-0 flex-1">

@@ -21,9 +21,18 @@ const messages: Record<GitHubErrorCode | ProjectErrorCode, [number, string]> = {
   github_unavailable: [502, 'GitHub no respondió. Intenta de nuevo en un momento.'],
   invalid_name: [400, 'El nombre debe tener al menos una letra o un número.'],
   slug_taken: [409, 'Ya existe un proyecto con ese nombre.'],
+  slug_archived: [
+    409,
+    'Hay un proyecto archivado con ese nombre (su carpeta sigue en el servidor). Elige otro nombre.',
+  ],
   folder_exists: [409, 'Ya existe una carpeta para ese proyecto en el servidor.'],
   project_not_found: [404, 'No existe ese proyecto.'],
   project_not_failed: [409, 'Solo se puede eliminar un proyecto cuya creación falló.'],
+  project_creating: [409, 'El proyecto todavía se está creando. Espera a que termine.'],
+  project_busy: [
+    409,
+    'Claude está trabajando en este proyecto (o se está publicando). Espera a que termine, o detén el turno, y vuelve a archivar.',
+  ],
 };
 
 // The form field each error belongs to, so the PWA can show it next to that field.
@@ -34,6 +43,7 @@ const fields: Partial<Record<GitHubErrorCode | ProjectErrorCode, string>> = {
   no_push_permission: 'token',
   invalid_name: 'name',
   slug_taken: 'name',
+  slug_archived: 'name',
   folder_exists: 'name',
 };
 
@@ -68,7 +78,7 @@ export function registerProjectRoutes(app: FastifyInstance, projects: ProjectSer
 
   app.delete<{ Params: { id: string } }>('/api/projects/:id', async (request, reply) => {
     try {
-      await projects.removeFailed(request.params.id);
+      await projects.remove(request.params.id);
       return reply.code(204).send();
     } catch (error) {
       if (error instanceof ProjectError) return sendError(reply, error.code);

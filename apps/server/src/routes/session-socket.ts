@@ -5,6 +5,7 @@ import { WebSocket, WebSocketServer, type RawData } from 'ws';
 import {
   clientMessageSchema,
   MAX_USER_MESSAGE_LENGTH,
+  SOCKET_CLOSE_GONE,
   SOCKET_CLOSE_UNAUTHORIZED,
   type ServerMessage,
   type TurnSummary,
@@ -45,7 +46,9 @@ export const toTurnSummary = (outcome: TurnOutcome): TurnSummary => ({
 });
 
 /** Maps a service event to its wire form; stderr and parser warnings stay on the server. */
-export const toServerMessage = (event: SessionEvent): ServerMessage =>
+export const toServerMessage = (
+  event: Exclude<SessionEvent, { type: 'project_archived' }>,
+): ServerMessage =>
   event.type === 'turn_finished'
     ? { type: 'turn_finished', turnId: event.turnId, outcome: toTurnSummary(event.outcome) }
     : event;
@@ -128,7 +131,10 @@ export function registerSessionSocket(
       send({ type: 'error', code, message });
 
     // Subscribe and snapshot in the same tick: no event can fall between them.
-    const unsubscribe = sessions.subscribe(sessionId, (event) => send(toServerMessage(event)));
+    const unsubscribe = sessions.subscribe(sessionId, (event) => {
+      if (event.type === 'project_archived') ws.close(SOCKET_CLOSE_GONE, 'project archived');
+      else send(toServerMessage(event));
+    });
     const session = sessions.get(sessionId);
     if (!session) {
       unsubscribe();
