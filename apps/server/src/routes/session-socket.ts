@@ -1,0 +1,169 @@
+import type { IncomingMessage } from 'node:http';
+import type { Duplex } from 'node:stream';
+import type { FastifyInstance } from 'fastify';
+import { WebSocket, WebSocketServer, type RawData } from 'ws';
+import {
+  clientMessageSchema,
+  MAX_USER_MESSAGE_LENGTH,
+  type ServerMessage,
+  type TurnSummary,
+} from '@devpod/shared';
+import {
+  SessionError,
+  type SessionErrorCode,
+  type SessionEvent,
+  type SessionService,
+} from '../agent/sessions.js';
+import type { TurnOutcome } from '../agent/runner.js';
+
+export interface SessionSocketOptions {
+  /** Ping interval; a client that misses one pong is dropped. */
+  heartbeatMs?: number;
+  /** Close a client that falls this far behind (bytes queued in its socket). */
+  maxBufferedBytes?: number;
+}
+
+const SOCKET_PATH = /^\/api\/sessions\/([^/]+)\/ws$/;
+
+const errorMessages: Record<SessionErrorCode, string> = {
+  project_not_found: 'No existe ese proyecto.',
+  project_not_ready: 'El proyecto todavía no está listo (se está clonando o falló al crearse).',
+  session_not_found: 'No existe esa sesión.',
+  empty_message: 'El mensaje está vacío.',
+};
+
+export const toTurnSummary = (outcome: TurnOutcome): TurnSummary => ({
+  status: outcome.status,
+  exitCode: outcome.exitCode,
+  claudeSessionId: outcome.claudeSessionId,
+  ...(outcome.error === undefined ? {} : { error: outcome.error }),
+});
+
+/** Maps a service event to its wire form; stderr and parser warnings stay on the server. */
+export const toServerMessage = (event: SessionEvent): ServerMessage =>
+  event.type === 'turn_finished'
+    ? { type: 'turn_finished', turnId: event.turnId, outcome: toTurnSummary(event.outcome) }
+    : event;
+
+function reject(socket: Duplex, status: 400 | 404, reason: string): void {
+  socket.end(`HTTP/1.1 ${status} ${reason}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+}
+
+/**
+ * One WebSocket per open chat: GET /api/sessions/:id/ws.
+ * The first frame is a snapshot; then every event of the session, live.
+ */
+export function registerSessionSocket(
+  app: FastifyInstance,
+  sessions: SessionService,
+  options: SessionSocketOptions = {},
+): void {
+  const heartbeatMs = options.heartbeatMs ?? 30_000;
+  const maxBufferedBytes = options.maxBufferedBytes ?? 4 * 1024 * 1024;
+  // A frame holds one user message (plus JSON escaping), nothing larger.
+  const wss = new WebSocketServer({
+    noServer: true,
+    maxPayload: MAX_USER_MESSAGE_LENGTH * 6 + 1024,
+  });
+  const alive = new WeakMap<WebSocket, boolean>();
+
+  app.server.on('upgrade', (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+    // F1-09 checks access here, before the upgrade.
+    const pathname = new URL(request.url ?? '/', 'http://localhost').pathname;
+    const match = SOCKET_PATH.exec(pathname);
+    const sessionId = match?.[1] === undefined ? undefined : decodeURIComponent(match[1]);
+    if (sessionId === undefined) return reject(socket, 404, 'Not Found');
+    if (!sessions.get(sessionId)) return reject(socket, 404, 'Not Found');
+    wss.handleUpgrade(request, socket, head, (ws) => {
+      connect(ws, sessionId);
+    });
+  });
+
+  function connect(ws: WebSocket, sessionId: string): void {
+    alive.set(ws, true);
+    ws.on('pong', () => alive.set(ws, true));
+
+    const send = (message: ServerMessage): void => {
+      if (ws.readyState !== WebSocket.OPEN) return;
+      if (ws.bufferedAmount > maxBufferedBytes) {
+        // Too slow: it reconnects and gets a fresh snapshot.
+        ws.close(1013, 'too slow');
+        return;
+      }
+      ws.send(JSON.stringify(message));
+    };
+    const sendError = (code: Extract<ServerMessage, { type: 'error' }>['code'], message: string) =>
+      send({ type: 'error', code, message });
+
+    // Subscribe and snapshot in the same tick: no event can fall between them.
+    const unsubscribe = sessions.subscribe(sessionId, (event) => send(toServerMessage(event)));
+    const session = sessions.get(sessionId);
+    if (!session) {
+      unsubscribe();
+      ws.close(1008, 'session not found');
+      return;
+    }
+    send({
+      type: 'snapshot',
+      session,
+      messages: sessions.messages(sessionId),
+      runningTurnId: sessions.runningTurn(sessionId),
+    });
+
+    ws.on('message', (data: RawData, isBinary: boolean) => {
+      let parsed: unknown;
+      try {
+        parsed = isBinary ? undefined : JSON.parse(rawToString(data));
+      } catch {
+        parsed = undefined;
+      }
+      const input = clientMessageSchema.safeParse(parsed);
+      if (!input.success) {
+        sendError('invalid_message', 'Mensaje inválido.');
+        return;
+      }
+      if (input.data.type === 'stop') {
+        sessions.stop(sessionId);
+        return;
+      }
+      try {
+        const { turnId, done } = sessions.send(sessionId, input.data.text);
+        done.catch((error: unknown) => {
+          app.log.error({ sessionId, turnId, err: error }, 'turn crashed');
+          sendError('turn_crashed', 'El turno terminó con un error interno del servidor.');
+        });
+      } catch (error) {
+        if (!(error instanceof SessionError)) throw error;
+        sendError(error.code, errorMessages[error.code]);
+      }
+    });
+
+    ws.on('close', unsubscribe);
+    ws.on('error', (error) => app.log.warn({ sessionId, err: error }, 'session socket error'));
+  }
+
+  const heartbeat = setInterval(() => {
+    for (const ws of wss.clients) {
+      if (alive.get(ws) === false) {
+        ws.terminate();
+        continue;
+      }
+      alive.set(ws, false);
+      ws.ping();
+    }
+  }, heartbeatMs);
+  heartbeat.unref();
+
+  // preClose: Fastify waits for open connections before onClose runs.
+  app.addHook('preClose', (done) => {
+    clearInterval(heartbeat);
+    for (const ws of wss.clients) ws.close(1001, 'server shutting down');
+    wss.close(() => done());
+  });
+}
+
+function rawToString(data: RawData): string {
+  if (Array.isArray(data)) return Buffer.concat(data).toString('utf8');
+  if (data instanceof ArrayBuffer) return Buffer.from(data).toString('utf8');
+  return data.toString('utf8');
+}

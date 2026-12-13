@@ -211,9 +211,17 @@ devpod/
 
 ### Eventos por WebSocket
 
+Un WebSocket por chat abierto: `GET /api/sessions/:id/ws`. Cada frame es un objeto JSON validado con zod en `packages/shared/src/ws.ts`. Al conectar, el servidor manda un `snapshot` con el historial guardado y el turno en curso; si la conexión se cae, la PWA se reconecta y recibe otro `snapshot`. Los eventos del CLI (`session_init`, `text_delta`, `tool_use`...) viajan dentro de un frame `stream` con el `turnId` del turno. El servidor hace ping cada 30 s y cierra al cliente que no responde o que se atrasa más de 4 MB.
+
 | Evento | Dirección | Contenido |
 | --- | --- | --- |
 | `user_message` | PWA → servidor | Texto del mensaje |
+| `stop` | PWA → servidor | Detiene el turno en curso de la sesión |
+| `snapshot` | Servidor → PWA | Primer frame: sesión, historial y `runningTurnId` |
+| `turn_queued` / `turn_started` | Servidor → PWA | El turno entró a la cola del proyecto (con su posición) o empezó |
+| `message` | Servidor → PWA | Mensaje guardado en el historial (una herramienta se reenvía con su resultado) |
+| `turn_finished` | Servidor → PWA | Estado final del turno (`completed`, `failed`, `stopped`, `sandbox_unavailable`), sin stderr |
+| `error` | Servidor → PWA | Mensaje inválido o rechazado, con texto en español |
 | `session_init` | Servidor → PWA | Inicio del turno: modelo, versión del CLI, sandbox activo, `apiKeySource` (`none` = suscripción) |
 | `text_delta` | Servidor → PWA | Fragmento de respuesta en streaming |
 | `tool_use` | Servidor → PWA | Herramienta, archivo o comando que usa Claude, con un resumen de una línea |

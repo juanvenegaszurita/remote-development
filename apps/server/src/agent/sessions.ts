@@ -24,7 +24,7 @@ export class SessionError extends Error {
   }
 }
 
-/** Everything a subscriber (the WebSocket in F1-08) receives for a session. */
+/** Everything a subscriber (the session WebSocket) receives for a session. */
 export type SessionEvent =
   | { type: 'turn_queued'; turnId: string; position: number }
   | { type: 'turn_started'; turnId: string }
@@ -47,6 +47,8 @@ export interface SessionService {
   send(sessionId: string, text: string): SendResult;
   /** Stops the running turn of this session. Returns false if it has none. */
   stop(sessionId: string): boolean;
+  /** The turn of this session the CLI is running now, or null. */
+  runningTurn(sessionId: string): string | null;
   subscribe(sessionId: string, listener: (event: SessionEvent) => void): () => void;
 }
 
@@ -353,6 +355,8 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
       current.handle.stop();
       return true;
     },
+
+    runningTurn: (sessionId) => running.get(sessionId)?.turnId ?? null,
 
     subscribe(sessionId, listener) {
       const set = listeners.get(sessionId) ?? new Set();

@@ -3,6 +3,7 @@
 // Stand-in for `claude -p` in tests. Reads the prompt from stdin and acts on it:
 //   replay:<fixture>   prints a captured stream-json fixture line by line
 //   hang               prints an init line and waits for a signal
+//   talk:<text>        like hang, but first streams <text> as one text delta
 //   hang-ignore-sigint same, but ignores SIGINT (tests the SIGTERM escalation)
 //   crash              writes to stderr and exits 1
 //   sleep:<ms>         prints init, waits <ms>, prints a result
@@ -44,7 +45,7 @@ if (prompt.startsWith('replay:')) {
     await new Promise((resolve) => setTimeout(resolve, 1));
   }
   process.exit(0);
-} else if (prompt.startsWith('hang')) {
+} else if (prompt.startsWith('hang') || prompt.startsWith('talk:')) {
   const ignore = prompt.startsWith('hang-ignore-sigint');
   for (const signal of ['SIGINT', 'SIGTERM']) {
     process.on(signal, () => {
@@ -53,6 +54,21 @@ if (prompt.startsWith('replay:')) {
     });
   }
   process.stdout.write(`${init(sessionId)}\n`);
+  if (prompt.startsWith('talk:')) {
+    const delta = {
+      type: 'stream_event',
+      event: {
+        type: 'content_block_delta',
+        index: 0,
+        delta: { type: 'text_delta', text: prompt.slice(5).trim() },
+      },
+      session_id: sessionId,
+      parent_tool_use_id: null,
+      uuid: randomUUID(),
+      api_message_id: 'msg_fake_talk',
+    };
+    process.stdout.write(`${JSON.stringify(delta)}\n`);
+  }
   setInterval(() => undefined, 1000);
 } else if (prompt.startsWith('memo:')) {
   const [, word, delay] = prompt.trim().split(':');
