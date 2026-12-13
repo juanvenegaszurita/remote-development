@@ -7,6 +7,8 @@ import { Composer } from './chat/Composer.js';
 import { ToolCard } from './chat/ToolCard.js';
 import { ChatPanel } from './components/ChatPanel.js';
 import { ApiError } from './api.js';
+import { ChangesPanel } from './components/ChangesPanel.js';
+import { notifyDiff } from './projectEvents.js';
 
 afterEach(cleanup);
 
@@ -168,5 +170,87 @@ describe('ChatPanel of a failed project', () => {
     fireEvent.click(screen.getByText('Eliminar y volver a intentar'));
     expect((await screen.findByRole('alert')).textContent).toBe('Solo se puede eliminar…');
     expect(screen.getByText('Eliminar y volver a intentar')).toBeTruthy();
+  });
+});
+
+describe('ChangesPanel', () => {
+  const ready: ProjectDto = {
+    id: 'p1',
+    slug: 'tienda',
+    name: 'Tienda',
+    repoUrl: 'https://github.com/acme/tienda',
+    previewBranch: 'preview',
+    coolifyAppUuid: null,
+    workflowMode: 'chat',
+    status: 'ready',
+    statusDetail: null,
+    createdAt: '',
+  };
+  const summary = {
+    base: 'a'.repeat(40),
+    additions: 1,
+    deletions: 1,
+    files: [
+      {
+        path: 'a.txt',
+        oldPath: null,
+        status: 'modified',
+        additions: 1,
+        deletions: 1,
+        binary: false,
+        untracked: false,
+      },
+    ],
+  };
+  const patch = `diff --git a/a.txt b/a.txt
+--- a/a.txt
++++ b/a.txt
+@@ -1 +1 @@
+-<b>viejo</b>
++nuevo
+`;
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('lists the files and shows their patch as text, never HTML', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify(
+              url.includes('/diff/file')
+                ? { path: 'a.txt', patch, binary: false, truncated: false }
+                : summary,
+            ),
+            { status: 200 },
+          ),
+        ),
+      ),
+    );
+    const { container } = render(<ChangesPanel project={ready} layout="unified" />);
+    expect(await screen.findByText('a.txt')).toBeTruthy();
+    expect(await screen.findByText('<b>viejo</b>')).toBeTruthy();
+    expect(screen.getByText('nuevo')).toBeTruthy();
+    expect(container.querySelector('b')).toBeNull();
+  });
+
+  it('follows diff_updated from the chat socket', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve(
+          new Response(JSON.stringify({ ...summary, files: [], additions: 0, deletions: 0 })),
+        ),
+      ),
+    );
+    render(<ChangesPanel project={ready} layout="split" />);
+    expect(await screen.findByText('Sin cambios')).toBeTruthy();
+    notifyDiff('otro', summary as never);
+    notifyDiff('p1', {
+      ...summary,
+      files: [{ ...summary.files[0], binary: true, path: 'logo.png' }],
+    } as never);
+    expect(await screen.findByText('logo.png')).toBeTruthy();
   });
 });

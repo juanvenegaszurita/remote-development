@@ -108,7 +108,7 @@ export function DesktopLayout(props: LayoutProps) {
 
       <aside className="min-h-0">
         {project ? (
-          <ChangesPanel layout="split" />
+          <ChangesPanel key={project.id} project={project} layout="split" />
         ) : (
           <EmptyState icon="diff" title="Cambios">
             Los cambios del proyecto abierto aparecen aquí.

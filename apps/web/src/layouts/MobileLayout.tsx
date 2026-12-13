@@ -122,7 +122,7 @@ export function MobileLayout(props: LayoutProps) {
             onRemoveFailed={props.removeFailedProject}
           />
         ) : route.tab === 'changes' ? (
-          <ChangesPanel layout="unified" />
+          <ChangesPanel key={project.id} project={project} layout="unified" />
         ) : (
           <PreviewPanel project={project} />
         )}
