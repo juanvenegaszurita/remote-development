@@ -7,6 +7,20 @@ ARG UV_VERSION=0.13.15
 
 FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
 
+# ---- Build: compile the server and keep production dependencies only ----
+FROM ${NODE_IMAGE} AS build
+WORKDIR /app
+COPY package.json package-lock.json tsconfig.base.json ./
+COPY packages/shared/package.json packages/shared/
+COPY apps/server/package.json apps/server/
+COPY apps/web/package.json apps/web/
+RUN npm ci
+COPY packages/shared packages/shared
+COPY apps/server apps/server
+RUN npm run build -w @devpod/shared -w @devpod/server \
+    && npm prune --omit=dev
+
+# ---- Runtime: the pod ----
 FROM ${NODE_IMAGE}
 
 ARG CLAUDE_CODE_VERSION=2.1.332
@@ -50,7 +64,7 @@ ENV DISABLE_AUTOUPDATER=1
 # CLI permission and sandbox rules as managed settings: highest precedence, not hidden by
 # the /home/dev/.claude volume and not loosened by a cloned repo's .claude/settings.json.
 # The sandbox (bubblewrap) needs the container to run with seccomp=unconfined (F0-04).
-COPY claude-settings.json /etc/claude-code/managed-settings.json
+COPY deploy/claude-settings.json /etc/claude-code/managed-settings.json
 
 # Non-root user `dev` (reuses uid/gid 1000 from the base image's `node` user).
 RUN groupmod -n dev node \
@@ -58,10 +72,23 @@ RUN groupmod -n dev node \
     && mkdir -p /workspace/projects /workspace/data /home/dev/.claude \
     && chown -R dev:dev /workspace /home/dev
 
+# Server (build output and production dependencies only) and entrypoint.
+COPY --from=build --chown=root:root /app/package.json /app/
+COPY --from=build --chown=root:root /app/node_modules /app/node_modules
+COPY --from=build --chown=root:root /app/packages/shared/package.json /app/packages/shared/
+COPY --from=build --chown=root:root /app/packages/shared/dist /app/packages/shared/dist
+COPY --from=build --chown=root:root /app/apps/server/package.json /app/apps/server/
+COPY --from=build --chown=root:root /app/apps/server/dist /app/apps/server/dist
+COPY --chmod=755 deploy/entrypoint.sh /usr/local/bin/entrypoint.sh
+
 USER dev
 WORKDIR /workspace
-ENV HOME=/home/dev
+ENV HOME=/home/dev \
+    NODE_ENV=production \
+    PORT=3000
 
-# Placeholder until F0-04 adds entrypoint.sh and the server.
-ENTRYPOINT ["/usr/bin/tini", "--"]
-CMD ["bash"]
+EXPOSE 3000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD curl -fsS "http://127.0.0.1:${PORT}/api/health" || exit 1
+
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/entrypoint.sh"]

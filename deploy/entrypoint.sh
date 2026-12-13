@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Pod entrypoint: checks the environment, configures git and starts the server.
+set -euo pipefail
+
+# Non-negotiable: an API key would replace the subscription in `claude -p`.
+if [[ -n "${ANTHROPIC_API_KEY:-}" ]]; then
+  echo "entrypoint: ANTHROPIC_API_KEY is set; remove it, the pod must use CLAUDE_CODE_OAUTH_TOKEN" >&2
+  exit 1
+fi
+unset ANTHROPIC_API_KEY
+
+if [[ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]]; then
+  echo "entrypoint: warning: CLAUDE_CODE_OAUTH_TOKEN is empty; claude -p will not authenticate" >&2
+fi
+
+# Volumes may be mounted empty: recreate the layout.
+mkdir -p /workspace/projects /workspace/data /home/dev/.claude
+
+# Commit identity and safe defaults. Credentials are never stored here:
+# Publish passes the project token to git only during push (GIT_ASKPASS).
+git config --global user.name "${GIT_AUTHOR_NAME:-DevPod}"
+git config --global user.email "${GIT_AUTHOR_EMAIL:-devpod@localhost}"
+git config --global init.defaultBranch main
+git config --global --unset-all credential.helper 2>/dev/null || true
+
+# TODO(F1-01): run SQLite migrations here.
+
+exec node /app/apps/server/dist/index.js

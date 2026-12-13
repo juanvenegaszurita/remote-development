@@ -1,0 +1,29 @@
+services:
+  devpod:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    ports:
+      - '3000:3000'
+    volumes:
+      - workspace:/workspace
+      - claude-home:/home/dev/.claude
+    # bubblewrap (Claude Code sandbox) needs user namespaces, blocked by Docker's default seccomp.
+    security_opt:
+      - seccomp=unconfined
+    environment:
+      PORT: '3000'
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+      MASTER_KEY: ${MASTER_KEY:-}
+      GIT_AUTHOR_NAME: ${GIT_AUTHOR_NAME:-}
+      GIT_AUTHOR_EMAIL: ${GIT_AUTHOR_EMAIL:-}
+      COOLIFY_API_URL: ${COOLIFY_API_URL:-}
+      COOLIFY_API_TOKEN: ${COOLIFY_API_TOKEN:-}
+      APP_PASSWORD: ${APP_PASSWORD:-}
+      CF_ACCESS_AUD: ${CF_ACCESS_AUD:-}
+      # Never define ANTHROPIC_API_KEY: in -p mode it replaces the subscription.
+
+volumes:
+  workspace:
+  claude-home:
