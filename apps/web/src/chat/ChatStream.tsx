@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 import type { MessageDto } from '@devpod/shared';
-import { Markdown } from './Markdown.js';
+import { LazyMarkdown as Markdown } from './LazyMarkdown.js';
 import { Notice } from './Notice.js';
 import { ToolCard } from './ToolCard.js';
 import { TurnEnd } from './TurnEnd.js';

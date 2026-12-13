@@ -1,0 +1,170 @@
+// @vitest-environment happy-dom
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { MessageDto, ProjectDto } from '@devpod/shared';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ChatStream } from './chat/ChatStream.js';
+import { Composer } from './chat/Composer.js';
+import { ToolCard } from './chat/ToolCard.js';
+import { ChatPanel } from './components/ChatPanel.js';
+import { ApiError } from './api.js';
+
+afterEach(cleanup);
+
+const message = (id: number, role: MessageDto['role'], content: MessageDto['content']) =>
+  ({ id, sessionId: 's', turnId: 't', role, content, createdAt: '' }) satisfies MessageDto;
+
+describe('ChatStream', () => {
+  it('shows the user text as typed and the answer as Markdown', async () => {
+    render(
+      <ChatStream
+        messages={[
+          message(1, 'user', { kind: 'text', text: '**no es markdown**' }),
+          message(2, 'assistant', { kind: 'text', text: 'Hola **mundo**' }),
+        ]}
+        liveText={null}
+        running={false}
+        queuedCount={0}
+      />,
+    );
+    expect(screen.getByText('**no es markdown**')).toBeTruthy();
+    // The Markdown chunk loads lazily; then the bold text is a <strong>.
+    const strong = await screen.findByText('mundo', { selector: 'strong' });
+    expect(strong.tagName).toBe('STRONG');
+  });
+
+  it('never renders raw HTML from Claude', async () => {
+    const { container } = render(
+      <ChatStream
+        messages={[
+          message(1, 'assistant', {
+            kind: 'text',
+            text: 'antes <img src=x onerror="alert(1)"> <script>alert(2)</script> después',
+          }),
+        ]}
+        liveText={null}
+        running={false}
+        queuedCount={0}
+      />,
+    );
+    await screen.findByText(/después/);
+    await waitFor(() => expect(container.querySelector('.md p')).not.toBeNull());
+    expect(container.querySelector('img')).toBeNull();
+    expect(container.querySelector('script')).toBeNull();
+  });
+
+  it('opens links outside the app without referrer', async () => {
+    const { container } = render(
+      <ChatStream
+        messages={[message(1, 'assistant', { kind: 'text', text: '[docs](https://example.com)' })]}
+        liveText={null}
+        running={false}
+        queuedCount={0}
+      />,
+    );
+    await waitFor(() => expect(container.querySelector('a')).not.toBeNull());
+    const link = container.querySelector('a');
+    expect(link?.getAttribute('target')).toBe('_blank');
+    expect(link?.getAttribute('rel')).toContain('noopener');
+  });
+
+  it('says how many messages are queued', () => {
+    render(<ChatStream messages={[]} liveText={null} running queuedCount={2} />);
+    expect(screen.getByText('2 mensajes en cola')).toBeTruthy();
+  });
+});
+
+describe('ToolCard', () => {
+  const tool = {
+    kind: 'tool' as const,
+    toolUseId: 'x',
+    name: 'Bash',
+    summary: 'npm test',
+    input: { command: 'npm test' },
+  };
+
+  it('shows a running tool', () => {
+    render(<ToolCard tool={{ ...tool, result: null }} />);
+    expect(screen.getByText('Bash')).toBeTruthy();
+    expect(screen.getByText('npm test')).toBeTruthy();
+    expect(screen.getByText('en curso')).toBeTruthy();
+  });
+
+  it('shows the output and says when it was cut', () => {
+    render(
+      <ToolCard tool={{ ...tool, result: { isError: true, output: 'falló', truncated: true } }} />,
+    );
+    expect(screen.getByText('con error')).toBeTruthy();
+    expect(screen.getByText('falló')).toBeTruthy();
+    expect(screen.getByText(/Salida recortada/)).toBeTruthy();
+  });
+});
+
+describe('Composer', () => {
+  const setup = (running = false) => {
+    const onSend = vi.fn();
+    const onStop = vi.fn();
+    render(<Composer disabled={false} running={running} onSend={onSend} onStop={onStop} />);
+    return { onSend, onStop, box: screen.getByLabelText('Mensaje para Claude') };
+  };
+
+  it('sends with Enter on a keyboard and clears the box; Shift+Enter does not send', () => {
+    const { onSend, box } = setup();
+    fireEvent.change(box, { target: { value: 'hola' } });
+    fireEvent.keyDown(box, { key: 'Enter', shiftKey: true });
+    expect(onSend).not.toHaveBeenCalled();
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(onSend).toHaveBeenCalledWith('hola');
+    expect((box as HTMLTextAreaElement).value).toBe('');
+  });
+
+  it('does not send blank text', () => {
+    const { onSend, box } = setup();
+    fireEvent.change(box, { target: { value: '   ' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(onSend).not.toHaveBeenCalled();
+    expect((screen.getByLabelText('Enviar') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('offers Stop while a turn runs and the box is empty', () => {
+    const { onStop, box } = setup(true);
+    fireEvent.click(screen.getByLabelText('Detener'));
+    expect(onStop).toHaveBeenCalled();
+    fireEvent.change(box, { target: { value: 'otro' } });
+    expect(screen.queryByLabelText('Detener')).toBeNull();
+    expect(screen.getByLabelText('Enviar')).toBeTruthy();
+  });
+});
+
+describe('ChatPanel of a failed project', () => {
+  const failed: ProjectDto = {
+    id: 'p1',
+    slug: 'tienda',
+    name: 'Tienda',
+    repoUrl: 'https://github.com/acme/tienda',
+    previewBranch: 'main',
+    coolifyAppUuid: null,
+    workflowMode: 'spec',
+    status: 'error',
+    statusDetail: 'git clone falló: repo vacío',
+    createdAt: '',
+  };
+
+  it('shows the error and deletes the project on request', async () => {
+    const remove = vi.fn(() => Promise.resolve());
+    render(<ChatPanel project={failed} onRemoveFailed={remove} />);
+    expect(screen.getByText('git clone falló: repo vacío')).toBeTruthy();
+    fireEvent.click(screen.getByText('Eliminar y volver a intentar'));
+    expect(remove).toHaveBeenCalledWith('p1');
+    expect(await screen.findByText('Eliminando…')).toBeTruthy();
+  });
+
+  it('shows the server message if the delete fails', async () => {
+    const remove = vi.fn(() =>
+      Promise.reject(new ApiError(409, 'project_not_failed', 'Solo se puede eliminar…', {})),
+    );
+    render(<ChatPanel project={failed} onRemoveFailed={remove} />);
+    fireEvent.click(screen.getByText('Eliminar y volver a intentar'));
+    expect((await screen.findByRole('alert')).textContent).toBe('Solo se puede eliminar…');
+    expect(screen.getByText('Eliminar y volver a intentar')).toBeTruthy();
+  });
+});

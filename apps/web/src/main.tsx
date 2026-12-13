@@ -19,3 +19,8 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
     });
   });
 }
+
+// Fetch the Markdown chunk once the page is up, so it is cached before going offline.
+window.addEventListener('load', () => {
+  void import('./chat/Markdown.js').catch(() => undefined);
+});
