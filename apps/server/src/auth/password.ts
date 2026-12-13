@@ -69,30 +69,52 @@ export function createPasswordAuth(options: PasswordAuthOptions): PasswordAuth {
   };
 }
 
-/** Allows a few failed logins per window, for everyone together (the pod has one user). */
+/**
+ * Failed logins per window, per client IP, plus a higher cap for everyone together. A
+ * stranger guessing from one address cannot lock the owner out; many addresses still hit
+ * the global cap.
+ */
 export class LoginLimiter {
-  #failures: number[] = [];
+  #byClient = new Map<string, number[]>();
+  #all: number[] = [];
 
   constructor(
     readonly maxFailures = 10,
     readonly windowMs = 15 * 60 * 1000,
     readonly now: () => number = Date.now,
+    readonly maxGlobalFailures = maxFailures * 10,
+    /** Bound on remembered addresses; the oldest is forgotten first. */
+    readonly maxClients = 10_000,
   ) {}
 
-  /** Milliseconds until the next attempt is allowed; 0 if allowed now. */
-  retryAfterMs(): number {
+  /** Milliseconds until `client` may try again; 0 if allowed now. */
+  retryAfterMs(client: string): number {
     const since = this.now() - this.windowMs;
-    this.#failures = this.#failures.filter((t) => t > since);
-    const oldest = this.#failures[0];
-    if (this.#failures.length < this.maxFailures || oldest === undefined) return 0;
-    return oldest + this.windowMs - this.now();
+    this.#all = this.#all.filter((t) => t > since);
+    const mine = (this.#byClient.get(client) ?? []).filter((t) => t > since);
+    if (mine.length === 0) this.#byClient.delete(client);
+    else this.#byClient.set(client, mine);
+    const wait = (list: number[], max: number) => {
+      const oldest = list[list.length - max];
+      return list.length < max || oldest === undefined ? 0 : oldest + this.windowMs - this.now();
+    };
+    return Math.max(wait(mine, this.maxFailures), wait(this.#all, this.maxGlobalFailures));
   }
 
-  fail(): void {
-    this.#failures.push(this.now());
+  fail(client: string): void {
+    const at = this.now();
+    this.#all.push(at);
+    const mine = this.#byClient.get(client) ?? [];
+    this.#byClient.delete(client);
+    this.#byClient.set(client, [...mine, at]);
+    if (this.#byClient.size > this.maxClients) {
+      const oldest = this.#byClient.keys().next().value;
+      if (oldest !== undefined) this.#byClient.delete(oldest);
+    }
   }
 
-  reset(): void {
-    this.#failures = [];
+  /** After a right password: that client starts over; the global count stays. */
+  reset(client: string): void {
+    this.#byClient.delete(client);
   }
 }

@@ -120,7 +120,7 @@ export function registerAuth(
   if (!password) return;
 
   app.post(LOGIN_ROUTE, async (request, reply) => {
-    const wait = limiter.retryAfterMs();
+    const wait = limiter.retryAfterMs(request.ip);
     if (wait > 0) {
       return reply
         .code(429)
@@ -130,10 +130,10 @@ export function registerAuth(
     const input = loginSchema.safeParse(request.body);
     const session = input.success ? password.login(input.data.password) : null;
     if (!session) {
-      limiter.fail();
+      limiter.fail(request.ip);
       return reply.code(401).send({ error: 'invalid_password', message: 'Contraseña incorrecta.' });
     }
-    limiter.reset();
+    limiter.reset(request.ip);
     return reply
       .code(204)
       .header(

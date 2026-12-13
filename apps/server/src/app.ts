@@ -12,6 +12,8 @@ export interface AppDeps {
   /** Required: there is no way to build the app without an access layer. */
   auth: Auth;
   loginLimiter?: LoginLimiter;
+  /** Proxies in front (request.ip is read past them, for the login limiter). Default 0. */
+  trustProxyHops?: number;
   projects: ProjectService;
   sessions?: SessionService;
   logger?: boolean;
@@ -33,6 +35,9 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         }
       : false,
     bodyLimit: 64 * 1024,
+    // Trust only the N nearest hops (Fastify ignores a bare number): X-Forwarded-For entries
+    // a client wrote itself, further back, are never believed.
+    trustProxy: (_address: string, hop: number) => hop < (deps.trustProxyHops ?? 0),
   });
 
   registerAuth(app, deps.auth, deps.loginLimiter);

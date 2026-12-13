@@ -29,6 +29,7 @@ const auth = createAuth({
   cloudflare: cloudflare === undefined ? undefined : createCloudflareAccess(cloudflare),
 });
 const app = buildApp({
+  trustProxyHops: config.trustProxyHops,
   logger: true,
   auth,
   webDist: config.webDist,

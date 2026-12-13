@@ -20,6 +20,8 @@ const envSchema = z
     CF_ACCESS_AUD: z.string().min(1).optional(),
     CF_ACCESS_TEAM_DOMAIN: z.string().min(1).optional(),
     WEB_DIST: z.string().min(1).optional(),
+    /** Proxies in front of the server (Coolify's Traefik = 1): the client IP is read past them. */
+    TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(1),
   })
   .refine((env) => env.APP_PASSWORD !== undefined || env.CF_ACCESS_AUD !== undefined, {
     message: 'Set APP_PASSWORD or CF_ACCESS_AUD: the API never runs without an access layer',
@@ -37,6 +39,7 @@ export interface Config {
   gitAuthor: { name: string; email: string };
   /** Built PWA; by default apps/web/dist next to this server. */
   webDist: string;
+  trustProxyHops: number;
   /** At least one is set; with both, a request must pass both. */
   access: {
     password?: string;
@@ -59,6 +62,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     masterKey: parseMasterKey(parsed.MASTER_KEY),
     gitAuthor: { name: parsed.GIT_AUTHOR_NAME, email: parsed.GIT_AUTHOR_EMAIL },
     webDist: parsed.WEB_DIST ?? DEFAULT_WEB_DIST,
+    trustProxyHops: parsed.TRUST_PROXY_HOPS,
     access: {
       ...(parsed.APP_PASSWORD === undefined ? {} : { password: parsed.APP_PASSWORD }),
       ...(parsed.CF_ACCESS_AUD === undefined || parsed.CF_ACCESS_TEAM_DOMAIN === undefined

@@ -113,13 +113,35 @@ describe('password sessions', () => {
     let now = 0;
     const limiter = new LoginLimiter(3, 1000, () => now);
     for (let i = 0; i < 3; i++) {
-      expect(limiter.retryAfterMs()).toBe(0);
-      limiter.fail();
+      expect(limiter.retryAfterMs('a')).toBe(0);
+      limiter.fail('a');
       now += 100;
     }
-    expect(limiter.retryAfterMs()).toBe(700);
+    expect(limiter.retryAfterMs('a')).toBe(700);
     now = 1001;
-    expect(limiter.retryAfterMs()).toBe(0);
+    expect(limiter.retryAfterMs('a')).toBe(0);
+  });
+
+  it('counts per client: a stranger does not lock the owner out', () => {
+    const limiter = new LoginLimiter(3, 1000, () => 0, 10);
+    for (let i = 0; i < 5; i++) limiter.fail('extraño');
+    expect(limiter.retryAfterMs('extraño')).toBeGreaterThan(0);
+    expect(limiter.retryAfterMs('dueño')).toBe(0);
+  });
+
+  it('still caps everyone together', () => {
+    const limiter = new LoginLimiter(3, 1000, () => 0, 10);
+    for (let i = 0; i < 10; i++) limiter.fail(`ip-${i}`);
+    expect(limiter.retryAfterMs('otra')).toBeGreaterThan(0);
+  });
+
+  it('forgets the oldest clients past its bound', () => {
+    const limiter = new LoginLimiter(1, 1000, () => 0, 1_000_000, 2);
+    limiter.fail('a');
+    limiter.fail('b');
+    limiter.fail('c');
+    expect(limiter.retryAfterMs('a')).toBe(0);
+    expect(limiter.retryAfterMs('c')).toBeGreaterThan(0);
   });
 });
 
@@ -162,6 +184,7 @@ describe('HTTP and WebSocket access', () => {
     layers: { password?: boolean; cloudflare?: boolean },
     limiter?: LoginLimiter,
     heartbeatMs?: number,
+    trustProxyHops?: number,
   ) {
     password = createPasswordAuth({ db, password: PASSWORD, masterKey });
     const auth: Auth = createAuth({
@@ -184,6 +207,7 @@ describe('HTTP and WebSocket access', () => {
       sessions,
       ...(limiter ? { loginLimiter: limiter } : {}),
       ...(heartbeatMs ? { socket: { heartbeatMs } } : {}),
+      ...(trustProxyHops ? { trustProxyHops } : {}),
     });
     await app.listen({ port: 0, host: '127.0.0.1' });
   }
@@ -322,6 +346,16 @@ describe('HTTP and WebSocket access', () => {
     expect(
       (await app.inject({ method: 'POST', url: '/api/auth/login', payload: {} })).statusCode,
     ).toBe(429);
+  });
+
+  it('password: behind the proxy, the limit is per client address', async () => {
+    await start({ password: true }, new LoginLimiter(2, 60_000), undefined, 1);
+    const from = (ip: string) => ({ 'x-forwarded-for': ip });
+    for (let i = 0; i < 2; i++) await login('mala-clave-numero-x', from('203.0.113.9'));
+    expect((await login(PASSWORD, from('203.0.113.9'))).statusCode).toBe(429);
+    expect((await login(PASSWORD, from('198.51.100.7'))).statusCode).toBe(204);
+    // An address the client wrote itself before the proxy's is not believed.
+    expect((await login(PASSWORD, from('1.2.3.4, 203.0.113.9'))).statusCode).toBe(429);
   });
 
   it('rejects requests and sockets from another site', async () => {
