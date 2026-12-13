@@ -1,0 +1,59 @@
+# Plan de trabajo
+
+Cada tarea tiene un ID, lo que hay que hacer y cómo se comprueba que está lista. Se hacen en orden; las fases 0 a 2 son el MVP.
+
+## Fase 0: el pod a mano
+
+Objetivo: un contenedor en Coolify donde `claude -p` edita un repo con la suscripción y consulta Graphify.
+
+- [ ] **F0-01 Monorepo base.** npm workspaces (`apps/server`, `apps/web`, `packages/shared`), TypeScript estricto, ESLint, Prettier, Vitest. *Listo:* `npm run typecheck` y `npm test` pasan en vacío.
+- [ ] **F0-02 Dockerfile del pod.** Base Debian slim con Node 22, Claude Code CLI en versión fijada, Python 3.10+, `graphifyy`, uv, `specify-cli` en versión fijada, git, openssh-client, ripgrep, jq. Usuario `dev` sin root. *Listo:* `claude --version`, `graphify --help` y `specify --help` responden dentro del contenedor.
+- [ ] **F0-03 Reglas del CLI.** `deploy/claude-settings.json` con permisos: permitir `Edit`, `Write`, `Bash(git status*)`, `Bash(git diff*)`, `Bash(git add*)`, `Bash(git commit*)`, `Bash(graphify *)`, tests y linters del proyecto; denegar `Bash(git push*)`, lectura fuera del proyecto y de `.env`. *Listo:* un `claude -p` que intenta `git push` aparece en `permission_denials`.
+- [ ] **F0-04 docker-compose y entrypoint.** Volúmenes `/workspace` y `/home/dev/.claude`, puerto 3000, variables del documento. El entrypoint configura git y arranca el server. *Listo:* `docker compose up` deja el contenedor sano.
+- [ ] **F0-05 Prueba manual en Coolify.** Desplegar, cargar `CLAUDE_CODE_OAUTH_TOKEN` (de `claude setup-token`), clonar un repo de prueba a mano y correr `claude -p "explica este repo" --output-format stream-json --verbose`. *Listo:* respuesta correcta usando la suscripción (sin API key) y `graphify` construye el grafo.
+
+## Fase 1: proyectos y chat
+
+Objetivo: crear proyectos con su repo y conversar con Claude desde escritorio y celular.
+
+- [ ] **F1-01 Base de datos.** SQLite con migraciones: `projects`, `credentials`, `sessions`, `messages`, `workflow_runs`, `publishes`. *Listo:* migración idempotente con test.
+- [ ] **F1-02 Vault.** `credentials/vault.ts` cifra y descifra con AES-256-GCM y `MASTER_KEY`. *Listo:* tests de ida y vuelta y de clave incorrecta.
+- [ ] **F1-03 Rutas seguras.** `projects/paths.ts` con slug validado y rechazo de `..`, symlinks y rutas absolutas. *Listo:* tests de casos maliciosos.
+- [ ] **F1-04 Alta de proyecto.** `POST /api/projects`: valida el token contra la API de GitHub (permiso de push), clona o hace `git init` + primer commit, instala Graphify y genera el grafo. *Listo:* un repo vacío y uno con código quedan listos.
+- [ ] **F1-05 Parser de stream-json.** `agent/parser.ts` convierte cada línea en eventos tipados (`text_delta`, `tool_use`, `permission_denied`, `turn_result`, `api_retry`). *Listo:* tests con fixtures `.jsonl` reales capturados en F0-05.
+- [ ] **F1-06 Runner y cola.** `agent/runner.ts` hace spawn de `claude -p` con `cwd` del proyecto y entorno limpio (sin tokens de GitHub ni `ANTHROPIC_API_KEY`); `agent/queue.ts` mantiene una cola por proyecto; stop con SIGINT. *Listo:* dos proyectos en paralelo y dos mensajes seguidos en el mismo proyecto se encolan.
+- [ ] **F1-07 Sesiones.** Guardar `session_id` del primer `turn_result` y usar `--resume` en los siguientes. *Listo:* Claude recuerda el contexto entre turnos.
+- [ ] **F1-08 WebSocket.** Canal por sesión con los eventos de `packages/shared`. *Listo:* el texto llega en streaming al navegador.
+- [ ] **F1-09 Acceso.** Login con `APP_PASSWORD` y cookie segura, o validación de la cabecera de Cloudflare Access si hay `CF_ACCESS_AUD`. *Listo:* sin sesión, toda ruta responde 401.
+- [ ] **F1-10 PWA: layouts.** `DesktopLayout` (proyectos | chat | cambios) y `MobileLayout` (lista de proyectos y pestañas Chat, Cambios, Preview). *Listo:* se ve bien a 390 px y a 1440 px.
+- [ ] **F1-11 PWA: proyectos.** Lista, formulario Nuevo proyecto (nombre, link de GitHub, token, UUID de Coolify, modo de flujo) y errores claros. *Listo:* alta completa desde el celular.
+- [ ] **F1-12 PWA: chat.** `ChatStream` con markdown, `ToolCard` para herramientas y avisos de permiso denegado, botón Detener. *Listo:* conversación de varios turnos desde ambos dispositivos.
+- [ ] **F1-13 Instalable.** Manifest, íconos y service worker. *Listo:* se instala en la pantalla de inicio del celular.
+
+## Fase 2: diff y publicar
+
+Objetivo: ver los cambios y subirlos al repo del proyecto para que Coolify los despliegue.
+
+- [ ] **F2-01 Diff.** `git/diff.ts` con status, numstat y diff por archivo, incluidos archivos nuevos. Evento `diff_updated` al terminar cada turno. *Listo:* tests sobre un repo temporal.
+- [ ] **F2-02 Panel de cambios.** `DiffViewer` lado a lado en escritorio y unificado en celular. *Listo:* se leen bien diffs de 500 líneas en el celular.
+- [ ] **F2-03 Descartar.** `POST /api/projects/:id/discard` con confirmación en la interfaz. *Listo:* el working tree vuelve a limpio.
+- [ ] **F2-04 Publicar.** Commit con mensaje sugerido por Claude y editable, push a la rama de preview con `GIT_ASKPASS` y el token del proyecto. *Listo:* el commit aparece en GitHub y el token no aparece en logs.
+- [ ] **F2-05 Estado del deploy.** `deploy/coolify.ts` consulta el último deploy de la app del proyecto; evento `deploy_status` y link a la preview. *Listo:* la PWA muestra building, running o failed.
+- [ ] **F2-06 Prueba de punta a punta.** Pedir un cambio desde el celular, revisarlo, publicarlo y abrir la preview. *Listo:* funciona sin tocar el computador.
+
+## Fase 3: Spec-Driven
+
+- [ ] **F3-01** `specify init . --ai claude` al elegir el modo Spec-Driven, con versión fijada.
+- [ ] **F3-02** `workflows/engine.ts`: máquina de estados por feature (fase actual, aprobar, repetir) en `workflow_runs`.
+- [ ] **F3-03** `devpod.workflow.json` por proyecto con las fases y sus comandos; valores por defecto para Spec Kit.
+- [ ] **F3-04** Rutas de `/api/workflows/*` del documento de arquitectura.
+- [ ] **F3-05** `PhaseStepper` y `SpecViewer` en la PWA, con Aprobar y Pedir cambios.
+- [ ] **F3-06** Implementación tarea por tarea con un commit por tarea.
+
+## Fase 4: comodidad
+
+- [ ] Historial de publicaciones, rebuild de Graphify tras publicar, notificaciones push al terminar un turno, flujos propios con comandos de `.claude/commands/`, aviso de vencimiento del token OAuth.
+
+## Fase 5: aislamiento y equipo
+
+- [ ] Un contenedor por proyecto, PR automático de la rama de la feature a `main`, una preview por feature.

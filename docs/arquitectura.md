@@ -1,0 +1,319 @@
+# Arquitectura: estación de desarrollo con Claude desde el celular
+
+Versión del 12 de diciembre de 2026.
+
+## Objetivo
+
+Un pod en Coolify ejecuta Claude Code sobre los repos de tus proyectos y una app web propia (PWA) lo controla desde el celular: chat, diff de cambios y botón para publicar a una rama de preview que Coolify despliega.
+
+- **Sin API key:** el CLI oficial de Claude Code se autentica con la suscripción (token OAuth de `claude setup-token`).
+- **Sin Remote Control:** el backend lanza `claude -p` con salida `stream-json` y retoma la conversación con `--resume`.
+- **Código local:** el repo, el grafo de Graphify (`graphify-out/`) y la ejecución viven en el servidor. El chat y el contexto que Claude lee viajan a Anthropic.
+- **Uso personal:** una sola persona (tú) usa el sistema con su propia cuenta.
+
+## Proyectos independientes
+
+Cada proyecto tiene su carpeta, su repo de GitHub, su token y su conversación; nada se comparte entre proyectos salvo el pod y tu login de Claude.
+
+| Qué tiene cada proyecto | Dónde vive |
+| --- | --- |
+| Link del repo de GitHub (HTTPS) | Base de datos, tabla `projects` |
+| Token de GitHub con permiso de escritura solo en ese repo | Base de datos, cifrado con una clave maestra del pod |
+| Código clonado, `CLAUDE.md`, `.claude/` y `graphify-out/` | `/workspace/projects/<slug>/` |
+| Sesiones de chat y su `session_id` de Claude | Base de datos, ligadas al proyecto |
+| Rama de preview y app de Coolify | Configuración del proyecto (UUID de la app) |
+| Cola de turnos | Una por proyecto: dos proyectos pueden trabajar a la vez |
+
+**Crear un proyecto desde la interfaz:**
+
+1. Pulsas Nuevo proyecto e ingresas nombre, link de GitHub y token.
+2. El backend valida el token contra la API de GitHub y verifica permiso de push.
+3. Si el repo tiene código, lo clona; si está vacío, crea la carpeta, hace `git init` y el primer commit.
+4. Instala Graphify en el proyecto y construye el primer grafo.
+5. Opcional: indicas el UUID de la app de Coolify que despliega su rama `preview`.
+
+**Subir el código:** el botón Publicar empuja al repo de ese proyecto con su propio token, que se pasa a git solo durante el push (`GIT_ASKPASS`). Claude nunca ve el token ni puede empujar por su cuenta.
+
+**Aislamiento:** cada turno corre el CLI con la carpeta del proyecto como directorio de trabajo y reglas que bloquean leer fuera de ella. Para un aislamiento total, la fase 5 pasa a un contenedor por proyecto.
+
+## Flujos de trabajo: chat libre o Spec-Driven
+
+Cada proyecto elige su modo al crearse: Chat libre (pedir cambios directo) o Spec-Driven, donde la app guía fases con aprobación entre una y otra usando GitHub Spec Kit.
+
+**Al elegir Spec-Driven,** el backend corre `specify init . --ai claude` en la carpeta del proyecto. Eso instala las plantillas en `.specify/` y los comandos de Claude Code. El CLI acepta esos comandos en modo `-p`: el backend solo envía `claude -p "/speckit.plan ..." --resume <id>`.
+
+| Fase | Comando | Artefacto | Qué apruebas |
+| --- | --- | --- | --- |
+| Constitución (una vez) | `/speckit.constitution` | `constitution.md` | Principios del proyecto: estándares, testing, stack permitido |
+| Especificación | `/speckit.specify` | `spec.md` | Qué se construye y por qué, sin decisiones técnicas |
+| Aclaraciones (opcional) | `/speckit.clarify` | `spec.md` actualizado | Respuestas a las dudas que levanta Claude |
+| Plan | `/speckit.plan` | `plan.md` | Arquitectura y stack; Claude consulta Graphify para respetar lo existente |
+| Tareas | `/speckit.tasks` | `tasks.md` | Lista ordenada de tareas con su ID |
+| Implementación | `/speckit.implement` | Código y commits | El diff de cada tarea |
+
+Los nombres de comandos y rutas cambian entre versiones de Spec Kit: se fijan en la configuración del flujo, no en el código.
+
+**Reglas del flujo:**
+
+- **Puertas de aprobación:** el backend no lanza la fase siguiente hasta que pulsas Aprobar. El estado vive en la tabla `workflow_runs`.
+- **Pedir cambios:** escribes comentarios sobre el artefacto y el backend repite la misma fase con ellos.
+- **Preguntas de Claude:** en `-p` no hay diálogo interactivo, así que las dudas de `/speckit.clarify` llegan como texto y las respondes en el chat.
+- **Una rama por feature:** cada especificación trabaja en su propia rama; Publicar la empuja y actualiza `preview`.
+- **Implementación por tarea:** puedes ejecutar todo `tasks.md` o una tarea a la vez, con un commit por tarea y su diff.
+- **Flujos propios:** un archivo `devpod.workflow.json` en el proyecto define las fases y el comando de cada una, para usar comandos tuyos de `.claude/commands/` en vez de Spec Kit.
+
+**En la interfaz:** el proyecto Spec-Driven muestra un stepper de fases y un panel Specs con el artefacto de la fase actual. En escritorio va en la columna derecha junto al diff; en el celular es una pestaña más.
+
+## Diagrama de arquitectura
+
+![Diagrama de arquitectura](arquitectura.png)
+
+```mermaid
+flowchart TB
+  PWA["PWA en escritorio y celular<br/>Proyectos, chat, diff y Publicar"]
+  ANT["API de Anthropic<br/>Tu suscripción (token OAuth)"]
+  subgraph SRV["Servidor con Coolify"]
+    ACC["Capa de acceso<br/>Tailscale o Cloudflare Access"]
+    subgraph POD["Pod de desarrollo"]
+      BE["Backend Node + TS<br/>REST + WebSocket, una cola por proyecto"]
+      CLI["Claude Code CLI<br/>claude -p --resume, stream-json"]
+      GR["Graphify<br/>graphify query"]
+      WS[("Volumen /workspace/projects/&lt;proyecto&gt;<br/>repo, .claude/, CLAUDE.md, graphify-out/, SQLite")]
+    end
+    PREV["Apps de preview<br/>una por proyecto, rama preview"]
+  end
+  GH["Repos en GitHub<br/>uno por proyecto, con su token"]
+  PWA -- HTTPS + WebSocket --> ACC --> BE
+  BE -- lanza --> CLI
+  CLI -- chat y contexto --> ANT
+  CLI --> GR
+  BE -- git diff y commit --> WS
+  CLI -- lee y edita --> WS
+  GR -- genera el grafo --> WS
+  WS -- Publicar: push --> GH
+  GH -- webhook --> PREV
+```
+
+El backend lanza el CLI dentro del pod; Claude edita el volumen y consulta Graphify, y solo el chat y el contexto viajan a Anthropic. Publicar empuja a `preview` y Coolify la despliega.
+
+## Componentes
+
+Son dos servicios en Coolify: el pod de desarrollo (siempre encendido) y la app que despliega la rama de preview.
+
+| Componente | Dónde corre | Responsabilidad | Tecnología sugerida |
+| --- | --- | --- | --- |
+| PWA (frontend) | Navegador de escritorio y celular | Lista de proyectos, chat en streaming, panel de diff, botón Publicar, link a preview | React + Vite, Tailwind, diff2html o Monaco |
+| API + WebSocket (backend) | Pod de desarrollo | Proyectos, credenciales, lanza el CLI, reenvía eventos, expone git | Node 22 + TypeScript, Fastify, ws |
+| Agent runner | Pod de desarrollo | Proceso `claude -p --output-format stream-json --resume <id>` por turno, en la carpeta del proyecto | Claude Code CLI |
+| Workspace | Volumen persistente del pod | Una carpeta por proyecto con su repo, `.claude/`, `CLAUDE.md` y `graphify-out/` | Volumen Docker |
+| Graphify | Pod de desarrollo | Un grafo por proyecto, consultado por Claude como skill | Python 3.10+, `graphifyy` |
+| Base de datos local | Volumen persistente del pod | Proyectos, tokens cifrados, sesiones, mensajes, publicaciones | SQLite (better-sqlite3) |
+| Repos remotos | GitHub | Un repo por proyecto, con ramas `main` y `preview` | Git + webhook |
+| Apps de preview | Coolify (un servicio por proyecto) | Build y deploy automático de `preview` en su propio dominio | Coolify + Nixpacks o Dockerfile |
+| Capa de acceso | Delante del pod | Que solo tú entres a la PWA | Tailscale, Cloudflare Access o auth propia |
+
+## Flujo de una tarea
+
+Cada mensaje del chat es un turno del CLI; el diff se calcula con git después de cada turno.
+
+1. Eliges un proyecto y escribes en la PWA: "agrega un endpoint /health". El frontend lo manda por WebSocket.
+2. El backend guarda el mensaje y lanza `claude -p "<mensaje>" --resume <session_id> --output-format stream-json --verbose --include-partial-messages --permission-mode acceptEdits` en el workspace.
+3. Claude consulta el grafo con `graphify query` (skill instalada en el proyecto), lee y edita archivos y corre comandos permitidos.
+4. El backend parsea cada línea JSON y la reenvía a la PWA: texto parcial, uso de herramientas, permisos denegados y resultado final.
+5. Al terminar el turno, el backend ejecuta `git status` y `git diff` y envía el resumen de archivos cambiados al panel de diff.
+6. Revisas el diff en el celular. Si no te gusta, pides cambios en el chat o pulsas Descartar (`git restore`).
+7. Pulsas Publicar: el backend hace commit (mensaje sugerido por Claude) y `git push origin preview`.
+8. El webhook de GitHub avisa a la app de Coolify de ese proyecto, que construye y despliega la rama `preview`.
+9. El backend consulta el estado del deploy en la API de Coolify y la PWA muestra el link a la preview.
+10. Cuando está bien, abres un PR de `preview` a `main` o haces merge desde la PWA.
+
+## Arquitectura del código
+
+Un monorepo con dos apps (backend y PWA), un paquete de tipos compartidos y la carpeta de despliegue del pod.
+
+```text
+devpod/
+├── apps/
+│   ├── server/                  # Backend Node + TypeScript
+│   │   └── src/
+│   │       ├── index.ts         # Arranque Fastify + WebSocket
+│   │       ├── config.ts        # Variables de entorno validadas (zod)
+│   │       ├── auth/            # Login propio o verificación de Cloudflare Access
+│   │       ├── projects/
+│   │       │   ├── service.ts   # Crear, listar, archivar proyectos
+│   │       │   ├── bootstrap.ts # Clonar o git init, instalar Graphify, primer grafo
+│   │       │   └── paths.ts     # /workspace/projects/<slug>, nunca fuera de ahí
+│   │       ├── credentials/
+│   │       │   ├── vault.ts     # Cifrado AES-GCM de tokens con MASTER_KEY
+│   │       │   └── github.ts    # Validar token y permiso de push en la API de GitHub
+│   │       ├── agent/
+│   │       │   ├── runner.ts    # spawn de `claude -p` con cwd del proyecto
+│   │       │   ├── queue.ts     # Una cola de turnos por proyecto
+│   │       │   ├── parser.ts    # stream-json → eventos tipados
+│   │       │   └── sessions.ts  # session_id por sesión, --resume
+│   │       ├── workflows/
+│   │       │   ├── engine.ts    # Máquina de estados: fase actual, aprobar, repetir
+│   │       │   ├── speckit.ts   # specify init y comandos /speckit.* por fase
+│   │       │   └── config.ts    # Lee devpod.workflow.json del proyecto
+│   │       ├── git/
+│   │       │   ├── diff.ts      # status, diff por archivo, numstat
+│   │       │   └── publish.ts   # commit y push con GIT_ASKPASS y el token del proyecto
+│   │       ├── deploy/
+│   │       │   └── coolify.ts   # Estado del deploy de la app del proyecto
+│   │       ├── graphify/
+│   │       │   └── rebuild.ts   # Reconstruir el grafo del proyecto
+│   │       ├── db/              # SQLite: projects, credentials, sessions, messages, workflow_runs, publishes
+│   │       └── routes/          # REST por recurso
+│   └── web/                     # PWA React + Vite, responsive
+│       └── src/
+│           ├── layouts/
+│           │   ├── DesktopLayout.tsx  # 3 columnas: proyectos | chat | cambios
+│           │   └── MobileLayout.tsx   # Pestañas: Chat | Cambios | Preview
+│           ├── pages/           # Proyectos, Nuevo proyecto, Sesión
+│           ├── components/      # ProjectList, ChatStream, ToolCard, DiffViewer, PhaseStepper, SpecViewer, PublishBar
+│           ├── hooks/           # useProject, useSession (WebSocket), useDiff
+│           └── sw.ts            # Service worker para instalarla como app
+├── packages/
+│   └── shared/                  # Tipos de eventos y DTO compartidos
+├── deploy/
+│   ├── Dockerfile               # Imagen del pod
+│   ├── entrypoint.sh            # Migraciones, git config, arranca server
+│   └── claude-settings.json     # Reglas de permisos del CLI
+└── docker-compose.yml           # Para desplegar en Coolify
+```
+
+### API REST
+
+| Método y ruta | Qué hace |
+| --- | --- |
+| `GET /api/projects` | Lista los proyectos |
+| `POST /api/projects` | Crea un proyecto: nombre, link de GitHub, token, UUID de Coolify, modo de flujo |
+| `PATCH /api/projects/:id` | Cambia token, rama de preview, app de Coolify o modo de flujo |
+| `DELETE /api/projects/:id` | Archiva el proyecto y borra su token |
+| `POST /api/projects/:id/sessions` | Crea una sesión de chat en el proyecto |
+| `GET /api/sessions/:id/messages` | Historial del chat |
+| `POST /api/sessions/:id/stop` | Detiene el turno en curso (SIGINT al CLI) |
+| `POST /api/projects/:id/workflows` | Inicia una feature Spec-Driven con su descripción |
+| `GET /api/workflows/:id` | Fase actual, estado y artefactos |
+| `POST /api/workflows/:id/run` | Ejecuta la fase actual, o una tarea concreta en Implementación |
+| `POST /api/workflows/:id/approve` | Aprueba la fase y habilita la siguiente |
+| `POST /api/workflows/:id/revise` | Repite la fase con tus comentarios |
+| `GET /api/workflows/:id/artifacts/:name` | Contenido de `spec.md`, `plan.md` o `tasks.md` |
+| `GET /api/projects/:id/diff` | Archivos cambiados y diff por archivo |
+| `POST /api/projects/:id/discard` | Descarta cambios sin commit |
+| `POST /api/projects/:id/publish` | Commit y push al repo del proyecto |
+| `GET /api/projects/:id/deploy` | Estado del último deploy en Coolify y URL |
+
+### Eventos por WebSocket
+
+| Evento | Dirección | Contenido |
+| --- | --- | --- |
+| `user_message` | PWA → servidor | Texto del mensaje |
+| `text_delta` | Servidor → PWA | Fragmento de respuesta en streaming |
+| `tool_use` | Servidor → PWA | Herramienta, archivo o comando que usa Claude |
+| `permission_denied` | Servidor → PWA | Acción bloqueada por las reglas, para que la autorices y reintentes |
+| `turn_result` | Servidor → PWA | Fin del turno, costo estimado, session\_id |
+| `diff_updated` | Servidor → PWA | Resumen de archivos cambiados (+/− por archivo) |
+| `deploy_status` | Servidor → PWA | building, running o failed, con la URL |
+
+### Decisiones de diseño
+
+- **Un turno a la vez por proyecto:** evita que dos procesos editen los mismos archivos; proyectos distintos sí corren en paralelo.
+- **Todo lleva `projectId`:** rutas, eventos y consultas; `paths.ts` rechaza cualquier ruta fuera de la carpeta del proyecto.
+- **Permisos por reglas, no por prompts:** en `-p` no hay quién responda, así que `claude-settings.json` permite `Edit`, `git` y `graphify` y bloquea `git push` (el push lo hace solo el botón Publicar).
+- **El diff sale de git, no del chat:** muestra también los cambios que hacen formateadores o scripts.
+- **Una sola PWA para escritorio y celular:** el mismo código cambia de diseño con breakpoints de Tailwind (`lg:` para 3 columnas).
+
+### Interfaz en escritorio y celular
+
+| Pantalla | Escritorio (≥ 1024 px) | Celular |
+| --- | --- | --- |
+| Proyectos | Columna izquierda fija | Pantalla inicial con lista y botón Nuevo proyecto |
+| Chat | Columna central | Pestaña Chat |
+| Cambios (diff) | Columna derecha, diff lado a lado | Pestaña Cambios, diff unificado |
+| Publicar y preview | Barra superior del proyecto | Botón fijo abajo y pestaña Preview |
+
+## Lo que necesitas
+
+Ya tienes el servidor con Coolify y la cuenta de Claude; falta la imagen del pod, credenciales y dos dominios.
+
+### Cuentas y credenciales
+
+- [ ] Plan de Claude Pro, Max, Ultra, Team o Enterprise (el token de `claude setup-token` lo exige)
+- [ ] Token OAuth generado con `claude setup-token`, guardado como secreto `CLAUDE_CODE_OAUTH_TOKEN` en Coolify (dura un año)
+- [ ] Por cada proyecto: token de GitHub de grano fino (fine-grained) con permiso Contents de lectura y escritura, solo para su repo
+- [ ] Token de API de Coolify, para leer el estado del deploy
+- [ ] Cuenta de Tailscale o Cloudflare Zero Trust, si usas esa capa de acceso
+
+### Imagen del pod (Dockerfile)
+
+| Software | Para qué |
+| --- | --- |
+| Node 22 | Backend y build de la PWA |
+| Claude Code CLI | El agente |
+| Python 3.10+ y `graphifyy` | Graphify |
+| uv y `specify-cli` (GitHub Spec Kit) | Flujo Spec-Driven, en una versión fijada |
+| git, openssh-client | Diff, commit y push |
+| ripgrep, jq | Herramientas que Claude usa al trabajar |
+| Runtimes del proyecto | Lo que necesites para correr tests (por ejemplo PHP, Go o pnpm) |
+| Usuario sin root | Que el CLI no corra como root |
+
+### Configuración en Coolify
+
+| Servicio | Dominio de ejemplo | Configuración clave |
+| --- | --- | --- |
+| Pod de desarrollo (uno) | `dev.tudominio.cl` | Volumen en `/workspace` y otro en `/home/dev/.claude`; secretos; 1 réplica; puerto 3000 |
+| App de preview (una por proyecto) | `<proyecto>.preview.tudominio.cl` | Conectada al repo del proyecto, rama `preview`, auto deploy por webhook |
+
+### Variables de entorno del pod
+
+| Variable | Ejemplo |
+| --- | --- |
+| `CLAUDE_CODE_OAUTH_TOKEN` | Token de `claude setup-token` |
+| `MASTER_KEY` | Clave de 32 bytes para cifrar los tokens de GitHub de cada proyecto |
+| `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL` | Autor de los commits |
+| `COOLIFY_API_URL`, `COOLIFY_API_TOKEN` | Estado de los deploys |
+| `APP_PASSWORD` o `CF_ACCESS_AUD` | Acceso a la PWA |
+
+El link del repo, el token y el UUID de Coolify de cada proyecto se cargan desde la interfaz, no como variables.
+
+No definas `ANTHROPIC_API_KEY` en el pod: en `-p` se usa siempre y reemplaza a la suscripción. Tampoco uses `--bare`, que no lee el token OAuth ni carga la skill de Graphify.
+
+### Recursos del servidor
+
+- 2 vCPU y 4 GB de RAM libres para el pod, más lo que pida el build de la preview
+- 10 GB de disco para el workspace y las dependencias
+
+## Seguridad
+
+La PWA puede ejecutar comandos en tu servidor, así que trata su acceso como si fuera SSH.
+
+- **Acceso:** la PWA solo es accesible por Tailscale o detrás de Cloudflare Access; nunca abierta a internet con solo una contraseña.
+- **Aislamiento:** el pod no monta el socket de Docker ni volúmenes de otros servicios de Coolify.
+- **Usuario sin root** dentro del contenedor y sandbox del CLI activado en `claude-settings.json`.
+- **Credenciales mínimas:** un token de GitHub por proyecto, limitado a su repo y guardado cifrado, y un token de Coolify de solo lectura.
+- **Push controlado:** `git push` está bloqueado para Claude; solo el botón Publicar empuja, y solo a `preview`.
+- **Secretos fuera del repo:** variables en Coolify y `.env` en `.gitignore`. Claude lee lo que haya en el workspace, así que no guardes ahí claves de producción.
+- **Token OAuth:** guárdalo solo como secreto de Coolify; si se filtra, revócalo y genera otro.
+
+## Plan por fases
+
+El MVP (fases 0 a 2) ya permite programar desde el celular y ver el resultado desplegado.
+
+1. **Fase 0, el pod a mano:** Dockerfile con Claude Code, Graphify y Spec Kit, volumen, token OAuth. Pruebas `claude -p` y `/speckit.specify` por la terminal de Coolify. Listo cuando Claude edita un repo y consulta el grafo.
+2. **Fase 1, proyectos y chat:** alta de proyectos con link y token de GitHub, clonado, cola por proyecto, chat en streaming con `--resume`. Interfaz responsive desde el inicio. Listo cuando conversas en dos proyectos desde el celular y el escritorio.
+3. **Fase 2, diff y publicar:** panel de diff, Descartar, Publicar al repo de cada proyecto, estado del deploy y link. Listo cuando un cambio pedido en el chat aparece desplegado.
+4. **Fase 3, Spec-Driven:** modo de flujo por proyecto, stepper de fases, panel Specs, aprobar o repetir fase, implementación por tarea. Listo cuando una feature pasa de `spec.md` a preview sin salir de la app.
+5. **Fase 4, comodidad:** historial de publicaciones, rebuild de Graphify tras publicar, notificaciones push al terminar un turno, flujos propios con `devpod.workflow.json`.
+6. **Fase 5, aislamiento y equipo:** un contenedor por proyecto, PR automático de la rama de la feature a `main`, una preview por feature.
+
+## Riesgos y límites
+
+| Riesgo | Efecto | Mitigación |
+| --- | --- | --- |
+| Política de uso de la suscripción | Anthropic no permite ofrecer el login de claude.ai en productos de terceros sin aprobación | Uso solo personal, con tu cuenta; si algún día lo usa tu equipo, pasar a API key o a plan Team |
+| Límites del plan | Los turnos descuentan de tu cuota; si se agota, el chat se detiene | Mostrar el error en la PWA; elegir modelo por tarea |
+| Sin prompts interactivos en `-p` | Una acción no permitida se deniega en vez de preguntar | Mostrar `permission_denied` y ajustar reglas desde la PWA |
+| Token vence en un año | El agente deja de responder | Alerta en la PWA cuando falten 30 días |
+| Cambios de flags del CLI | El parser puede romperse con versiones nuevas | Fijar la versión del CLI en el Dockerfile y actualizar a propósito |
+| Contexto enviado a Anthropic | El código que Claude lee sale del servidor | Excluir carpetas sensibles con reglas de lectura |
