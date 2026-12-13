@@ -29,6 +29,10 @@ beforeEach(() => {
   writeFileSync(join(dist, 'index.html'), '<!doctype html><title>DevPod</title>');
   writeFileSync(join(dist, 'assets', 'index-abc123.js'), 'console.log(1)');
   writeFileSync(join(dist, 'favicon.svg'), '<svg/>');
+  writeFileSync(join(dist, 'sw.js'), 'self.addEventListener("fetch", () => {})');
+  writeFileSync(join(dist, 'manifest.webmanifest'), '{}');
+  mkdirSync(join(dist, 'icons'));
+  writeFileSync(join(dist, 'icons', 'icon-192.png'), Buffer.from([0x89, 0x50]));
   writeFileSync(join(dir, 'secret.txt'), 'no');
   symlinkSync(join(dir, 'secret.txt'), join(dist, 'leak.txt'));
   db = new BetterSqlite3(':memory:');
@@ -72,6 +76,18 @@ describe('PWA files', () => {
     expect(js.headers['x-content-type-options']).toBe('nosniff');
     const svg = await app.inject({ method: 'GET', url: '/favicon.svg' });
     expect(svg.headers['content-type']).toBe('image/svg+xml');
+  });
+
+  it('serves the installable bits publicly, the service worker always revalidated', async () => {
+    const sw = await app.inject({ method: 'GET', url: '/sw.js' });
+    expect(sw.statusCode).toBe(200);
+    expect(sw.headers['content-type']).toBe('text/javascript; charset=utf-8');
+    expect(sw.headers['cache-control']).toBe('no-cache');
+    const manifest = await app.inject({ method: 'GET', url: '/manifest.webmanifest' });
+    expect(manifest.headers['content-type']).toBe('application/manifest+json; charset=utf-8');
+    const icon = await app.inject({ method: 'GET', url: '/icons/icon-192.png' });
+    expect(icon.statusCode).toBe(200);
+    expect(icon.headers['content-type']).toBe('image/png');
   });
 
   it('keeps the API and everything else behind the access check', async () => {

@@ -258,6 +258,7 @@ Un WebSocket por chat abierto: `GET /api/sessions/:id/ws`. Cada frame es un obje
 - La navegación vive en el hash (`#/`, `#/new`, `#/p/<id>/chat|changes|preview`), así funcionan el botón Atrás y las recargas sin rutas de fallback en el servidor.
 - Se monta un solo layout a la vez (`matchMedia` con el mismo corte que `lg:`, 1024 px), para que un chat nunca abra dos WebSockets.
 - En el celular, el botón Publicar queda fijo abajo en las pestañas Cambios y Preview; en Chat ese lugar es del cuadro de mensaje.
+- Instalable: manifest, íconos y un service worker (`/sw.js`) que guarda el HTML y los bundles para abrir sin conexión; nunca guarda `/api` ni el WebSocket, así que ningún dato de proyectos queda en la caché del navegador.
 
 ## Lo que necesitas
 

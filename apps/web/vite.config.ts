@@ -17,5 +17,19 @@ export default defineConfig({
     // `npm run dev`: the API (and its WebSocket) runs on :3000.
     proxy: { '/api': { target: 'http://127.0.0.1:3000', ws: true } },
   },
-  build: { outDir: 'dist', emptyOutDir: true, sourcemap: false },
+  build: {
+    outDir: 'dist',
+    emptyOutDir: true,
+    sourcemap: false,
+    rollupOptions: {
+      // The service worker is its own entry, served unhashed at /sw.js (scope "/").
+      input: {
+        main: fileURLToPath(new URL('./index.html', import.meta.url)),
+        sw: fileURLToPath(new URL('./src/sw.ts', import.meta.url)),
+      },
+      output: {
+        entryFileNames: (chunk) => (chunk.name === 'sw' ? 'sw.js' : 'assets/[name]-[hash].js'),
+      },
+    },
+  },
 });
