@@ -62,6 +62,9 @@ Objetivo: ver los cambios y subirlos al repo del proyecto para que Coolify los d
 - [ ] **F2-05 Estado del deploy.** `deploy/coolify.ts` consulta el último deploy de la app del proyecto; evento `deploy_status` y link a la preview. *Listo:* la PWA muestra building, running o failed.
 - [ ] **F2-06 Prueba de punta a punta.** Pedir un cambio desde el celular, revisarlo, publicarlo y abrir la preview. *Listo:* funciona sin tocar el computador.
 
+- [ ] **F2-07 Archivar proyecto.** `DELETE /api/projects/:id` sobre un proyecto listo: rechaza si tiene un turno en curso o en cola, cierra sus WebSockets, borra su token de `credentials`, lo pasa a `archived` y lo saca de la lista; la carpeta queda en el servidor. La PWA pide confirmación y avisa si hay cambios sin publicar (con el diff de F2-01). *Listo:* tras archivar, el proyecto no aparece, sus sesiones rechazan mensajes, el token ya no está en la base y la carpeta sigue intacta.
+  - Notas: hoy `DELETE` solo borra proyectos cuya creación falló (revisión de fase 1). Decidir al tomarla si archivar también libera el nombre (borrando o renombrando la carpeta) o si se puede restaurar un proyecto archivado.
+
 ## Fase 3: Spec-Driven
 
 - [ ] **F3-01** `specify init --here --force --non-interactive --integration claude --script sh` al elegir el modo Spec-Driven, con versión fijada; comprobar que crea `.claude/skills/speckit-*`.

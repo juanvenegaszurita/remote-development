@@ -196,7 +196,7 @@ devpod/
 | `GET /api/projects` | Lista los proyectos |
 | `POST /api/projects` | Crea un proyecto: nombre, link de GitHub, token, UUID de Coolify, modo de flujo. Los errores traen `field` cuando se deben a un campo del formulario |
 | `PATCH /api/projects/:id` | Cambia token, rama de preview, app de Coolify o modo de flujo |
-| `DELETE /api/projects/:id` | Hoy solo para un proyecto cuya creación falló: borra su fila, su token y el clon a medias, y libera el nombre (409 en otros estados). Archivar un proyecto listo (y borrar su token) sigue pendiente |
+| `DELETE /api/projects/:id` | Hoy solo para un proyecto cuya creación falló: borra su fila, su token y el clon a medias, y libera el nombre (409 en otros estados). Archivar un proyecto listo (y borrar su token) es la tarea F2-07 |
 | `POST /api/projects/:id/sessions` | Crea una sesión de chat en el proyecto |
 | `GET /api/projects/:id/sessions` | Lista las sesiones del proyecto |
 | `GET /api/sessions/:id/messages` | Historial del chat |
