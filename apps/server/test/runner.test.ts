@@ -1,0 +1,188 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { StreamEvent } from '@devpod/shared';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { claudeEnv, createRunner, type RunnerOptions } from '../src/agent/runner.js';
+
+const FAKE = join(import.meta.dirname, 'helpers', 'fake-claude.mjs');
+const OAUTH = 'sk-ant-oat01-FAKEOAUTHTOKEN';
+
+const parentEnv: NodeJS.ProcessEnv = {
+  PATH: process.env['PATH'],
+  HOME: '/home/dev',
+  CLAUDE_CODE_OAUTH_TOKEN: OAUTH,
+  DISABLE_AUTOUPDATER: '1',
+  ANTHROPIC_API_KEY: 'sk-ant-api-MUST-NOT-PASS',
+  MASTER_KEY: 'master-MUST-NOT-PASS',
+  DEVPOD_GIT_TOKEN: 'github_pat_MUST_NOT_PASS',
+  GITHUB_TOKEN: 'ghp_MUST_NOT_PASS',
+  COOLIFY_API_TOKEN: 'coolify-MUST-NOT-PASS',
+  APP_PASSWORD: 'pw-MUST-NOT-PASS',
+};
+
+let dir: string;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'devpod-runner-'));
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+function runner(extra: RunnerOptions = {}) {
+  return createRunner({ command: [process.execPath, FAKE], env: parentEnv, ...extra });
+}
+
+interface FakeCall {
+  argv: string[];
+  env: Record<string, string>;
+  prompt: string;
+  cwd: string;
+}
+const call = (): FakeCall =>
+  JSON.parse(readFileSync(join(dir, '.fake-claude.json'), 'utf8')) as FakeCall;
+
+async function run(prompt: string, extra: RunnerOptions = {}, resumeSessionId?: string) {
+  const events: StreamEvent[] = [];
+  const handle = runner(extra).runTurn({
+    projectDir: dir,
+    prompt,
+    resumeSessionId,
+    onEvent: (e) => events.push(e),
+  });
+  return { handle, events, outcome: await handle.done };
+}
+
+describe('claudeEnv', () => {
+  it('keeps only the allowlist and never the API key', () => {
+    const env = claudeEnv(parentEnv);
+    expect(Object.keys(env).sort()).toEqual(
+      ['CLAUDE_CODE_OAUTH_TOKEN', 'DISABLE_AUTOUPDATER', 'HOME', 'PATH'].sort(),
+    );
+  });
+});
+
+describe('runTurn', () => {
+  it('runs claude -p in the project folder with the agreed flags and the prompt on stdin', async () => {
+    const { outcome } = await run('-h ¿qué hace este repo? "comillas" $(rm -rf /)');
+    expect(outcome.status).toBe('completed');
+    const recorded = call();
+    expect(recorded.cwd).toBe(dir);
+    expect(recorded.prompt).toBe('-h ¿qué hace este repo? "comillas" $(rm -rf /)');
+    expect(recorded.argv).toEqual([
+      '-p',
+      '--output-format',
+      'stream-json',
+      '--verbose',
+      '--include-partial-messages',
+      '--permission-mode',
+      'acceptEdits',
+      '--settings',
+      JSON.stringify({ sandbox: { filesystem: { allowRead: [dir] } } }),
+    ]);
+    expect(recorded.argv).not.toContain('--bare');
+  });
+
+  it('adds --resume with the session id', async () => {
+    const { outcome } = await run('hola', {}, 'abc-123');
+    expect(call().argv.slice(-2)).toEqual(['--resume', 'abc-123']);
+    expect(outcome.claudeSessionId).toBe('abc-123');
+  });
+
+  it('passes the OAuth token and none of the server secrets', async () => {
+    await run('hola');
+    const { env } = call();
+    expect(env['CLAUDE_CODE_OAUTH_TOKEN']).toBe(OAUTH);
+    for (const name of [
+      'ANTHROPIC_API_KEY',
+      'MASTER_KEY',
+      'DEVPOD_GIT_TOKEN',
+      'GITHUB_TOKEN',
+      'COOLIFY_API_TOKEN',
+      'APP_PASSWORD',
+    ]) {
+      expect(env[name]).toBeUndefined();
+    }
+    expect(JSON.stringify(env)).not.toContain('MUST');
+  });
+
+  it('streams the parsed events of a real fixture and returns the session id', async () => {
+    const { events, outcome } = await run('replay:explain-repo.jsonl');
+    expect(events[0]?.type).toBe('session_init');
+    expect(events.at(-1)?.type).toBe('turn_result');
+    expect(events.filter((e) => e.type === 'tool_use')).toHaveLength(2);
+    expect(outcome).toMatchObject({
+      status: 'completed',
+      exitCode: 0,
+      claudeSessionId: '6361a41b-5d19-4228-baeb-7c99e68eb18a',
+      warnings: [],
+    });
+    expect(outcome.result?.numTurns).toBe(3);
+  });
+
+  it('stops the turn when the sandbox is unavailable', async () => {
+    const { events, outcome } = await run('replay:explain-sandbox-unavailable.jsonl');
+    expect(events.some((e) => e.type === 'sandbox_unavailable')).toBe(true);
+    expect(outcome.status).toBe('sandbox_unavailable');
+  });
+
+  it('stop() sends SIGINT and the turn ends as stopped', async () => {
+    const events: StreamEvent[] = [];
+    const handle = runner().runTurn({
+      projectDir: dir,
+      prompt: 'hang',
+      onEvent: (e) => {
+        events.push(e);
+        if (e.type === 'session_init') handle.stop();
+      },
+    });
+    const outcome = await handle.done;
+    expect(outcome.status).toBe('stopped');
+    expect(outcome.claudeSessionId).toBe('fake-session');
+    expect(readFileSync(join(dir, '.fake-claude-signals'), 'utf8')).toBe('SIGINT\n');
+  });
+
+  it('escalates to SIGTERM when SIGINT is ignored', async () => {
+    const handle = runner({ stopGraceMs: 200, killGraceMs: 2000 }).runTurn({
+      projectDir: dir,
+      prompt: 'hang-ignore-sigint',
+      onEvent: (e) => {
+        if (e.type === 'session_init') handle.stop();
+      },
+    });
+    const outcome = await handle.done;
+    expect(outcome.status).toBe('stopped');
+    expect(readFileSync(join(dir, '.fake-claude-signals'), 'utf8')).toBe('SIGINT\nSIGTERM\n');
+  });
+
+  it('stops turns that take too long', async () => {
+    const { outcome } = await run('hang', { maxTurnMs: 300 });
+    expect(outcome.status).toBe('stopped');
+  });
+
+  it('reports a crash with stderr and without the OAuth token', async () => {
+    const { outcome } = await run('crash');
+    expect(outcome.status).toBe('failed');
+    expect(outcome.exitCode).toBe(1);
+    expect(outcome.stderr).toContain('boom with [redacted]');
+    expect(outcome.stderr).not.toContain(OAUTH);
+  });
+
+  it('reports a missing executable as failed', async () => {
+    const handle = createRunner({ command: [join(dir, 'no-such-claude')], env: parentEnv }).runTurn(
+      {
+        projectDir: dir,
+        prompt: 'x',
+        onEvent: () => undefined,
+      },
+    );
+    const outcome = await handle.done;
+    expect(outcome.status).toBe('failed');
+    expect(outcome.error).toMatch(/ENOENT/);
+    expect(existsSync(join(dir, '.fake-claude.json'))).toBe(false);
+  });
+
+  it('refuses a relative project folder', () => {
+    expect(() =>
+      runner().runTurn({ projectDir: 'relative/dir', prompt: 'x', onEvent: () => undefined }),
+    ).toThrow(/absolute/);
+  });
+});

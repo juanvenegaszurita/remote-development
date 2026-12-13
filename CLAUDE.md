@@ -11,7 +11,7 @@ App web (PWA, escritorio y celular) que controla Claude Code CLI dentro de un po
 
 ## Reglas de diseño que no se negocian
 
-- El backend lanza el CLI oficial: `claude -p "<msg>" --resume <session_id> --output-format stream-json --verbose --include-partial-messages`, con `cwd` = carpeta del proyecto.
+- El backend lanza el CLI oficial: `claude -p --resume <session_id> --output-format stream-json --verbose --include-partial-messages --permission-mode acceptEdits --settings <allowRead del proyecto>`, con `cwd` = carpeta del proyecto y el mensaje por stdin (así un mensaje que empieza con `-` no se toma como flag). El entorno del proceso se arma con una lista permitida (`agent/runner.ts`).
 - Autenticación con la suscripción por `CLAUDE_CODE_OAUTH_TOKEN`. Nunca usar `--bare` (no lee ese token ni carga skills) y nunca definir `ANTHROPIC_API_KEY` en el pod (en `-p` reemplaza a la suscripción).
 - No usar el Agent SDK con login de claude.ai: el sistema es de uso personal y corre el CLI.
 - Todo lleva `projectId`. `projects/paths.ts` resuelve rutas solo dentro de `/workspace/projects/<slug>` y rechaza cualquier otra.

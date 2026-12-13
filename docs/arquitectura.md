@@ -121,7 +121,7 @@ Son dos servicios en Coolify: el pod de desarrollo (siempre encendido) y la app 
 Cada mensaje del chat es un turno del CLI; el diff se calcula con git después de cada turno.
 
 1. Eliges un proyecto y escribes en la PWA: "agrega un endpoint /health". El frontend lo manda por WebSocket.
-2. El backend guarda el mensaje y lanza `claude -p "<mensaje>" --resume <session_id> --output-format stream-json --verbose --include-partial-messages --permission-mode acceptEdits` en el workspace.
+2. El backend guarda el mensaje y lanza `claude -p --resume <session_id> --output-format stream-json --verbose --include-partial-messages --permission-mode acceptEdits --settings '{"sandbox":{"filesystem":{"allowRead":["<carpeta>"]}}}'` en la carpeta del proyecto, con el mensaje por stdin y un entorno armado con lista permitida (solo `CLAUDE_CODE_OAUTH_TOKEN`, `PATH`, `HOME` y similares).
 3. Claude consulta el grafo con `graphify query` (skill instalada en el proyecto), lee y edita archivos y corre comandos permitidos.
 4. El backend parsea cada línea JSON y la reenvía a la PWA: texto parcial, uso de herramientas, permisos denegados y resultado final.
 5. Al terminar el turno, el backend ejecuta `git status` y `git diff` y envía el resumen de archivos cambiados al panel de diff.
