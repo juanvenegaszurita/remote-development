@@ -6,6 +6,7 @@ import type { ProjectService } from './projects/service.js';
 import { registerProjectRoutes } from './routes/projects.js';
 import { registerSessionSocket, type SessionSocketOptions } from './routes/session-socket.js';
 import { registerSessionRoutes } from './routes/sessions.js';
+import { registerWebApp } from './web/static.js';
 
 export interface AppDeps {
   /** Required: there is no way to build the app without an access layer. */
@@ -15,6 +16,8 @@ export interface AppDeps {
   sessions?: SessionService;
   logger?: boolean;
   socket?: SessionSocketOptions;
+  /** Folder of the built PWA; omitted, only the API is served. */
+  webDist?: string;
 }
 
 export function buildApp(deps: AppDeps): FastifyInstance {
@@ -33,12 +36,19 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   });
 
   registerAuth(app, deps.auth, deps.loginLimiter);
-  app.get('/api/health', async () => ({ status: 'ok' }));
+  app.get('/api/health', { config: { public: true } }, async () => ({ status: 'ok' }));
+  app.addHook('onSend', async (_request, reply) => {
+    reply.header('x-content-type-options', 'nosniff');
+    reply.header('referrer-policy', 'no-referrer');
+    reply.header('x-frame-options', 'DENY');
+  });
   registerProjectRoutes(app, deps.projects);
   if (deps.sessions) {
     registerSessionRoutes(app, deps.sessions);
     registerSessionSocket(app, deps.sessions, deps.auth, deps.socket);
   }
+
+  if (deps.webDist !== undefined) registerWebApp(app, deps.webDist);
 
   app.setErrorHandler((error, request, reply) => {
     const statusCode =

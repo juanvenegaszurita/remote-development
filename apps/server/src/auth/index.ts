@@ -70,8 +70,16 @@ const sessionCookie = (token: string, maxAgeSeconds: number) =>
 
 const loginSchema = z.object({ password: z.string().max(1024) });
 
-/** Routes outside the access check: the Docker healthcheck and the login form. */
-const PUBLIC_ROUTES = new Set(['/api/health']);
+declare module 'fastify' {
+  interface FastifyContextConfig {
+    /**
+     * Served without the access check. Only for routes with no data in them: the Docker
+     * healthcheck and the PWA's static files.
+     */
+    public?: boolean;
+  }
+}
+
 const LOGIN_ROUTE = '/api/auth/login';
 
 export function registerAuth(
@@ -85,9 +93,9 @@ export function registerAuth(
     if (request.method !== 'GET' && request.method !== 'HEAD' && !sameOrigin(request.headers)) {
       return reply.code(403).send({ error: 'forbidden_origin', message: 'Origen no permitido.' });
     }
-    // The matched route pattern, not the raw URL: "/api/health/../x" cannot pass as public.
+    // Decided by the matched route, not the raw URL: "/api/health/../x" cannot pass as public.
+    if (request.routeOptions.config.public === true) return;
     const route = request.routeOptions.url;
-    if (route !== undefined && PUBLIC_ROUTES.has(route)) return;
     const skipSession = route === LOGIN_ROUTE;
     if (!(await auth.authenticate(request.headers, { skipSession }))) {
       return reply.code(401).send(unauthorized);

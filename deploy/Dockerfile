@@ -7,7 +7,7 @@ ARG UV_VERSION=0.13.15
 
 FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
 
-# ---- Build: compile the server and keep production dependencies only ----
+# ---- Build: compile the server and the PWA, keep production dependencies only ----
 FROM ${NODE_IMAGE} AS build
 # Toolchain for native modules (better-sqlite3); it stays in this stage only.
 RUN apt-get update \
@@ -21,7 +21,8 @@ COPY apps/web/package.json apps/web/
 RUN npm ci
 COPY packages/shared packages/shared
 COPY apps/server apps/server
-RUN npm run build -w @devpod/shared -w @devpod/server \
+COPY apps/web apps/web
+RUN npm run build -w @devpod/shared -w @devpod/server -w @devpod/web \
     && npm prune --omit=dev
 
 # ---- Runtime: the pod ----
@@ -83,6 +84,7 @@ COPY --from=build --chown=root:root /app/packages/shared/package.json /app/packa
 COPY --from=build --chown=root:root /app/packages/shared/dist /app/packages/shared/dist
 COPY --from=build --chown=root:root /app/apps/server/package.json /app/apps/server/
 COPY --from=build --chown=root:root /app/apps/server/dist /app/apps/server/dist
+COPY --from=build --chown=root:root /app/apps/web/dist /app/apps/web/dist
 COPY --chmod=755 deploy/entrypoint.sh /usr/local/bin/entrypoint.sh
 
 USER dev

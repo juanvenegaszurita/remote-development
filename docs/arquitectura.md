@@ -254,6 +254,11 @@ Un WebSocket por chat abierto: `GET /api/sessions/:id/ws`. Cada frame es un obje
 | Cambios (diff) | Columna derecha, diff lado a lado | Pestaña Cambios, diff unificado |
 | Publicar y preview | Barra superior del proyecto | Botón fijo abajo y pestaña Preview |
 
+- El servidor sirve la PWA compilada (`apps/web/dist`) en el mismo origen que la API: cada archivo es una ruta pública (sin datos), el HTML lleva CSP estricta y los bundles con hash se cachean para siempre. Todo lo demás, `/api` incluido, pasa por el control de acceso.
+- La navegación vive en el hash (`#/p/<id>/chat|changes|preview`), así funcionan el botón Atrás y las recargas sin rutas de fallback en el servidor.
+- Se monta un solo layout a la vez (`matchMedia` con el mismo corte que `lg:`, 1024 px), para que un chat nunca abra dos WebSockets.
+- En el celular, el botón Publicar queda fijo abajo en las pestañas Cambios y Preview; en Chat ese lugar es del cuadro de mensaje.
+
 ## Lo que necesitas
 
 Ya tienes el servidor con Coolify y la cuenta de Claude; falta la imagen del pod, credenciales y dos dominios.

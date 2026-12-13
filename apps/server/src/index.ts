@@ -30,6 +30,7 @@ const auth = createAuth({
 const app = buildApp({
   logger: true,
   auth,
+  webDist: config.webDist,
   sessions: createSessionService({ db, paths, runner: createRunner(), queue: new TurnQueue() }),
   projects: createProjectService({
     db,

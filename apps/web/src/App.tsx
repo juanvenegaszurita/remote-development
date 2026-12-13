@@ -1,0 +1,44 @@
+import { useAuth } from './hooks/useAuth.js';
+import { DESKTOP_QUERY, useMediaQuery } from './hooks/useMediaQuery.js';
+import { useProjects } from './hooks/useProjects.js';
+import { useRoute } from './hooks/useRoute.js';
+import { DesktopLayout } from './layouts/DesktopLayout.js';
+import { MobileLayout } from './layouts/MobileLayout.js';
+import { LoginPage } from './pages/LoginPage.js';
+
+export function App() {
+  const auth = useAuth();
+  const { state } = auth;
+  if (state.status === 'loading') {
+    return <div className="h-dvh" aria-busy="true" />;
+  }
+  if (state.status === 'error') {
+    return (
+      <main className="flex h-dvh flex-col items-center justify-center gap-4 p-6 text-center">
+        <p className="text-zinc-300">{state.message}</p>
+        <button
+          type="button"
+          onClick={() => void auth.retry()}
+          className="rounded-xl bg-zinc-800 px-4 py-2"
+        >
+          Reintentar
+        </button>
+      </main>
+    );
+  }
+  if (state.status === 'out') {
+    return <LoginPage modes={state.modes} onLogin={auth.login} />;
+  }
+  // Cloudflare-only sessions end at Cloudflare, not here.
+  const onLogout = state.modes.includes('password') ? () => void auth.logout() : undefined;
+  return <Shell onLogout={onLogout} />;
+}
+
+/** One layout mounted at a time, so a chat never opens two WebSockets. */
+function Shell({ onLogout }: { onLogout: (() => void) | undefined }) {
+  const isDesktop = useMediaQuery(DESKTOP_QUERY);
+  const { state, reload } = useProjects();
+  const [route, navigate] = useRoute();
+  const props = { projects: state, reloadProjects: reload, route, navigate, onLogout };
+  return isDesktop ? <DesktopLayout {...props} /> : <MobileLayout {...props} />;
+}

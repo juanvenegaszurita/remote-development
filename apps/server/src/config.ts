@@ -1,7 +1,11 @@
+import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { DEFAULT_DATABASE_PATH } from './db/index.js';
 import { parseMasterKey } from './credentials/vault.js';
 import { DEFAULT_PROJECTS_ROOT } from './projects/paths.js';
+
+// apps/server/{src,dist}/config.* -> apps/web/dist, in dev and in the image.
+const DEFAULT_WEB_DIST = fileURLToPath(new URL('../../web/dist', import.meta.url));
 
 const envSchema = z
   .object({
@@ -15,6 +19,7 @@ const envSchema = z
     APP_PASSWORD: z.string().min(12, 'APP_PASSWORD must have at least 12 characters').optional(),
     CF_ACCESS_AUD: z.string().min(1).optional(),
     CF_ACCESS_TEAM_DOMAIN: z.string().min(1).optional(),
+    WEB_DIST: z.string().min(1).optional(),
   })
   .refine((env) => env.APP_PASSWORD !== undefined || env.CF_ACCESS_AUD !== undefined, {
     message: 'Set APP_PASSWORD or CF_ACCESS_AUD: the API never runs without an access layer',
@@ -30,6 +35,8 @@ export interface Config {
   projectsRoot: string;
   masterKey: Buffer;
   gitAuthor: { name: string; email: string };
+  /** Built PWA; by default apps/web/dist next to this server. */
+  webDist: string;
   /** At least one is set; with both, a request must pass both. */
   access: {
     password?: string;
@@ -51,6 +58,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     projectsRoot: parsed.PROJECTS_ROOT,
     masterKey: parseMasterKey(parsed.MASTER_KEY),
     gitAuthor: { name: parsed.GIT_AUTHOR_NAME, email: parsed.GIT_AUTHOR_EMAIL },
+    webDist: parsed.WEB_DIST ?? DEFAULT_WEB_DIST,
     access: {
       ...(parsed.APP_PASSWORD === undefined ? {} : { password: parsed.APP_PASSWORD }),
       ...(parsed.CF_ACCESS_AUD === undefined || parsed.CF_ACCESS_TEAM_DOMAIN === undefined

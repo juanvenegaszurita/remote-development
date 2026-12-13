@@ -1,0 +1,131 @@
+import { ChangesPanel } from '../components/ChangesPanel.js';
+import { ChatPanel } from '../components/ChatPanel.js';
+import { EmptyState } from '../components/EmptyState.js';
+import { Icon, type IconName } from '../components/Icon.js';
+import { NewProjectButton } from '../components/NewProjectButton.js';
+import { ProjectList } from '../components/ProjectList.js';
+import { ProjectStatus } from '../components/ProjectStatus.js';
+import { PreviewPanel } from '../components/PreviewPanel.js';
+import { PublishButton } from '../components/PublishButton.js';
+import type { ProjectTab } from '../route.js';
+import { selectedProject } from './selected.js';
+import type { LayoutProps } from './types.js';
+
+const tabs: { id: ProjectTab; label: string; icon: IconName }[] = [
+  { id: 'chat', label: 'Chat', icon: 'chat' },
+  { id: 'changes', label: 'Cambios', icon: 'diff' },
+  { id: 'preview', label: 'Preview', icon: 'globe' },
+];
+
+/** < 1024 px: the project list first; inside a project, Chat | Cambios | Preview tabs. */
+export function MobileLayout(props: LayoutProps) {
+  const { route } = props;
+  if (route.name === 'projects') {
+    return (
+      <div className="flex h-dvh flex-col">
+        <header className="pt-safe flex items-center justify-between border-b border-zinc-800 px-4">
+          <div className="flex h-14 items-center gap-2">
+            <img src="/favicon.svg" alt="" className="size-6" />
+            <h1 className="text-lg font-semibold tracking-tight">Proyectos</h1>
+          </div>
+          {props.onLogout && (
+            <button
+              type="button"
+              onClick={props.onLogout}
+              aria-label="Cerrar sesión"
+              className="grid size-11 place-items-center rounded-xl text-zinc-400 active:bg-zinc-900"
+            >
+              <Icon name="logout" />
+            </button>
+          )}
+        </header>
+        <main className="min-h-0 flex-1 overflow-y-auto">
+          <ProjectList
+            state={props.projects}
+            onRetry={props.reloadProjects}
+            onSelect={(p) => props.navigate({ name: 'project', projectId: p.id, tab: 'chat' })}
+          />
+        </main>
+        <div className="pb-safe border-t border-zinc-800 px-4 pt-3">
+          <NewProjectButton className="mb-3 w-full py-3" />
+        </div>
+      </div>
+    );
+  }
+
+  const project = selectedProject(props.projects, route);
+  const back = () => props.navigate({ name: 'projects' });
+
+  return (
+    <div className="flex h-dvh flex-col">
+      <header className="pt-safe flex items-center gap-1 border-b border-zinc-800 pr-4 pl-1">
+        <button
+          type="button"
+          onClick={back}
+          aria-label="Volver a proyectos"
+          className="grid size-11 shrink-0 place-items-center rounded-xl text-zinc-300 active:bg-zinc-900"
+        >
+          <Icon name="back" />
+        </button>
+        <div className="flex h-14 min-w-0 flex-1 flex-col justify-center">
+          <h1 className="truncate leading-tight font-semibold">
+            {project?.name ?? (props.projects.status === 'loading' ? 'Cargando…' : 'Proyecto')}
+          </h1>
+          {project && <ProjectStatus status={project.status} />}
+        </div>
+      </header>
+
+      <main className="min-h-0 flex-1">
+        {!project ? (
+          props.projects.status === 'loading' ? null : (
+            <EmptyState icon="folder" title="No existe ese proyecto">
+              <button type="button" onClick={back} className="mt-2 text-emerald-400">
+                Ver proyectos
+              </button>
+            </EmptyState>
+          )
+        ) : route.tab === 'chat' ? (
+          <ChatPanel project={project} />
+        ) : route.tab === 'changes' ? (
+          <ChangesPanel layout="unified" />
+        ) : (
+          <PreviewPanel project={project} />
+        )}
+      </main>
+
+      {project && route.tab !== 'chat' && (
+        <div className="border-t border-zinc-800 p-3">
+          <PublishButton className="w-full py-3" />
+        </div>
+      )}
+
+      <nav
+        aria-label="Secciones del proyecto"
+        className="pb-safe border-t border-zinc-800 bg-zinc-950"
+      >
+        <ul className="grid grid-cols-3">
+          {tabs.map((tab) => {
+            const active = route.tab === tab.id;
+            return (
+              <li key={tab.id}>
+                <button
+                  type="button"
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() =>
+                    props.navigate({ name: 'project', projectId: route.projectId, tab: tab.id })
+                  }
+                  className={`flex h-14 w-full flex-col items-center justify-center gap-0.5 text-xs ${
+                    active ? 'text-emerald-400' : 'text-zinc-500 active:text-zinc-300'
+                  }`}
+                >
+                  <Icon name={tab.icon} className="size-5" />
+                  {tab.label}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+    </div>
+  );
+}
