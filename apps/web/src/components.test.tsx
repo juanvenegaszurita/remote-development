@@ -188,6 +188,7 @@ describe('ChangesPanel', () => {
   };
   const summary = {
     base: 'a'.repeat(40),
+    version: 'v1',
     additions: 1,
     deletions: 1,
     files: [
@@ -252,5 +253,36 @@ describe('ChangesPanel', () => {
       files: [{ ...summary.files[0], binary: true, path: 'logo.png' }],
     } as never);
     expect(await screen.findByText('logo.png')).toBeTruthy();
+  });
+
+  it('discards only after confirming, sending the reviewed version', async () => {
+    const calls: { url: string; body: unknown }[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string, init?: RequestInit) => {
+        calls.push({ url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+        const empty = { ...summary, version: 'v2', files: [], additions: 0, deletions: 0 };
+        const body = url.endsWith('/discard')
+          ? empty
+          : url.includes('/diff/file')
+            ? { path: 'a.txt', patch, binary: false, truncated: false }
+            : summary;
+        return Promise.resolve(new Response(JSON.stringify(body)));
+      }),
+    );
+    render(<ChangesPanel project={ready} layout="unified" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Descartar' }));
+    const dialog = screen.getByRole('alertdialog');
+    expect(dialog.textContent).toContain('1 archivo');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(calls.some((c) => c.url.endsWith('/discard'))).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Descartar' }));
+    const confirm = screen.getAllByRole('button', { name: 'Descartar' }).at(-1);
+    if (!confirm) throw new Error('no confirm button');
+    fireEvent.click(confirm);
+    expect(await screen.findByText('Sin cambios')).toBeTruthy();
+    expect(calls.find((c) => c.url.endsWith('/discard'))?.body).toEqual({ version: 'v1' });
   });
 });

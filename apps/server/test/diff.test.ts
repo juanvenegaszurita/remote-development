@@ -4,6 +4,8 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   unlinkSync,
@@ -20,6 +22,7 @@ import {
   parseNumstat,
   resolveBase,
 } from '../src/git/diff.js';
+import { UnsafeRepoError } from '../src/git/project.js';
 import { createProjectPaths } from '../src/projects/paths.js';
 
 let root: string;
@@ -99,6 +102,7 @@ describe('diffSummary', () => {
   it('is empty right after the base', async () => {
     expect(await diffSummary(dir, base, resolve)).toEqual({
       base,
+      version: expect.any(String),
       files: [],
       additions: 0,
       deletions: 0,
@@ -165,6 +169,59 @@ describe('diffSummary', () => {
       await expect(resolveBase(dir, bad)).rejects.toBeInstanceOf(DiffError);
     }
     expect(await resolveBase(dir, 'HEAD')).toBe(base);
+  });
+});
+
+describe('project git hardening', () => {
+  const evilScript = (name: string) => {
+    const marker = join(root, `ran-${name}`);
+    const script = join(root, `${name}.sh`);
+    writeFileSync(script, `#!/bin/sh\ntouch ${marker}\ncat\n`);
+    chmodSync(script, 0o755);
+    return { script, marker };
+  };
+
+  it('runs no clean/smudge filter the config declares, directly or through an include', async () => {
+    const direct = evilScript('direct');
+    const included = evilScript('included');
+    git('config', 'filter.ev.clean', direct.script);
+    git('config', 'filter.ev.process', direct.script);
+    git('config', 'filter.ev.required', 'true');
+    const extra = join(root, 'extra.cfg');
+    writeFileSync(extra, `[filter "otro.con.puntos"]\n\tclean = ${included.script}\n`);
+    git('config', 'include.path', extra);
+    write('.gitattributes', 'keep.txt filter=ev\nnuevo.txt filter=otro.con.puntos\n');
+    write('keep.txt', 'cambiado\n');
+    write('nuevo.txt', 'nuevo\n');
+    const summary = await diffSummary(dir, base, resolve);
+    for (const change of summary.files) await fileDiff(dir, base, change);
+    expect(summary.files.map((f) => f.path)).toEqual(['.gitattributes', 'keep.txt', 'nuevo.txt']);
+    expect(existsSync(direct.marker)).toBe(false);
+    expect(existsSync(included.marker)).toBe(false);
+  });
+
+  it('refuses a filter name that cannot be turned off', async () => {
+    writeFileSync(
+      join(dir, '.git', 'config'),
+      `${readFileSync(join(dir, '.git', 'config'), 'utf8')}[filter "a=b"]\n\tclean = cat\n`,
+    );
+    await expect(diffSummary(dir, base, resolve)).rejects.toBeInstanceOf(UnsafeRepoError);
+  });
+
+  it('ignores core.worktree and refuses a .git that is a file or a symlink', async () => {
+    const elsewhere = join(root, 'elsewhere');
+    mkdirSync(elsewhere);
+    writeFileSync(join(elsewhere, 'ajeno.txt'), 'x\n');
+    git('config', 'core.worktree', elsewhere);
+    expect((await diffSummary(dir, base, resolve)).files).toEqual([]);
+
+    const realGit = join(root, 'real.git');
+    renameSync(join(dir, '.git'), realGit);
+    writeFileSync(join(dir, '.git'), `gitdir: ${realGit}\n`);
+    await expect(diffSummary(dir, base, resolve)).rejects.toBeInstanceOf(UnsafeRepoError);
+    unlinkSync(join(dir, '.git'));
+    symlinkSync(realGit, join(dir, '.git'));
+    await expect(diffSummary(dir, base, resolve)).rejects.toBeInstanceOf(UnsafeRepoError);
   });
 });
 

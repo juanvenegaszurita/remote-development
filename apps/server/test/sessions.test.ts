@@ -226,7 +226,7 @@ describe('sessions', () => {
         order.push(`after:${projectId}:busy=${queue.isBusy(projectId)}`);
         service.broadcast(projectId, {
           type: 'diff_updated',
-          diff: { base: 'b'.repeat(40), files: [], additions: 0, deletions: 0 },
+          diff: { base: 'b'.repeat(40), version: 'v', files: [], additions: 0, deletions: 0 },
         });
       },
     });

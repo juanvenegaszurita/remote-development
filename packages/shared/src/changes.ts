@@ -27,6 +27,11 @@ export type FileChange = z.infer<typeof fileChangeSchema>;
 export const diffSummarySchema = z.object({
   /** Commit the changes are measured from: the last published one. */
   base: z.string(),
+  /**
+   * Identifies exactly this set of changes. Discard and Publish send it back, so they act
+   * on what was reviewed and not on something that changed since.
+   */
+  version: z.string(),
   files: z.array(fileChangeSchema),
   additions: z.number().int(),
   deletions: z.number().int(),

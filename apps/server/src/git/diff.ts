@@ -1,7 +1,8 @@
+import { createHash } from 'node:crypto';
 import { lstat, open } from 'node:fs/promises';
 import { posix } from 'node:path';
 import type { DiffSummary, FileChange, FileChangeStatus, FileDiff } from '@devpod/shared';
-import { runGit, runGitCapped } from './exec.js';
+import { openProjectGit, type ProjectGit } from './project.js';
 
 /**
  * Every diff the server runs: the project's .git/config could declare external diff or
@@ -27,24 +28,22 @@ export class DiffError extends Error {
 
 /** The base as a full commit id; it must be a commit that still exists. */
 export async function resolveBase(dir: string, base: string): Promise<string> {
+  return baseOf(await openProjectGit(dir), base);
+}
+
+async function baseOf(git: ProjectGit, base: string): Promise<string> {
   const candidate = base.trim().toLowerCase();
   // A sha or HEAD only: nothing that git could read as an option or a revision range.
   if (!SHA.test(candidate) && candidate !== 'head') throw new DiffError('invalid base');
+  let sha: string;
   try {
-    const sha = (
-      await runGit(
-        ['rev-parse', '--verify', '-q', `${candidate === 'head' ? 'HEAD' : candidate}^{commit}`],
-        {
-          cwd: dir,
-        },
-      )
-    ).trim();
-    if (!SHA.test(sha)) throw new DiffError('base is not a commit');
-    return sha;
-  } catch (error) {
-    if (error instanceof DiffError) throw error;
+    const ref = `${candidate === 'head' ? 'HEAD' : candidate}^{commit}`;
+    sha = (await git.run(['rev-parse', '--verify', '-q', ref])).trim();
+  } catch {
     throw new DiffError('the base commit no longer exists');
   }
+  if (!SHA.test(sha)) throw new DiffError('base is not a commit');
+  return sha;
 }
 
 const STATUS: Record<string, FileChangeStatus> = {
@@ -151,8 +150,9 @@ export async function diffSummary(
   base: string,
   resolve: ResolveInProject,
 ): Promise<DiffSummary> {
-  const sha = await resolveBase(dir, base);
-  const git = (args: string[]) => runGit([...LITERAL, ...args], { cwd: dir });
+  const project = await openProjectGit(dir);
+  const sha = await baseOf(project, base);
+  const git = (args: string[]) => project.run([...LITERAL, ...args]);
   const [names, numstat, others] = await Promise.all([
     git(['diff', ...DIFF_FLAGS, '-M', '--name-status', '-z', sha, '--']),
     git(['diff', ...DIFF_FLAGS, '-M', '--numstat', '-z', sha, '--']),
@@ -188,8 +188,25 @@ export async function diffSummary(
     });
   }
   files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  // Size and mtime of every file still there: an edit that keeps the line counts still
+  // changes the version.
+  const stamps = await Promise.all(
+    files
+      .filter((f) => f.status !== 'deleted')
+      .map(async (f) => {
+        const folder = await resolve(posix.dirname(f.path)).catch(() => null);
+        const info =
+          folder && (await lstat(`${folder}/${posix.basename(f.path)}`).catch(() => null));
+        return info ? [f.path, info.size, info.mtimeMs] : [f.path];
+      }),
+  );
+  const version = createHash('sha256')
+    .update(JSON.stringify({ base: sha, files, stamps }))
+    .digest('hex')
+    .slice(0, 32);
   return {
     base: sha,
+    version,
     files,
     additions: files.reduce((sum, f) => sum + (f.additions ?? 0), 0),
     deletions: files.reduce((sum, f) => sum + (f.deletions ?? 0), 0),
@@ -204,13 +221,14 @@ export async function fileDiff(
   limitBytes = PATCH_LIMIT_BYTES,
 ): Promise<FileDiff> {
   if (change.binary) return { path: change.path, patch: '', binary: true, truncated: false };
-  const sha = await resolveBase(dir, base);
+  const project = await openProjectGit(dir);
+  const sha = await baseOf(project, base);
   const { stdout, truncated } = change.untracked
-    ? await runGitCapped(
+    ? await project.capped(
         [...LITERAL, 'diff', ...DIFF_FLAGS, '--no-index', '--', '/dev/null', change.path],
-        { cwd: dir, limitBytes, okExitCodes: [1] },
+        { limitBytes, okExitCodes: [1] },
       )
-    : await runGitCapped(
+    : await project.capped(
         [
           ...LITERAL,
           'diff',
@@ -221,7 +239,18 @@ export async function fileDiff(
           ...(change.oldPath === null ? [] : [change.oldPath]),
           change.path,
         ],
-        { cwd: dir, limitBytes },
+        { limitBytes },
       );
   return { path: change.path, patch: stdout, binary: false, truncated };
+}
+
+/**
+ * Puts the folder back to `base`: Claude's commits, edits and new files go away; ignored
+ * files (graphify-out/, node_modules/) stay. The caller checks the version first.
+ */
+export async function discardChanges(dir: string, base: string): Promise<void> {
+  const project = await openProjectGit(dir);
+  const sha = await baseOf(project, base);
+  await project.run(['reset', '-q', '--hard', sha]);
+  await project.run(['clean', '-q', '-f', '-d']);
 }

@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import type { DiffSummary, FileChange, ProjectDto } from '@devpod/shared';
+import { ApiError } from '../api.js';
 import { useDiff, useFileDiff } from '../hooks/useDiff.js';
+import { ConfirmDialog } from './ConfirmDialog.js';
 import { DiffViewer } from './DiffViewer.js';
 import { EmptyState } from './EmptyState.js';
 import { Icon } from './Icon.js';
@@ -20,9 +22,8 @@ const statusName: Record<FileChange['status'], string> = {
   typechange: 'cambió de tipo',
 };
 
-/** A version of the summary: open files reload their patch when it changes. */
-const versionOf = (diff: DiffSummary) =>
-  `${diff.base}:${diff.files.map((f) => `${f.path}:${f.additions}:${f.deletions}`).join('|')}`;
+/** Open files reload their patch when the changes do. */
+const versionOf = (diff: DiffSummary) => diff.version;
 
 /** Files changed since the last publish; side by side on desktop, unified on the phone. */
 export function ChangesPanel({
@@ -57,8 +58,47 @@ function Frame({ children, header }: { children: ReactNode; header?: ReactNode }
 }
 
 function Changes({ project, layout }: { project: ProjectDto; layout: 'split' | 'unified' }) {
-  const { state, reload } = useDiff(project.id);
+  const { state, reload, discard } = useDiff(project.id);
   const diff = state.status === 'ready' ? state.diff : null;
+  const [confirming, setConfirming] = useState<DiffSummary | null>(null);
+  const [discarding, setDiscarding] = useState(false);
+  const [discardError, setDiscardError] = useState<string | null>(null);
+
+  async function confirmDiscard(reviewed: DiffSummary) {
+    setDiscarding(true);
+    setDiscardError(null);
+    try {
+      await discard(reviewed.version);
+      setConfirming(null);
+    } catch (error) {
+      setDiscardError(error instanceof ApiError ? error.message : 'No se pudo descartar.');
+      // The changes moved: show the current ones.
+      if (error instanceof ApiError && error.code === 'changed_since_review') reload();
+    } finally {
+      setDiscarding(false);
+    }
+  }
+
+  const dialog = confirming && (
+    <ConfirmDialog
+      title="¿Descartar los cambios?"
+      confirmLabel="Descartar"
+      busyLabel="Descartando…"
+      busy={discarding}
+      error={discardError}
+      onConfirm={() => void confirmDiscard(confirming)}
+      onCancel={() => {
+        setConfirming(null);
+        setDiscardError(null);
+      }}
+    >
+      Se deshacen los cambios de{' '}
+      {confirming.files.length === 1 ? '1 archivo' : `${confirming.files.length} archivos`} y los
+      commits de Claude desde la última publicación: la carpeta vuelve al último estado publicado.
+      No se puede deshacer.
+    </ConfirmDialog>
+  );
+
   const header = (
     <>
       {diff && diff.files.length > 0 && (
@@ -68,12 +108,22 @@ function Changes({ project, layout }: { project: ProjectDto; layout: 'split' | '
           <span className="text-red-400">−{diff.deletions}</span>
         </span>
       )}
+      {diff && diff.files.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setConfirming(diff)}
+          className="ml-auto flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm text-zinc-400 hover:bg-zinc-900 hover:text-red-300"
+        >
+          <Icon name="undo" className="size-4" />
+          Descartar
+        </button>
+      )}
       <button
         type="button"
         onClick={reload}
         aria-label="Actualizar cambios"
         title="Actualizar"
-        className="ml-auto grid size-9 place-items-center rounded-lg text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
+        className={`${diff && diff.files.length > 0 ? '' : 'ml-auto'} grid size-9 place-items-center rounded-lg text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100`}
       >
         <Icon name="refresh" className="size-4" />
       </button>
@@ -111,6 +161,7 @@ function Changes({ project, layout }: { project: ProjectDto; layout: 'split' | '
   const openAll = summary.files.length <= 3;
   return (
     <Frame header={header}>
+      {dialog}
       <ul className="divide-y divide-zinc-800">
         {summary.files.map((file) => (
           <li key={file.path}>

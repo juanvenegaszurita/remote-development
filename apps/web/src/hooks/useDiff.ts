@@ -39,7 +39,21 @@ export function useDiff(projectId: string) {
   }, [projectId, tick]);
 
   const reload = useCallback(() => setTick((n) => n + 1), []);
-  return { state, reload };
+
+  /** Discards exactly the reviewed changes (their version); the new, empty diff comes back. */
+  const discard = useCallback(
+    async (version: string) => {
+      const diff = await api(
+        `/api/projects/${encodeURIComponent(projectId)}/discard`,
+        diffSummarySchema,
+        { method: 'POST', body: { version } },
+      );
+      setState({ status: 'ready', diff });
+    },
+    [projectId],
+  );
+
+  return { state, reload, discard };
 }
 
 export type FileDiffState =

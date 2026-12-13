@@ -209,7 +209,7 @@ devpod/
 | `GET /api/workflows/:id/artifacts/:name` | Contenido de `spec.md`, `plan.md` o `tasks.md` |
 | `GET /api/projects/:id/diff` | Archivos cambiados desde el último commit publicado (`base_commit`), con +/− por archivo |
 | `GET /api/projects/:id/diff/file?path=` | Diff unificado de un archivo de esa lista (recortado a 512 KB) |
-| `POST /api/projects/:id/discard` | Descarta cambios sin commit |
+| `POST /api/projects/:id/discard` | Vuelve la carpeta al último commit publicado (también deshace commits de Claude). Recibe la `version` del diff revisado; 409 si cambió o si Claude está trabajando |
 | `POST /api/projects/:id/publish` | Commit y push al repo del proyecto |
 | `GET /api/projects/:id/deploy` | Estado del último deploy en Coolify y URL |
 
@@ -243,7 +243,7 @@ Un WebSocket por chat abierto: `GET /api/sessions/:id/ws`. Cada frame es un obje
 - **Un turno a la vez por proyecto:** evita que dos procesos editen los mismos archivos; proyectos distintos sí corren en paralelo.
 - **Todo lleva `projectId`:** rutas, eventos y consultas; `paths.ts` rechaza cualquier ruta fuera de la carpeta del proyecto.
 - **Permisos por reglas, no por prompts:** en `-p` no hay quién responda, así que `claude-settings.json` permite `Edit`, `git` y `graphify` y bloquea `git push` (el push lo hace solo el botón Publicar). La imagen lo instala como managed settings en `/etc/claude-code/managed-settings.json`: así no lo tapa el volumen `/home/dev/.claude` ni lo relaja el `.claude/settings.json` de un repo clonado.
-- **El diff sale de git, no del chat:** muestra también los cambios que hacen formateadores o scripts. Se mide contra `projects.base_commit`, el último commit publicado (al crear el proyecto, el HEAD que dejó el alta): así incluye los commits que haga Claude, los cambios en staging y los archivos nuevos, y no lo que ignora `.gitignore` (como `graphify-out/`). Corre con `runGit`, `--no-ext-diff --no-textconv`, rutas literales y sin locks opcionales.
+- **El diff sale de git, no del chat:** muestra también los cambios que hacen formateadores o scripts. Se mide contra `projects.base_commit`, el último commit publicado (al crear el proyecto, el HEAD que dejó el alta): así incluye los commits que haga Claude, los cambios en staging y los archivos nuevos, y no lo que ignora `.gitignore` (como `graphify-out/`). Corre con `runGit`, `--no-ext-diff --no-textconv`, rutas literales y sin locks opcionales, y siempre en el turno de la cola del proyecto (nunca al lado de un turno de Claude).
 - **Una sola PWA para escritorio y celular:** el mismo código cambia de diseño con breakpoints de Tailwind (`lg:` para 3 columnas).
 
 ### Interfaz en escritorio y celular
@@ -327,7 +327,7 @@ La PWA puede ejecutar comandos en tu servidor, así que trata su acceso como si 
 - **`git push` bloqueado en dos capas:** reglas de permisos (incluido `git * push*`) y, sobre todo, que el proceso `claude` nunca tiene credenciales de GitHub ni acceso de red a github.com desde el sandbox.
 - **Credenciales mínimas:** un token de GitHub por proyecto, limitado a su repo y guardado cifrado, y un token de Coolify de solo lectura.
 - **Push controlado:** `git push` está bloqueado para Claude; solo el botón Publicar empuja, y solo a `preview`.
-- **Git del servidor endurecido:** el servidor y `claude` corren con el mismo usuario, y Claude puede escribir el `.git` del proyecto. Todo git que corre el servidor (`git/exec.ts`, `runGit`) ignora la configuración global y de sistema (`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`) y desactiva hooks, fsmonitor y credential helpers (`-c core.hooksPath=/dev/null` y similares); con token, además corre sin `HOME`. El script de `GIT_ASKPASS` está en la imagen como root (`/usr/local/libexec/devpod/git-askpass`), así que ese usuario no puede reemplazarlo. Para Publicar, el push no sale de la carpeta del proyecto, donde `.git/config` (por ejemplo `url.*.insteadOf`) podría desviarlo: sale de un repo temporal limpio que trae los commits del proyecto sin token.
+- **Git del servidor endurecido:** el servidor y `claude` corren con el mismo usuario, y Claude puede escribir el `.git` del proyecto. Todo git que corre el servidor (`git/exec.ts`, `runGit`) ignora la configuración global y de sistema (`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`) y desactiva hooks, fsmonitor y credential helpers (`-c core.hooksPath=/dev/null` y similares); con token, además corre sin `HOME`. El script de `GIT_ASKPASS` está en la imagen como root (`/usr/local/libexec/devpod/git-askpass`), así que ese usuario no puede reemplazarlo. Sobre la carpeta de un proyecto, además (`git/project.ts`): anula cada filtro `clean`/`smudge` que declare su configuración, fija `GIT_DIR` y `GIT_WORK_TREE`, exige que `.git` sea una carpeta real y apaga la firma de commits y los submódulos. Para Publicar, el push no sale de la carpeta del proyecto, donde `.git/config` (por ejemplo `url.*.insteadOf`) podría desviarlo: sale de un repo temporal limpio que trae los commits del proyecto sin token.
 - **Secretos fuera del repo:** variables en Coolify y `.env` en `.gitignore`. Claude lee lo que haya en el workspace, así que no guardes ahí claves de producción.
 - **Token OAuth:** guárdalo solo como secreto de Coolify; si se filtra, revócalo y genera otro.
 

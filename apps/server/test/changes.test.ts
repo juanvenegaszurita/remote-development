@@ -1,11 +1,12 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
 import { diffSummarySchema, fileDiffSchema } from '@devpod/shared';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { TurnQueue } from '../src/agent/queue.js';
 import { buildApp } from '../src/app.js';
 import type { Database } from '../src/db/index.js';
 import { migrate } from '../src/db/migrate.js';
@@ -25,6 +26,8 @@ let root: string;
 let dir: string;
 let db: Database;
 let app: FastifyInstance;
+let queue: TurnQueue;
+let changed: string[];
 
 export const gitIn = (cwd: string, ...args: string[]) =>
   execFileSync('git', args, {
@@ -55,10 +58,17 @@ beforeEach(() => {
   db.prepare(
     "INSERT INTO projects (id, slug, name, repo_url, status, base_commit) VALUES ('p1', 'tienda', 'Tienda', 'u', 'ready', ?)",
   ).run(gitIn(dir, 'rev-parse', 'HEAD'));
+  queue = new TurnQueue();
+  changed = [];
   app = buildApp({
     auth: openAccess,
     projects,
-    changes: createProjectChanges({ db, paths: createProjectPaths(root) }),
+    changes: createProjectChanges({
+      db,
+      paths: createProjectPaths(root),
+      queue,
+      onChanged: (projectId, diff) => changed.push(`${projectId}:${diff.files.length}`),
+    }),
   });
 });
 
@@ -97,5 +107,70 @@ describe('GET /api/projects/:id/diff', () => {
     expect((await get('/api/projects/p1/diff')).json()).toMatchObject({ error: 'base_missing' });
     db.prepare("UPDATE projects SET status = 'creating' WHERE id = 'p1'").run();
     expect((await get('/api/projects/p1/diff')).statusCode).toBe(409);
+  });
+});
+
+describe('POST /api/projects/:id/discard', () => {
+  const discard = (version: unknown) =>
+    app.inject({ method: 'POST', url: '/api/projects/p1/discard', payload: { version } });
+
+  it('puts the folder back to the last publish, keeping ignored files', async () => {
+    // As bootstrap leaves it: the graph is excluded per clone, not by .gitignore.
+    writeFileSync(join(dir, '.git', 'info', 'exclude'), 'graphify-out/\n');
+    writeFileSync(join(dir, 'claude.txt'), 'commit de Claude\n');
+    gitIn(dir, 'add', 'claude.txt');
+    gitIn(dir, 'commit', '-q', '-m', 'commit de Claude');
+    writeFileSync(join(dir, 'a.txt'), 'editado\n');
+    mkdirSync(join(dir, 'nueva', 'carpeta'), { recursive: true });
+    writeFileSync(join(dir, 'nueva', 'carpeta', 'x.ts'), 'x\n');
+    mkdirSync(join(dir, 'graphify-out'));
+    writeFileSync(join(dir, 'graphify-out', 'graph.json'), '{}');
+
+    const before = diffSummarySchema.parse((await get('/api/projects/p1/diff')).json());
+    expect(before.files.map((f) => f.path)).toEqual(['a.txt', 'claude.txt', 'nueva/carpeta/x.ts']);
+    const res = await discard(before.version);
+    expect(res.statusCode).toBe(200);
+    expect(diffSummarySchema.parse(res.json()).files).toEqual([]);
+    expect(gitIn(dir, 'status', '--porcelain')).toBe('');
+    expect(gitIn(dir, 'log', '--format=%s')).toBe('base');
+    expect(readFileSync(join(dir, 'a.txt'), 'utf8')).toBe('uno\n');
+    expect(existsSync(join(dir, 'nueva'))).toBe(false);
+    expect(existsSync(join(dir, 'graphify-out', 'graph.json'))).toBe(true);
+    expect(changed).toEqual(['p1:0']);
+  });
+
+  it('refuses when the changes are not the reviewed ones', async () => {
+    writeFileSync(join(dir, 'a.txt'), 'uno\ndos\n');
+    const reviewed = diffSummarySchema.parse((await get('/api/projects/p1/diff')).json());
+    // Same line counts, different content, a moment later.
+    writeFileSync(join(dir, 'a.txt'), 'uno\nDOS!\n');
+    const res = await discard(reviewed.version);
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ error: 'changed_since_review' });
+    expect(readFileSync(join(dir, 'a.txt'), 'utf8')).toBe('uno\nDOS!\n');
+    expect((await discard('')).statusCode).toBe(400);
+  });
+
+  it('never touches the folder while a turn runs; the diff comes from the last measure', async () => {
+    writeFileSync(join(dir, 'a.txt'), 'uno\ndos\n');
+    const reviewed = diffSummarySchema.parse((await get('/api/projects/p1/diff')).json());
+    let finish: () => void = () => undefined;
+    const turn = queue.enqueue(
+      'p1',
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    writeFileSync(join(dir, 'b.txt'), 'Claude escribe\n');
+    const during = await get('/api/projects/p1/diff');
+    expect(diffSummarySchema.parse(during.json()).version).toBe(reviewed.version);
+    expect((await discard(reviewed.version)).json()).toMatchObject({ error: 'project_busy' });
+    expect((await get('/api/projects/p1/diff/file?path=a.txt')).statusCode).toBe(409);
+    expect(readFileSync(join(dir, 'a.txt'), 'utf8')).toBe('uno\ndos\n');
+    finish();
+    await turn.promise;
+    const after = diffSummarySchema.parse((await get('/api/projects/p1/diff')).json());
+    expect(after.files.map((f) => f.path)).toEqual(['a.txt', 'b.txt']);
   });
 });

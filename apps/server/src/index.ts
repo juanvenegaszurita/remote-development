@@ -30,7 +30,12 @@ const auth = createAuth({
   cloudflare: cloudflare === undefined ? undefined : createCloudflareAccess(cloudflare),
 });
 const queue = new TurnQueue();
-const changes = createProjectChanges({ db, paths });
+const changes = createProjectChanges({
+  db,
+  paths,
+  queue,
+  onChanged: (projectId, diff) => sessions.broadcast(projectId, { type: 'diff_updated', diff }),
+});
 const sessions: SessionService = createSessionService({
   db,
   paths,
@@ -38,7 +43,10 @@ const sessions: SessionService = createSessionService({
   queue,
   // After each turn, every open chat of the project gets the new diff.
   afterTurn: async (projectId) => {
-    sessions.broadcast(projectId, { type: 'diff_updated', diff: await changes.summary(projectId) });
+    sessions.broadcast(projectId, {
+      type: 'diff_updated',
+      diff: await changes.refreshInSlot(projectId),
+    });
   },
   onError: (error, context) => app.log.error({ err: error, context }, 'session hook failed'),
 });
