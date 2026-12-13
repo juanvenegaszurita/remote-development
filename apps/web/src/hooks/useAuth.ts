@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { z } from 'zod';
 import { api, ApiError } from '../api.js';
+import { onUnauthorized } from '../authEvents.js';
 
 const modesSchema = z.array(z.enum(['password', 'cloudflare']));
 const meSchema = z.object({ authenticated: z.literal(true), modes: modesSchema });
@@ -33,8 +34,15 @@ export function useAuth() {
     void fetchAuth().then((next) => {
       if (live) setState(next);
     });
+    // Any 401 from the API or the chat socket: re-check, and show the login if it ended.
+    const stop = onUnauthorized(() => {
+      void fetchAuth().then((next) => {
+        if (live) setState(next);
+      });
+    });
     return () => {
       live = false;
+      stop();
     };
   }, []);
 

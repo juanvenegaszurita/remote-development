@@ -6,6 +6,8 @@ import {
   LineBuffer,
   StreamParser,
   summarizeToolInput,
+  clipToolInput,
+  TOOL_INPUT_FIELD_LIMIT,
   TOOL_OUTPUT_LIMIT,
 } from '../src/agent/parser.js';
 
@@ -244,6 +246,44 @@ describe('synthetic lines', () => {
     );
     expect(events[0]).toMatchObject({ type: 'tool_result', truncated: true, isError: false });
     expect(events[0]?.type === 'tool_result' && events[0].output.length).toBe(TOOL_OUTPUT_LIMIT);
+  });
+
+  it('clips long tool inputs but keeps the summary from the full input', () => {
+    const content = 'y'.repeat(50_000);
+    const events = new StreamParser().parseLine(
+      JSON.stringify({
+        type: 'assistant',
+        message: {
+          id: 'm',
+          content: [
+            {
+              type: 'tool_use',
+              id: 't',
+              name: 'Write',
+              input: {
+                file_path: 'big.txt',
+                content,
+                lines: Array.from({ length: 5000 }, (_, i) => i),
+              },
+            },
+          ],
+        },
+      }),
+    );
+    const tool = events.find((e) => e.type === 'tool_use');
+    expect(tool?.type === 'tool_use' && tool.summary).toBe('big.txt');
+    const input = tool?.type === 'tool_use' ? tool.input : {};
+    expect(input.file_path).toBe('big.txt');
+    expect(typeof input.content === 'string' && input.content.length).toBeLessThan(
+      TOOL_INPUT_FIELD_LIMIT + 50,
+    );
+    expect(typeof input.lines).toBe('string');
+    expect(JSON.stringify(input).length).toBeLessThan(3 * TOOL_INPUT_FIELD_LIMIT + 200);
+  });
+
+  it('leaves short tool inputs untouched', () => {
+    const input = { command: 'npm test', timeout: 1000, flags: { a: true } };
+    expect(clipToolInput(input)).toEqual(input);
   });
 
   it('never throws: bad lines become warnings', () => {

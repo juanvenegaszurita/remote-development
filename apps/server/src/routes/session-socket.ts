@@ -1,10 +1,11 @@
-import type { IncomingMessage } from 'node:http';
+import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import type { FastifyInstance } from 'fastify';
 import { WebSocket, WebSocketServer, type RawData } from 'ws';
 import {
   clientMessageSchema,
   MAX_USER_MESSAGE_LENGTH,
+  SOCKET_CLOSE_UNAUTHORIZED,
   type ServerMessage,
   type TurnSummary,
 } from '@devpod/shared';
@@ -15,6 +16,7 @@ import {
   type SessionService,
 } from '../agent/sessions.js';
 import type { TurnOutcome } from '../agent/runner.js';
+import { CF_ACCESS_HEADER } from '../auth/cloudflare.js';
 import { sameOrigin, type Auth } from '../auth/index.js';
 
 export interface SessionSocketOptions {
@@ -23,6 +25,8 @@ export interface SessionSocketOptions {
   /** Close a client that falls this far behind (bytes queued in its socket). */
   maxBufferedBytes?: number;
 }
+
+export { SOCKET_CLOSE_UNAUTHORIZED as CLOSE_UNAUTHORIZED };
 
 const SOCKET_PATH = /^\/api\/sessions\/([^/]+)\/ws$/;
 
@@ -68,6 +72,19 @@ export function registerSessionSocket(
     maxPayload: MAX_USER_MESSAGE_LENGTH * 6 + 1024,
   });
   const alive = new WeakMap<WebSocket, boolean>();
+  /** The headers each socket was opened with: its access is re-checked with them. */
+  const credentials = new WeakMap<WebSocket, IncomingHttpHeaders>();
+
+  async function recheck(ws: WebSocket): Promise<void> {
+    const headers = credentials.get(ws);
+    const ok = headers !== undefined && (await auth.authenticate(headers).catch(() => false));
+    if (!ok && ws.readyState === WebSocket.OPEN)
+      ws.close(SOCKET_CLOSE_UNAUTHORIZED, 'unauthorized');
+  }
+  const recheckAll = () => {
+    for (const ws of wss.clients) void recheck(ws);
+  };
+  const stopRevokeListener = auth.onRevoke(recheckAll);
 
   app.server.on('upgrade', (request: IncomingMessage, socket: Duplex, head: Buffer) => {
     void upgrade(request, socket, head).catch((error: unknown) => {
@@ -86,6 +103,10 @@ export function registerSessionSocket(
     if (sessionId === undefined) return reject(socket, 404, 'Not Found');
     if (!sessions.get(sessionId)) return reject(socket, 404, 'Not Found');
     wss.handleUpgrade(request, socket, head, (ws) => {
+      credentials.set(ws, {
+        cookie: request.headers.cookie,
+        [CF_ACCESS_HEADER]: request.headers[CF_ACCESS_HEADER],
+      });
       connect(ws, sessionId);
     });
   }
@@ -162,12 +183,15 @@ export function registerSessionSocket(
       alive.set(ws, false);
       ws.ping();
     }
+    // A cookie or Access token that expired while the socket was open ends it.
+    recheckAll();
   }, heartbeatMs);
   heartbeat.unref();
 
   // preClose: Fastify waits for open connections before onClose runs.
   app.addHook('preClose', (done) => {
     clearInterval(heartbeat);
+    stopRevokeListener();
     for (const ws of wss.clients) ws.close(1001, 'server shutting down');
     wss.close(() => done());
   });

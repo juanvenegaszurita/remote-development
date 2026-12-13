@@ -8,6 +8,7 @@ import {
   type StreamEvent,
 } from '@devpod/shared';
 import type { ProjectPaths } from '../projects/paths.js';
+import { clipToolInput } from './parser.js';
 import type { TurnQueue } from './queue.js';
 import type { Runner, TurnHandle, TurnOutcome } from './runner.js';
 
@@ -90,14 +91,19 @@ const toSessionDto = (row: SessionRow): SessionDto => ({
   lastTurnAt: row.last_turn_at,
 });
 
-const toMessageDto = (row: MessageRow): MessageDto => ({
-  id: row.id,
-  sessionId: row.session_id,
-  turnId: row.turn_id,
-  role: row.role,
-  content: messageContentSchema.parse(JSON.parse(row.content)),
-  createdAt: row.created_at,
-});
+function toMessageDto(row: MessageRow): MessageDto {
+  const content = messageContentSchema.parse(JSON.parse(row.content));
+  return {
+    id: row.id,
+    sessionId: row.session_id,
+    turnId: row.turn_id,
+    role: row.role,
+    // Rows written before inputs were clipped in the parser.
+    content:
+      content.kind === 'tool' ? { ...content, input: clipToolInput(content.input) } : content,
+    createdAt: row.created_at,
+  };
+}
 
 const NOW = `strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`;
 

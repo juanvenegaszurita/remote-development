@@ -1,5 +1,6 @@
 import { apiErrorSchema } from '@devpod/shared';
 import type { z } from 'zod';
+import { notifyUnauthorized } from './authEvents.js';
 
 export class ApiError extends Error {
   override name = 'ApiError';
@@ -36,6 +37,8 @@ export async function api<S extends z.ZodType>(
     body = text;
   }
   if (!response.ok) {
+    // The login and the auth check handle their own 401.
+    if (response.status === 401 && !path.startsWith('/api/auth/')) notifyUnauthorized();
     const parsed = apiErrorSchema.safeParse(body);
     throw new ApiError(
       response.status,

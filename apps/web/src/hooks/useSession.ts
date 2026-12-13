@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
-import { serverMessageSchema, type ClientMessage } from '@devpod/shared';
+import { serverMessageSchema, SOCKET_CLOSE_UNAUTHORIZED, type ClientMessage } from '@devpod/shared';
+import { z } from 'zod';
+import { api, ApiError } from '../api.js';
+import { notifyUnauthorized } from '../authEvents.js';
 import { chatReducer, initialChatState } from '../chat/state.js';
 
 export type Connection = 'connecting' | 'open' | 'reconnecting';
@@ -9,6 +12,27 @@ const socketUrl = (sessionId: string) =>
 
 /** Backoff between reconnection attempts: 1 s, 2 s, 4 s... up to 15 s. */
 export const retryDelay = (attempt: number) => Math.min(15_000, 1000 * 2 ** attempt);
+
+export { SOCKET_CLOSE_UNAUTHORIZED as CLOSE_UNAUTHORIZED };
+
+/**
+ * What to do when the socket closes. A refused upgrade (401) reaches the browser only as a
+ * close before open, so that case asks the API whether the access is still there.
+ */
+export function afterClose(code: number, opened: boolean): 'unauthorized' | 'check' | 'retry' {
+  if (code === SOCKET_CLOSE_UNAUTHORIZED) return 'unauthorized';
+  return opened ? 'retry' : 'check';
+}
+
+/** True if the API says the access ended (the caller stops reconnecting). */
+async function accessEnded(): Promise<boolean> {
+  try {
+    await api('/api/auth/me', z.unknown());
+    return false;
+  } catch (error) {
+    return error instanceof ApiError && error.status === 401;
+  }
+}
 
 /**
  * The live chat of one session over its WebSocket. Reconnects on its own; every
@@ -30,8 +54,10 @@ export function useSession(sessionId: string | null) {
 
     const connect = () => {
       const ws = new WebSocket(socketUrl(sessionId));
+      let opened = false;
       socket.current = ws;
       ws.onopen = () => {
+        opened = true;
         attempt = 0;
         setLink({ sessionId, status: 'open' });
         for (const message of outbox.current.splice(0)) ws.send(JSON.stringify(message));
@@ -48,11 +74,23 @@ export function useSession(sessionId: string | null) {
         if (frame.success) dispatch(frame.data);
         else console.warn('frame inválido del servidor', frame.error.issues);
       };
-      ws.onclose = () => {
+      ws.onclose = (event: CloseEvent) => {
         if (socket.current === ws) socket.current = null;
         if (closed) return;
         setLink({ sessionId, status: 'reconnecting' });
-        timer = setTimeout(connect, retryDelay(attempt++));
+        const retry = () => {
+          if (!closed) timer = setTimeout(connect, retryDelay(attempt++));
+        };
+        switch (afterClose(event.code, opened)) {
+          case 'unauthorized':
+            notifyUnauthorized();
+            return;
+          case 'check':
+            void accessEnded().then((ended) => (ended ? notifyUnauthorized() : retry()));
+            return;
+          case 'retry':
+            retry();
+        }
       };
     };
 

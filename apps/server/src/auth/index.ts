@@ -13,6 +13,10 @@ export interface Auth {
   readonly password: PasswordAuth | null;
   /** Every layer that is on must pass. skipSession: only Cloudflare (for the login route). */
   authenticate(headers: IncomingHttpHeaders, options?: { skipSession?: boolean }): Promise<boolean>;
+  /** Called after a logout: long-lived connections re-check their access right away. */
+  onRevoke(listener: () => void): () => void;
+  /** Announces a logout to every onRevoke listener. */
+  revoked(): void;
 }
 
 export function createAuth(layers: {
@@ -24,8 +28,16 @@ export function createAuth(layers: {
   const modes: AuthMode[] = [];
   if (password) modes.push('password');
   if (cloudflare) modes.push('cloudflare');
+  const revokeListeners = new Set<() => void>();
   return {
     modes,
+    onRevoke(listener) {
+      revokeListeners.add(listener);
+      return () => revokeListeners.delete(listener);
+    },
+    revoked() {
+      for (const listener of revokeListeners) listener();
+    },
     password: password ?? null,
     async authenticate(headers, options = {}) {
       if (cloudflare) {
@@ -133,7 +145,10 @@ export function registerAuth(
 
   app.post('/api/auth/logout', async (request, reply) => {
     const token = readCookie(request.headers.cookie, SESSION_COOKIE);
-    if (token !== undefined) password.logout(token);
+    if (token !== undefined) {
+      password.logout(token);
+      auth.revoked();
+    }
     return reply.code(204).header('set-cookie', sessionCookie('', 0)).send();
   });
 }

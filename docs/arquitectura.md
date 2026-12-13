@@ -214,7 +214,7 @@ devpod/
 
 ### Eventos por WebSocket
 
-Un WebSocket por chat abierto: `GET /api/sessions/:id/ws`. Cada frame es un objeto JSON validado con zod en `packages/shared/src/ws.ts`. Al conectar, el servidor manda un `snapshot` con el historial guardado y el turno en curso; si la conexión se cae, la PWA se reconecta y recibe otro `snapshot`. Los eventos del CLI (`session_init`, `text_delta`, `tool_use`...) viajan dentro de un frame `stream` con el `turnId` del turno. El servidor hace ping cada 30 s y cierra al cliente que no responde o que se atrasa más de 4 MB.
+Un WebSocket por chat abierto: `GET /api/sessions/:id/ws`. Cada frame es un objeto JSON validado con zod en `packages/shared/src/ws.ts`. Al conectar, el servidor manda un `snapshot` con el historial guardado y el turno en curso; si la conexión se cae, la PWA se reconecta y recibe otro `snapshot`. Los eventos del CLI (`session_init`, `text_delta`, `tool_use`...) viajan dentro de un frame `stream` con el `turnId` del turno. El servidor hace ping cada 30 s y cierra al cliente que no responde o que se atrasa más de 4 MB. En cada ping vuelve a comprobar el acceso con las cabeceras con que se abrió el socket, y al hacer logout lo comprueba en el momento: si la sesión o el token de Access ya no valen, cierra con el código `4401` y la PWA muestra el login en vez de reconectar. Los `input` de las herramientas viajan y se guardan recortados a 2000 caracteres por campo (`clipToolInput`).
 
 | Evento | Dirección | Contenido |
 | --- | --- | --- |

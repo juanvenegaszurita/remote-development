@@ -16,6 +16,7 @@ import type { Database } from '../src/db/index.js';
 import { migrate } from '../src/db/migrate.js';
 import { createProjectPaths } from '../src/projects/paths.js';
 import type { ProjectService } from '../src/projects/service.js';
+import { CLOSE_UNAUTHORIZED } from '../src/routes/session-socket.js';
 
 const PASSWORD = 'clave-de-prueba-larga';
 const masterKey = randomBytes(32);
@@ -160,6 +161,7 @@ describe('HTTP and WebSocket access', () => {
   async function start(
     layers: { password?: boolean; cloudflare?: boolean },
     limiter?: LoginLimiter,
+    heartbeatMs?: number,
   ) {
     password = createPasswordAuth({ db, password: PASSWORD, masterKey });
     const auth: Auth = createAuth({
@@ -176,7 +178,13 @@ describe('HTTP and WebSocket access', () => {
       queue: new TurnQueue(),
     });
     sessionId = sessions.create('p1').id;
-    app = buildApp({ auth, projects, sessions, ...(limiter ? { loginLimiter: limiter } : {}) });
+    app = buildApp({
+      auth,
+      projects,
+      sessions,
+      ...(limiter ? { loginLimiter: limiter } : {}),
+      ...(heartbeatMs ? { socket: { heartbeatMs } } : {}),
+    });
     await app.listen({ port: 0, host: '127.0.0.1' });
   }
 
@@ -222,6 +230,42 @@ describe('HTTP and WebSocket access', () => {
       });
       ws.on('error', () => undefined);
     });
+
+  /** An open socket; resolves its close code. */
+  const openSocket = (headers: Record<string, string>) =>
+    new Promise<{ closed: Promise<number> }>((resolve, reject) => {
+      const port = (app.server.address() as AddressInfo).port;
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/api/sessions/${sessionId}/ws`, { headers });
+      const closed = new Promise<number>((done) => ws.on('close', (code) => done(code)));
+      ws.on('open', () => resolve({ closed }));
+      ws.on('unexpected-response', () => reject(new Error('upgrade refused')));
+    });
+
+  it('password: logout closes the sockets opened with that session', async () => {
+    await start({ password: true });
+    const cookie = cookieOf(await login());
+    const other = cookieOf(await login());
+    const mine = await openSocket({ cookie });
+    const theirs = await openSocket({ cookie: other });
+    await app.inject({ method: 'POST', url: '/api/auth/logout', headers: { cookie } });
+    expect(await mine.closed).toBe(CLOSE_UNAUTHORIZED);
+    // The other session stays open.
+    const still = await Promise.race([
+      theirs.closed,
+      new Promise((resolve) => setTimeout(() => resolve('open'), 200)),
+    ]);
+    expect(still).toBe('open');
+  });
+
+  it('Cloudflare: a socket closes when its Access token expires', async () => {
+    await start({ cloudflare: true }, undefined, 100);
+    const socket = await openSocket({
+      'cf-access-jwt-assertion': await accessJwt({}, cfKey, '1s'),
+    });
+    const started = Date.now();
+    expect(await socket.closed).toBe(CLOSE_UNAUTHORIZED);
+    expect(Date.now() - started).toBeLessThan(3000);
+  });
 
   it('password: without a session every route answers 401, except health', async () => {
     await start({ password: true });

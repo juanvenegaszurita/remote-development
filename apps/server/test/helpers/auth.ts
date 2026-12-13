@@ -5,4 +5,6 @@ export const openAccess: Auth = {
   modes: [],
   password: null,
   authenticate: () => Promise.resolve(true),
+  onRevoke: () => () => undefined,
+  revoked: () => undefined,
 };

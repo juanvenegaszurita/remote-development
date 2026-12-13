@@ -57,3 +57,6 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
   }),
 ]);
 export type ServerMessage = z.infer<typeof serverMessageSchema>;
+
+/** Close code of a session socket whose access ended (logout, expired session or Access token). */
+export const SOCKET_CLOSE_UNAUTHORIZED = 4401;

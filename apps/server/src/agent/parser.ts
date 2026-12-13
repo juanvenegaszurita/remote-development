@@ -3,6 +3,8 @@ import { z } from 'zod';
 
 /** Max characters of a tool output sent to the PWA. */
 export const TOOL_OUTPUT_LIMIT = 4000;
+/** Max characters kept per tool input field (a Write's content, an Edit's strings...). */
+export const TOOL_INPUT_FIELD_LIMIT = 2000;
 
 // ---- Input shapes (CLI 2.1.332). Lenient on purpose: unknown fields pass through, ----
 // ---- and only the fields we read are checked.                                      ----
@@ -132,6 +134,27 @@ export function summarizeToolInput(name: string, input: Record<string, unknown>)
     ) ?? name;
   const firstLine = summary.split('\n')[0] ?? summary;
   return firstLine.length > 200 ? `${firstLine.slice(0, 199)}…` : firstLine;
+}
+
+/**
+ * The tool input as stored and sent to the PWA: a Write of a whole file must not travel in
+ * every snapshot. Strings are cut; other values longer than the limit become a cut JSON string.
+ */
+export function clipToolInput(input: Record<string, unknown>): Record<string, unknown> {
+  const clip = (text: string) =>
+    text.length > TOOL_INPUT_FIELD_LIMIT
+      ? `${text.slice(0, TOOL_INPUT_FIELD_LIMIT)}… [${text.length - TOOL_INPUT_FIELD_LIMIT} more]`
+      : text;
+  const clipped: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(input)) {
+    if (typeof value === 'string') {
+      clipped[key] = clip(value);
+      continue;
+    }
+    const json = JSON.stringify(value) ?? '';
+    clipped[key] = json.length > TOOL_INPUT_FIELD_LIMIT ? clip(json) : value;
+  }
+  return clipped;
 }
 
 function toolResultText(content: unknown): string {
@@ -293,7 +316,7 @@ export class StreamParser {
           type: 'tool_use',
           toolUseId: id,
           name,
-          input,
+          input: clipToolInput(input),
           summary: summarizeToolInput(name, input),
         });
       }
