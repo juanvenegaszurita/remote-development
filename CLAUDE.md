@@ -7,7 +7,7 @@ App web (PWA, escritorio y celular) que controla Claude Code CLI dentro de un po
 - Monorepo con npm workspaces: `apps/server`, `apps/web`, `packages/shared`.
 - Backend: Node 22, TypeScript estricto, Fastify, `ws`, better-sqlite3, zod.
 - Frontend: React + Vite + Tailwind, diff2html, PWA con service worker.
-- Pod: Dockerfile en `deploy/` con Claude Code CLI, Python 3.10+ y `graphifyy`, git, ripgrep, jq, uv y `specify-cli`.
+- Pod: Dockerfile en `deploy/` con Claude Code CLI, Python 3.11.5+ y `graphifyy`, git, ripgrep, jq, uv, `specify-cli`, bubblewrap y socat. Versiones fijadas en `deploy/Dockerfile`.
 
 ## Reglas de diseño que no se negocian
 

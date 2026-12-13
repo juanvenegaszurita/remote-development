@@ -78,7 +78,7 @@ flowchart TB
       BE["Backend Node + TS<br/>REST + WebSocket, una cola por proyecto"]
       CLI["Claude Code CLI<br/>claude -p --resume, stream-json"]
       GR["Graphify<br/>graphify query"]
-      WS[("Volumen /workspace/projects/&lt;proyecto&gt;<br/>repo, .claude/, CLAUDE.md, graphify-out/, SQLite")]
+      WS[("Volumen /workspace/projects/&lt;proyecto&gt;<br/>repo, .claude/, CLAUDE.md, graphify-out/<br/>/workspace/data: SQLite")]
     end
     PREV["Apps de preview<br/>una por proyecto, rama preview"]
   end
@@ -106,8 +106,8 @@ Son dos servicios en Coolify: el pod de desarrollo (siempre encendido) y la app 
 | API + WebSocket (backend) | Pod de desarrollo | Proyectos, credenciales, lanza el CLI, reenvía eventos, expone git | Node 22 + TypeScript, Fastify, ws |
 | Agent runner | Pod de desarrollo | Proceso `claude -p --output-format stream-json --resume <id>` por turno, en la carpeta del proyecto | Claude Code CLI |
 | Workspace | Volumen persistente del pod | Una carpeta por proyecto con su repo, `.claude/`, `CLAUDE.md` y `graphify-out/` | Volumen Docker |
-| Graphify | Pod de desarrollo | Un grafo por proyecto, consultado por Claude como skill | Python 3.10+, `graphifyy` |
-| Base de datos local | Volumen persistente del pod | Proyectos, tokens cifrados, sesiones, mensajes, publicaciones | SQLite (better-sqlite3) |
+| Graphify | Pod de desarrollo | Un grafo por proyecto, consultado por Claude como skill | Python 3.11.5+, `graphifyy` |
+| Base de datos local | Volumen persistente del pod, en `/workspace/data/devpod.sqlite`, fuera de `/workspace/projects/` para que Claude no la alcance | Proyectos, tokens cifrados, sesiones, mensajes, publicaciones | SQLite (better-sqlite3) |
 | Repos remotos | GitHub | Un repo por proyecto, con ramas `main` y `preview` | Git + webhook |
 | Apps de preview | Coolify (un servicio por proyecto) | Build y deploy automático de `preview` en su propio dominio | Coolify + Nixpacks o Dockerfile |
 | Capa de acceso | Delante del pod | Que solo tú entres a la PWA | Tailscale, Cloudflare Access o auth propia |
@@ -178,7 +178,7 @@ devpod/
 ├── deploy/
 │   ├── Dockerfile               # Imagen del pod
 │   ├── entrypoint.sh            # Migraciones, git config, arranca server
-│   └── claude-settings.json     # Reglas de permisos del CLI
+│   └── claude-settings.json     # Reglas de permisos del CLI (se instala como managed settings)
 └── docker-compose.yml           # Para desplegar en Coolify
 ```
 
@@ -220,7 +220,7 @@ devpod/
 
 - **Un turno a la vez por proyecto:** evita que dos procesos editen los mismos archivos; proyectos distintos sí corren en paralelo.
 - **Todo lleva `projectId`:** rutas, eventos y consultas; `paths.ts` rechaza cualquier ruta fuera de la carpeta del proyecto.
-- **Permisos por reglas, no por prompts:** en `-p` no hay quién responda, así que `claude-settings.json` permite `Edit`, `git` y `graphify` y bloquea `git push` (el push lo hace solo el botón Publicar).
+- **Permisos por reglas, no por prompts:** en `-p` no hay quién responda, así que `claude-settings.json` permite `Edit`, `git` y `graphify` y bloquea `git push` (el push lo hace solo el botón Publicar). La imagen lo instala como managed settings en `/etc/claude-code/managed-settings.json`: así no lo tapa el volumen `/home/dev/.claude` ni lo relaja el `.claude/settings.json` de un repo clonado.
 - **El diff sale de git, no del chat:** muestra también los cambios que hacen formateadores o scripts.
 - **Una sola PWA para escritorio y celular:** el mismo código cambia de diseño con breakpoints de Tailwind (`lg:` para 3 columnas).
 
@@ -251,11 +251,12 @@ Ya tienes el servidor con Coolify y la cuenta de Claude; falta la imagen del pod
 | --- | --- |
 | Node 22 | Backend y build de la PWA |
 | Claude Code CLI | El agente |
-| Python 3.10+ y `graphifyy` | Graphify |
+| Python 3.11.5+ y `graphifyy` | Graphify (Debian trixie trae 3.13) |
 | uv y `specify-cli` (GitHub Spec Kit) | Flujo Spec-Driven, en una versión fijada |
 | git, openssh-client | Diff, commit y push |
 | ripgrep, jq | Herramientas que Claude usa al trabajar |
-| Runtimes del proyecto | Lo que necesites para correr tests (por ejemplo PHP, Go o pnpm) |
+| bubblewrap, socat | Sandbox del CLI en Linux |
+| Runtimes del proyecto | Ninguno por ahora; se agregan cuando un proyecto los necesite (por ejemplo PHP, Go o pnpm) |
 | Usuario sin root | Que el CLI no corra como root |
 
 ### Configuración en Coolify
@@ -290,7 +291,7 @@ La PWA puede ejecutar comandos en tu servidor, así que trata su acceso como si 
 
 - **Acceso:** la PWA solo es accesible por Tailscale o detrás de Cloudflare Access; nunca abierta a internet con solo una contraseña.
 - **Aislamiento:** el pod no monta el socket de Docker ni volúmenes de otros servicios de Coolify.
-- **Usuario sin root** dentro del contenedor y sandbox del CLI activado en `claude-settings.json`.
+- **Usuario sin root** dentro del contenedor y sandbox del CLI activado en `claude-settings.json`. Las reglas `Read(...)` no frenan un `cat` por Bash: el límite real de lectura lo pone el sandbox.
 - **Credenciales mínimas:** un token de GitHub por proyecto, limitado a su repo y guardado cifrado, y un token de Coolify de solo lectura.
 - **Push controlado:** `git push` está bloqueado para Claude; solo el botón Publicar empuja, y solo a `preview`.
 - **Secretos fuera del repo:** variables en Coolify y `.env` en `.gitignore`. Claude lee lo que haya en el workspace, así que no guardes ahí claves de producción.
