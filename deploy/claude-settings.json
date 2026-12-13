@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "defaultMode": "acceptEdits",
+    "disableBypassPermissionsMode": "disable",
+    "allow": [
+      "Edit",
+      "Write",
+      "Bash(git status*)",
+      "Bash(git diff*)",
+      "Bash(git add*)",
+      "Bash(git commit*)",
+      "Bash(git log*)",
+      "Bash(git show*)",
+      "Bash(graphify *)",
+      "Bash(npm test*)",
+      "Bash(npm run test*)",
+      "Bash(npm run lint*)",
+      "Bash(npm run typecheck*)",
+      "Bash(npx vitest*)",
+      "Bash(npx eslint*)",
+      "Bash(npx tsc*)",
+      "Bash(pytest*)",
+      "Bash(uv run pytest*)"
+    ],
+    "deny": [
+      "Bash(git push*)",
+      "Bash(git * push*)",
+      "Bash(git remote add*)",
+      "Bash(git remote set-url*)",
+      "Bash(git config --global*)",
+      "Bash(git config --system*)",
+      "Read(**/.env)",
+      "Read(**/.env.*)",
+      "Read(//workspace/data/**)",
+      "Read(//home/dev/.claude/**)",
+      "Read(//proc/**)",
+      "Edit(//workspace/data/**)"
+    ]
+  },
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "autoAllowBashIfSandboxed": true,
+    "allowUnsandboxedCommands": false,
+    "enableWeakerNestedSandbox": true,
+    "filesystem": {
+      "denyRead": ["/workspace/projects", "/workspace/data", "/home/dev/.claude"],
+      "denyWrite": ["/workspace/data"]
+    },
+    "network": {
+      "allowedDomains": ["registry.npmjs.org", "pypi.org", "files.pythonhosted.org"]
+    }
+  }
+}

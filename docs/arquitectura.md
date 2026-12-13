@@ -265,7 +265,7 @@ Ya tienes el servidor con Coolify y la cuenta de Claude; falta la imagen del pod
 
 | Servicio | Dominio de ejemplo | Configuración clave |
 | --- | --- | --- |
-| Pod de desarrollo (uno) | `dev.tudominio.cl` | Volumen en `/workspace` y otro en `/home/dev/.claude`; secretos; 1 réplica; puerto 3000 |
+| Pod de desarrollo (uno) | `dev.tudominio.cl` | Volumen en `/workspace` y otro en `/home/dev/.claude`; secretos; 1 réplica; puerto 3000; `security_opt: seccomp=unconfined` para el sandbox |
 | App de preview (una por proyecto) | `<proyecto>.preview.tudominio.cl` | Conectada al repo del proyecto, rama `preview`, auto deploy por webhook |
 
 ### Variables de entorno del pod
@@ -293,7 +293,9 @@ La PWA puede ejecutar comandos en tu servidor, así que trata su acceso como si 
 
 - **Acceso:** la PWA solo es accesible por Tailscale o detrás de Cloudflare Access; nunca abierta a internet con solo una contraseña.
 - **Aislamiento:** el pod no monta el socket de Docker ni volúmenes de otros servicios de Coolify.
-- **Usuario sin root** dentro del contenedor y sandbox del CLI activado en `claude-settings.json`. Las reglas `Read(...)` no frenan un `cat` por Bash: el límite real de lectura lo pone el sandbox.
+- **Usuario sin root** dentro del contenedor y sandbox del CLI activado en `claude-settings.json`. Las reglas `Read(...)` no frenan un `cat` por Bash: el límite real de lectura lo pone el sandbox. El sandbox (bubblewrap) bloquea la lectura de `/workspace/projects`, `/workspace/data` y `/home/dev/.claude`, y el runner reabre en cada turno solo la carpeta del proyecto con `--settings` (`sandbox.filesystem.allowRead`). Si el sandbox no arranca, el CLI no corre (`failIfUnavailable`).
+- **Seccomp del pod:** bubblewrap necesita namespaces de usuario, que el seccomp por defecto de Docker bloquea. El pod corre con `security_opt: seccomp=unconfined` y el CLI con `enableWeakerNestedSandbox`. Es una concesión aceptada: el contenedor queda con menos filtro de llamadas al kernel a cambio de que Claude no lea otros proyectos.
+- **`git push` bloqueado en dos capas:** reglas de permisos (incluido `git * push*`) y, sobre todo, que el proceso `claude` nunca tiene credenciales de GitHub ni acceso de red a github.com desde el sandbox.
 - **Credenciales mínimas:** un token de GitHub por proyecto, limitado a su repo y guardado cifrado, y un token de Coolify de solo lectura.
 - **Push controlado:** `git push` está bloqueado para Claude; solo el botón Publicar empuja, y solo a `preview`.
 - **Secretos fuera del repo:** variables en Coolify y `.env` en `.gitignore`. Claude lee lo que haya en el workspace, así que no guardes ahí claves de producción.

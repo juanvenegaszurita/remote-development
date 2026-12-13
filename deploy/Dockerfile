@@ -47,6 +47,11 @@ RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
     && npm cache clean --force
 ENV DISABLE_AUTOUPDATER=1
 
+# CLI permission and sandbox rules as managed settings: highest precedence, not hidden by
+# the /home/dev/.claude volume and not loosened by a cloned repo's .claude/settings.json.
+# The sandbox (bubblewrap) needs the container to run with seccomp=unconfined (F0-04).
+COPY claude-settings.json /etc/claude-code/managed-settings.json
+
 # Non-root user `dev` (reuses uid/gid 1000 from the base image's `node` user).
 RUN groupmod -n dev node \
     && usermod -l dev -d /home/dev -m node \
