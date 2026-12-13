@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
 import {
+  type DeployStatus,
   type DiffSummary,
   messageContentSchema,
   type MessageContent,
@@ -33,10 +34,11 @@ export type SessionEvent =
   | { type: 'stream'; turnId: string; event: StreamEvent }
   | { type: 'message'; message: MessageDto }
   | { type: 'turn_finished'; turnId: string; outcome: TurnOutcome }
-  | { type: 'diff_updated'; diff: DiffSummary };
+  | { type: 'diff_updated'; diff: DiffSummary }
+  | { type: 'deploy_status'; deploy: DeployStatus };
 
 /** Events of a whole project, sent to every session of it. */
-export type ProjectEvent = Extract<SessionEvent, { type: 'diff_updated' }>;
+export type ProjectEvent = Extract<SessionEvent, { type: 'diff_updated' | 'deploy_status' }>;
 
 export interface SendResult {
   turnId: string;

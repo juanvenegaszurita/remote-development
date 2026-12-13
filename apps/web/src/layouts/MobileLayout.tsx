@@ -124,7 +124,7 @@ export function MobileLayout(props: LayoutProps) {
         ) : route.tab === 'changes' ? (
           <ChangesPanel key={project.id} project={project} layout="unified" />
         ) : (
-          <PreviewPanel project={project} />
+          <PreviewPanel key={project.id} project={project} />
         )}
       </main>
 

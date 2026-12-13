@@ -22,9 +22,17 @@ const envSchema = z
     WEB_DIST: z.string().min(1).optional(),
     /** Proxies in front of the server (Coolify's Traefik = 1): the client IP is read past them. */
     TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(1),
+    /** Coolify's address and a read-only API token: both, or neither (no deploy status). */
+    COOLIFY_API_URL: z
+      .url({ protocol: /^https?$/, error: 'COOLIFY_API_URL must be an http(s) URL' })
+      .optional(),
+    COOLIFY_API_TOKEN: z.string().min(1).optional(),
   })
   .refine((env) => env.APP_PASSWORD !== undefined || env.CF_ACCESS_AUD !== undefined, {
     message: 'Set APP_PASSWORD or CF_ACCESS_AUD: the API never runs without an access layer',
+  })
+  .refine((env) => (env.COOLIFY_API_URL === undefined) === (env.COOLIFY_API_TOKEN === undefined), {
+    message: 'Set both COOLIFY_API_URL and COOLIFY_API_TOKEN, or neither',
   })
   .refine((env) => env.CF_ACCESS_AUD === undefined || env.CF_ACCESS_TEAM_DOMAIN !== undefined, {
     message: 'CF_ACCESS_AUD needs CF_ACCESS_TEAM_DOMAIN (e.g. myteam.cloudflareaccess.com)',
@@ -40,6 +48,8 @@ export interface Config {
   /** Built PWA; by default apps/web/dist next to this server. */
   webDist: string;
   trustProxyHops: number;
+  /** Absent: deploy status shows as not configured. */
+  coolify?: { url: string; token: string };
   /** At least one is set; with both, a request must pass both. */
   access: {
     password?: string;
@@ -63,6 +73,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     gitAuthor: { name: parsed.GIT_AUTHOR_NAME, email: parsed.GIT_AUTHOR_EMAIL },
     webDist: parsed.WEB_DIST ?? DEFAULT_WEB_DIST,
     trustProxyHops: parsed.TRUST_PROXY_HOPS,
+    ...(parsed.COOLIFY_API_URL === undefined || parsed.COOLIFY_API_TOKEN === undefined
+      ? {}
+      : { coolify: { url: parsed.COOLIFY_API_URL, token: parsed.COOLIFY_API_TOKEN } }),
     access: {
       ...(parsed.APP_PASSWORD === undefined ? {} : { password: parsed.APP_PASSWORD }),
       ...(parsed.CF_ACCESS_AUD === undefined || parsed.CF_ACCESS_TEAM_DOMAIN === undefined

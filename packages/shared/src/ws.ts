@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { diffSummarySchema } from './changes.js';
+import { deployStatusSchema } from './deploy.js';
 import { streamEventSchema } from './events.js';
 import { messageDtoSchema, sessionDtoSchema, turnStatusSchema } from './sessions.js';
 
@@ -52,6 +53,8 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('turn_finished'), turnId: z.string(), outcome: turnSummarySchema }),
   /** After every turn of the project (any session): what changed since the last publish. */
   z.object({ type: z.literal('diff_updated'), diff: diffSummarySchema }),
+  /** While a publish deploys in Coolify: every change of its state. */
+  z.object({ type: z.literal('deploy_status'), deploy: deployStatusSchema }),
   z.object({
     type: z.literal('error'),
     code: socketErrorCodeSchema,

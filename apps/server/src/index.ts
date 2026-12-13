@@ -9,6 +9,8 @@ import { createCloudflareAccess } from './auth/cloudflare.js';
 import { createPasswordAuth } from './auth/password.js';
 import { loadConfig } from './config.js';
 import { createGitHubClient } from './credentials/github.js';
+import { createCoolifyClient } from './deploy/coolify.js';
+import { createDeployService } from './deploy/status.js';
 import { resolveAskpass } from './git/askpass.js';
 import { Vault } from './credentials/vault.js';
 import { openDatabase } from './db/index.js';
@@ -32,6 +34,16 @@ const auth = createAuth({
 });
 const queue = new TurnQueue();
 const vault = new Vault(config.masterKey);
+const deploy = createDeployService({
+  db,
+  coolify:
+    config.coolify === undefined
+      ? undefined
+      : createCoolifyClient({ baseUrl: config.coolify.url, token: config.coolify.token }),
+  onStatus: (projectId, status) =>
+    sessions.broadcast(projectId, { type: 'deploy_status', deploy: status }),
+  onError: (error, projectId) => app.log.error({ projectId, err: error }, 'deploy watch failed'),
+});
 const changes = createProjectChanges({
   db,
   paths,
@@ -40,6 +52,8 @@ const changes = createProjectChanges({
   author: config.gitAuthor,
   suggest: createCommitMessageSuggester(),
   onChanged: (projectId, diff) => sessions.broadcast(projectId, { type: 'diff_updated', diff }),
+  // Coolify deploys the preview branch on GitHub's webhook: follow that deploy.
+  onPublished: (projectId, commit) => deploy.watch(projectId, commit),
 });
 const sessions: SessionService = createSessionService({
   db,
@@ -62,6 +76,7 @@ const app = buildApp({
   webDist: config.webDist,
   sessions,
   changes,
+  deploy,
   projects: createProjectService({
     db,
     vault,
@@ -87,6 +102,7 @@ if (!askpass.trusted) {
 
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.on(signal, () => {
+    deploy.close();
     void app.close().then(() => {
       db.close();
       process.exit(0);

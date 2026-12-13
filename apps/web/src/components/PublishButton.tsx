@@ -7,7 +7,7 @@ import {
 } from '@devpod/shared';
 import { api, ApiError } from '../api.js';
 import { useDiff } from '../hooks/useDiff.js';
-import { notifyDiff } from '../projectEvents.js';
+import { notifyDeploy, notifyDiff } from '../projectEvents.js';
 import { Icon } from './Icon.js';
 
 /** Commit and push to the preview branch, after reviewing the changes. */
@@ -145,6 +145,7 @@ function PublishDialog(props: {
         body: { version: diff.version, message },
       });
       notifyDiff(project.id, result.diff);
+      notifyDeploy(project.id, null);
       props.onPublished(`Publicado en ${result.branch} (${result.commit.slice(0, 7)}).`);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'No se pudo publicar.');

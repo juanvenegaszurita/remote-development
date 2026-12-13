@@ -1,4 +1,4 @@
-import type { DiffSummary } from '@devpod/shared';
+import type { DeployStatus, DiffSummary } from '@devpod/shared';
 
 /** The chat socket of a project announces a new diff; the changes panel listens. */
 const DIFF = 'devpod:diff';
@@ -19,4 +19,29 @@ export function onDiff(projectId: string, listener: (diff: DiffSummary) => void)
   };
   window.addEventListener(DIFF, handler);
   return () => window.removeEventListener(DIFF, handler);
+}
+
+/** A deploy changed state (from the chat socket), or a publish started one (from Publicar). */
+const DEPLOY = 'devpod:deploy';
+
+interface DeployDetail {
+  projectId: string;
+  /** null: a publish just went out; ask the server again. */
+  deploy: DeployStatus | null;
+}
+
+export function notifyDeploy(projectId: string, deploy: DeployStatus | null): void {
+  window.dispatchEvent(new CustomEvent<DeployDetail>(DEPLOY, { detail: { projectId, deploy } }));
+}
+
+export function onDeploy(
+  projectId: string,
+  listener: (deploy: DeployStatus | null) => void,
+): () => void {
+  const handler = (event: Event) => {
+    const { detail } = event as CustomEvent<DeployDetail>;
+    if (detail.projectId === projectId) listener(detail.deploy);
+  };
+  window.addEventListener(DEPLOY, handler);
+  return () => window.removeEventListener(DEPLOY, handler);
 }

@@ -9,7 +9,9 @@ import { ChatPanel } from './components/ChatPanel.js';
 import { ApiError } from './api.js';
 import { ChangesPanel } from './components/ChangesPanel.js';
 import { PublishButton } from './components/PublishButton.js';
-import { notifyDiff } from './projectEvents.js';
+import { DeployChip } from './components/DeployStatus.js';
+import { PreviewPanel } from './components/PreviewPanel.js';
+import { notifyDeploy, notifyDiff } from './projectEvents.js';
 
 afterEach(cleanup);
 
@@ -396,5 +398,96 @@ describe('PublishButton', () => {
     fireEvent.click(submit);
     expect((await screen.findByRole('alert')).textContent).toBe('La rama diverge.');
     expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+});
+
+describe('Preview', () => {
+  const project: ProjectDto = {
+    id: 'p1',
+    slug: 'tienda',
+    name: 'Tienda',
+    repoUrl: 'https://github.com/acme/tienda.git',
+    previewBranch: 'preview',
+    coolifyAppUuid: 'app1',
+    workflowMode: 'chat',
+    status: 'ready',
+    statusDetail: null,
+    createdAt: '',
+  };
+  const deploy = (state: string, extra: Record<string, unknown> = {}) => ({
+    state,
+    url: 'https://tienda.example.com/',
+    commit: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678',
+    updatedAt: null,
+    message: null,
+    ...extra,
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('shows the state and opens the preview in a new tab', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response(JSON.stringify(deploy('running'))))),
+    );
+    render(<PreviewPanel project={project} />);
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('En línea'));
+    const link = screen.getByRole('link', { name: 'Abrir preview' });
+    expect(link.getAttribute('href')).toBe('https://tienda.example.com/');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toContain('noopener');
+    expect(screen.getByText('a1b2c3d')).toBeTruthy();
+  });
+
+  it('asks again while building and follows deploy_status', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const answers = [deploy('building'), deploy('building')];
+    const fetch = vi.fn(() =>
+      Promise.resolve(new Response(JSON.stringify(answers.shift() ?? deploy('running')))),
+    );
+    vi.stubGlobal('fetch', fetch);
+    render(<PreviewPanel project={project} />);
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Construyendo'));
+    await vi.advanceTimersByTimeAsync(5_000);
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    notifyDeploy('p1', deploy('failed') as never);
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Falló'));
+    // Failed is final: no more polling.
+    const calls = fetch.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(fetch.mock.calls.length).toBe(calls);
+  });
+
+  it('explains a project without Coolify, and the desktop chip links when there is a URL', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify(
+              deploy('unconfigured', {
+                url: null,
+                commit: null,
+                message: 'Este proyecto no tiene una app de Coolify asociada.',
+              }),
+            ),
+          ),
+        ),
+      ),
+    );
+    render(<PreviewPanel project={{ ...project, coolifyAppUuid: null }} />);
+    expect(
+      await screen.findByText('Este proyecto no tiene una app de Coolify asociada.'),
+    ).toBeTruthy();
+    cleanup();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response(JSON.stringify(deploy('running'))))),
+    );
+    render(<DeployChip projectId="p1" />);
+    const chip = await screen.findByRole('link', { name: /Preview:.*En línea/ });
+    expect(chip.getAttribute('href')).toBe('https://tienda.example.com/');
   });
 });

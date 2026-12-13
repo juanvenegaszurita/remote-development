@@ -4,6 +4,8 @@ import { registerAuth, type Auth } from './auth/index.js';
 import type { LoginLimiter } from './auth/password.js';
 import type { ProjectService } from './projects/service.js';
 import type { ProjectChanges } from './projects/changes.js';
+import type { DeployService } from './deploy/status.js';
+import { registerDeployRoutes } from './routes/deploy.js';
 import { registerChangesRoutes } from './routes/changes.js';
 import { registerProjectRoutes } from './routes/projects.js';
 import { registerSessionSocket, type SessionSocketOptions } from './routes/session-socket.js';
@@ -19,6 +21,7 @@ export interface AppDeps {
   projects: ProjectService;
   sessions?: SessionService;
   changes?: ProjectChanges;
+  deploy?: DeployService;
   logger?: boolean;
   socket?: SessionSocketOptions;
   /** Folder of the built PWA; omitted, only the API is served. */
@@ -52,6 +55,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   });
   registerProjectRoutes(app, deps.projects);
   if (deps.changes) registerChangesRoutes(app, deps.changes);
+  if (deps.deploy) registerDeployRoutes(app, deps.deploy);
   if (deps.sessions) {
     registerSessionRoutes(app, deps.sessions);
     registerSessionSocket(app, deps.sessions, deps.auth, deps.socket);

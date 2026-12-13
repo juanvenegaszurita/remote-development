@@ -92,7 +92,8 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       };
     }
     case 'diff_updated':
-      // Not chat state: useSession hands it to the changes panel.
+    case 'deploy_status':
+      // Not chat state: useSession hands them to the changes and preview panels.
       return state;
     case 'error':
       return { ...state, error: action.message };

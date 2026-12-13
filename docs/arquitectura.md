@@ -212,7 +212,7 @@ devpod/
 | `POST /api/projects/:id/discard` | Vuelve la carpeta al último commit publicado (también deshace commits de Claude). Recibe la `version` del diff revisado; 409 si cambió o si Claude está trabajando |
 | `POST /api/projects/:id/publish` | Commit de lo pendiente y push a la rama de preview. Recibe la `version` del diff revisado y el mensaje; 409 si el diff cambió, si Claude está trabajando o si la rama en GitHub tiene commits que no están aquí (nunca fuerza) |
 | `POST /api/projects/:id/publish/suggestion` | Mensaje de commit sugerido por Claude (`claude -p` sin herramientas ni sesión) a partir del diff |
-| `GET /api/projects/:id/deploy` | Estado del último deploy en Coolify y URL |
+| `GET /api/projects/:id/deploy` | Estado del último deploy en Coolify y URL: `unconfigured`, `none`, `building`, `running`, `failed` o `unknown` (Coolify no respondió; trae el motivo) |
 
 ### Eventos por WebSocket
 
@@ -237,7 +237,7 @@ Un WebSocket por chat abierto: `GET /api/sessions/:id/ws`. Cada frame es un obje
 | `rate_limit` | Servidor → PWA | Estado de la cuota de la suscripción (permitido o no, cuándo se renueva) |
 | `turn_result` | Servidor → PWA | Fin del turno, costo estimado, session\_id |
 | `diff_updated` | Servidor → PWA | Resumen de archivos cambiados (+/− por archivo) |
-| `deploy_status` | Servidor → PWA | building, running o failed, con la URL |
+| `deploy_status` | Servidor → PWA | Cada cambio del deploy de una publicación (building, running o failed) con la URL, a todas las sesiones del proyecto |
 
 ### Decisiones de diseño
 
@@ -302,7 +302,7 @@ Ya tienes el servidor con Coolify y la cuenta de Claude; falta la imagen del pod
 | `CLAUDE_CODE_OAUTH_TOKEN` | Token de `claude setup-token` |
 | `MASTER_KEY` | Clave de 32 bytes para cifrar los tokens de GitHub de cada proyecto |
 | `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL` | Autor de los commits |
-| `COOLIFY_API_URL`, `COOLIFY_API_TOKEN` | Estado de los deploys |
+| `COOLIFY_API_URL`, `COOLIFY_API_TOKEN` | Estado de los deploys. Opcionales, pero van juntas: la dirección de Coolify (con o sin `/api/v1`) y un token de solo lectura (`read`). Sin ellas la preview sale como "Sin Coolify" |
 | `APP_PASSWORD` o `CF_ACCESS_AUD` | Acceso a la PWA (al menos una; con las dos se exigen ambas). `APP_PASSWORD` necesita 12 caracteres o más |
 | `CF_ACCESS_TEAM_DOMAIN` | Dominio del equipo de Cloudflare Zero Trust (`miequipo.cloudflareaccess.com`), obligatorio con `CF_ACCESS_AUD` |
 | `TRUST_PROXY_HOPS` | Proxies delante del servidor (por defecto `1`, el Traefik de Coolify). El límite de logins cuenta por la IP que vio el proxy más lejano en el que se confía; `0` si el servidor recibe conexiones directas |

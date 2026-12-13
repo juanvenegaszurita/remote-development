@@ -1,4 +1,5 @@
 import { ChangesPanel } from '../components/ChangesPanel.js';
+import { DeployChip } from '../components/DeployStatus.js';
 import { ChatPanel } from '../components/ChatPanel.js';
 import { EmptyState } from '../components/EmptyState.js';
 import { Icon } from '../components/Icon.js';
@@ -37,10 +38,7 @@ export function DesktopLayout(props: LayoutProps) {
         <div className="flex shrink-0 items-center gap-2">
           {project && (
             <>
-              <span className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-sm text-zinc-400 ring-1 ring-zinc-800">
-                <Icon name="globe" className="size-4" />
-                Preview: sin deploy
-              </span>
+              <DeployChip key={project.id} projectId={project.id} />
               <PublishButton key={project.id} project={project} className="text-sm" />
             </>
           )}
