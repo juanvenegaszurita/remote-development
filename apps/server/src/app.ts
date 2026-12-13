@@ -1,11 +1,16 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { SessionService } from './agent/sessions.js';
+import { registerAuth, type Auth } from './auth/index.js';
+import type { LoginLimiter } from './auth/password.js';
 import type { ProjectService } from './projects/service.js';
 import { registerProjectRoutes } from './routes/projects.js';
 import { registerSessionSocket, type SessionSocketOptions } from './routes/session-socket.js';
 import { registerSessionRoutes } from './routes/sessions.js';
 
 export interface AppDeps {
+  /** Required: there is no way to build the app without an access layer. */
+  auth: Auth;
+  loginLimiter?: LoginLimiter;
   projects: ProjectService;
   sessions?: SessionService;
   logger?: boolean;
@@ -14,15 +19,25 @@ export interface AppDeps {
 
 export function buildApp(deps: AppDeps): FastifyInstance {
   const app = Fastify({
-    logger: deps.logger ? { redact: ['req.headers.authorization', 'req.headers.cookie'] } : false,
+    logger: deps.logger
+      ? {
+          redact: [
+            'req.headers.authorization',
+            'req.headers.cookie',
+            'req.headers["cf-access-jwt-assertion"]',
+            'res.headers["set-cookie"]',
+          ],
+        }
+      : false,
     bodyLimit: 64 * 1024,
   });
 
+  registerAuth(app, deps.auth, deps.loginLimiter);
   app.get('/api/health', async () => ({ status: 'ok' }));
   registerProjectRoutes(app, deps.projects);
   if (deps.sessions) {
     registerSessionRoutes(app, deps.sessions);
-    registerSessionSocket(app, deps.sessions, deps.socket);
+    registerSessionSocket(app, deps.sessions, deps.auth, deps.socket);
   }
 
   app.setErrorHandler((error, request, reply) => {

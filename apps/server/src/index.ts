@@ -3,6 +3,9 @@ import { TurnQueue } from './agent/queue.js';
 import { createRunner } from './agent/runner.js';
 import { createSessionService } from './agent/sessions.js';
 import { buildApp } from './app.js';
+import { createAuth } from './auth/index.js';
+import { createCloudflareAccess } from './auth/cloudflare.js';
+import { createPasswordAuth } from './auth/password.js';
 import { loadConfig } from './config.js';
 import { createGitHubClient } from './credentials/github.js';
 import { Vault } from './credentials/vault.js';
@@ -16,8 +19,17 @@ await mkdir(config.projectsRoot, { recursive: true });
 
 const db = openDatabase(config.databasePath);
 const paths = createProjectPaths(config.projectsRoot);
+const { password, cloudflare } = config.access;
+const auth = createAuth({
+  password:
+    password === undefined
+      ? undefined
+      : createPasswordAuth({ db, password, masterKey: config.masterKey }),
+  cloudflare: cloudflare === undefined ? undefined : createCloudflareAccess(cloudflare),
+});
 const app = buildApp({
   logger: true,
+  auth,
   sessions: createSessionService({ db, paths, runner: createRunner(), queue: new TurnQueue() }),
   projects: createProjectService({
     db,
@@ -32,6 +44,7 @@ const app = buildApp({
 });
 
 await app.listen({ port: config.port, host: config.host });
+app.log.info({ access: auth.modes }, 'access layers on');
 
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.on(signal, () => {

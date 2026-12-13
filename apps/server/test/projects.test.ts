@@ -6,6 +6,7 @@ import BetterSqlite3 from 'better-sqlite3';
 import { projectDtoSchema } from '@devpod/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
+import { openAccess } from './helpers/auth.js';
 import { GitHubError, type GitHubClient } from '../src/credentials/github.js';
 import { Vault } from '../src/credentials/vault.js';
 import type { Database } from '../src/db/index.js';
@@ -57,7 +58,7 @@ afterEach(() => {
 });
 
 const post = (payload: unknown) =>
-  buildApp({ projects: service }).inject({
+  buildApp({ auth: openAccess, projects: service }).inject({
     method: 'POST',
     url: '/api/projects',
     payload: payload as object,
@@ -106,7 +107,7 @@ describe('POST /api/projects', () => {
   it('ends ready when the bootstrap succeeds', async () => {
     const { ready } = await service.create(body);
     expect((await ready).status).toBe('ready');
-    const list = await buildApp({ projects: service }).inject({
+    const list = await buildApp({ auth: openAccess, projects: service }).inject({
       method: 'GET',
       url: '/api/projects',
     });

@@ -100,4 +100,17 @@ export const migrations: readonly Migration[] = [
     name: 'project_status_detail',
     sql: `ALTER TABLE projects ADD COLUMN status_detail TEXT;`,
   },
+  {
+    id: 3,
+    name: 'auth_sessions',
+    // Login sessions of the PWA. Only a keyed hash of the cookie token is stored.
+    sql: `
+      CREATE TABLE auth_sessions (
+        token_hash TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        expires_at TEXT NOT NULL
+      );
+      CREATE INDEX auth_sessions_expires_idx ON auth_sessions (expires_at);
+    `,
+  },
 ];

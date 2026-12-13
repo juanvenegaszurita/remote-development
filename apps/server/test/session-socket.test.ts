@@ -11,6 +11,7 @@ import { TurnQueue } from '../src/agent/queue.js';
 import { createRunner } from '../src/agent/runner.js';
 import { createSessionService, type SessionService } from '../src/agent/sessions.js';
 import { buildApp } from '../src/app.js';
+import { openAccess } from './helpers/auth.js';
 import type { Database } from '../src/db/index.js';
 import { migrate } from '../src/db/migrate.js';
 import { createProjectPaths } from '../src/projects/paths.js';
@@ -46,7 +47,7 @@ beforeEach(async () => {
     runner: createRunner({ command: [process.execPath, FAKE], env: { PATH: process.env['PATH'] } }),
     queue: new TurnQueue(),
   });
-  app = buildApp({ projects, sessions, socket: { heartbeatMs: 100 } });
+  app = buildApp({ auth: openAccess, projects, sessions, socket: { heartbeatMs: 100 } });
   await app.listen({ port: 0, host: '127.0.0.1' });
   base = `ws://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
 });

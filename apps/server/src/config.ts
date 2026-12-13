@@ -3,15 +3,25 @@ import { DEFAULT_DATABASE_PATH } from './db/index.js';
 import { parseMasterKey } from './credentials/vault.js';
 import { DEFAULT_PROJECTS_ROOT } from './projects/paths.js';
 
-const envSchema = z.object({
-  PORT: z.coerce.number().int().min(1).max(65535).default(3000),
-  HOST: z.string().default('0.0.0.0'),
-  DATABASE_PATH: z.string().min(1).default(DEFAULT_DATABASE_PATH),
-  PROJECTS_ROOT: z.string().min(1).default(DEFAULT_PROJECTS_ROOT),
-  MASTER_KEY: z.string({ error: 'MASTER_KEY is required' }),
-  GIT_AUTHOR_NAME: z.string().min(1).default('DevPod'),
-  GIT_AUTHOR_EMAIL: z.string().min(1).default('devpod@localhost'),
-});
+const envSchema = z
+  .object({
+    PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+    HOST: z.string().default('0.0.0.0'),
+    DATABASE_PATH: z.string().min(1).default(DEFAULT_DATABASE_PATH),
+    PROJECTS_ROOT: z.string().min(1).default(DEFAULT_PROJECTS_ROOT),
+    MASTER_KEY: z.string({ error: 'MASTER_KEY is required' }),
+    GIT_AUTHOR_NAME: z.string().min(1).default('DevPod'),
+    GIT_AUTHOR_EMAIL: z.string().min(1).default('devpod@localhost'),
+    APP_PASSWORD: z.string().min(12, 'APP_PASSWORD must have at least 12 characters').optional(),
+    CF_ACCESS_AUD: z.string().min(1).optional(),
+    CF_ACCESS_TEAM_DOMAIN: z.string().min(1).optional(),
+  })
+  .refine((env) => env.APP_PASSWORD !== undefined || env.CF_ACCESS_AUD !== undefined, {
+    message: 'Set APP_PASSWORD or CF_ACCESS_AUD: the API never runs without an access layer',
+  })
+  .refine((env) => env.CF_ACCESS_AUD === undefined || env.CF_ACCESS_TEAM_DOMAIN !== undefined, {
+    message: 'CF_ACCESS_AUD needs CF_ACCESS_TEAM_DOMAIN (e.g. myteam.cloudflareaccess.com)',
+  });
 
 export interface Config {
   port: number;
@@ -20,6 +30,11 @@ export interface Config {
   projectsRoot: string;
   masterKey: Buffer;
   gitAuthor: { name: string; email: string };
+  /** At least one is set; with both, a request must pass both. */
+  access: {
+    password?: string;
+    cloudflare?: { audience: string; teamDomain: string };
+  };
 }
 
 /** Validates the environment once at startup; the process exits if it is invalid. */
@@ -36,5 +51,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     projectsRoot: parsed.PROJECTS_ROOT,
     masterKey: parseMasterKey(parsed.MASTER_KEY),
     gitAuthor: { name: parsed.GIT_AUTHOR_NAME, email: parsed.GIT_AUTHOR_EMAIL },
+    access: {
+      ...(parsed.APP_PASSWORD === undefined ? {} : { password: parsed.APP_PASSWORD }),
+      ...(parsed.CF_ACCESS_AUD === undefined || parsed.CF_ACCESS_TEAM_DOMAIN === undefined
+        ? {}
+        : {
+            cloudflare: {
+              audience: parsed.CF_ACCESS_AUD,
+              teamDomain: parsed.CF_ACCESS_TEAM_DOMAIN,
+            },
+          }),
+    },
   };
 }

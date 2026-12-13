@@ -3,11 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
 
 const key = randomBytes(32);
+const PASSWORD = 'una-clave-bien-larga';
 
 describe('loadConfig', () => {
   it('applies defaults, also for empty variables from docker compose', () => {
     const config = loadConfig({
       MASTER_KEY: key.toString('base64'),
+      APP_PASSWORD: PASSWORD,
+      CF_ACCESS_AUD: '',
       GIT_AUTHOR_NAME: '',
       GIT_AUTHOR_EMAIL: '  ',
       PORT: '',
@@ -25,6 +28,7 @@ describe('loadConfig', () => {
   it('reads explicit values', () => {
     const config = loadConfig({
       MASTER_KEY: key.toString('hex'),
+      APP_PASSWORD: PASSWORD,
       PORT: '8080',
       GIT_AUTHOR_NAME: 'Ana',
       GIT_AUTHOR_EMAIL: 'ana@example.com',
@@ -38,14 +42,43 @@ describe('loadConfig', () => {
   });
 
   it.each([
-    ['missing', {}],
-    ['empty', { MASTER_KEY: '' }],
-    ['not 32 bytes', { MASTER_KEY: 'short' }],
+    ['missing', { APP_PASSWORD: PASSWORD }],
+    ['empty', { MASTER_KEY: '', APP_PASSWORD: PASSWORD }],
+    ['not 32 bytes', { MASTER_KEY: 'short', APP_PASSWORD: PASSWORD }],
   ])('refuses to start with MASTER_KEY %s', (_name, env) => {
     expect(() => loadConfig(env)).toThrow(/MASTER_KEY/);
   });
 
+  it('keeps the access layers that are set', () => {
+    const base = { MASTER_KEY: key.toString('base64') };
+    expect(loadConfig({ ...base, APP_PASSWORD: PASSWORD }).access).toEqual({ password: PASSWORD });
+    expect(
+      loadConfig({
+        ...base,
+        CF_ACCESS_AUD: 'aud-tag',
+        CF_ACCESS_TEAM_DOMAIN: 'equipo.cloudflareaccess.com',
+      }).access,
+    ).toEqual({
+      cloudflare: { audience: 'aud-tag', teamDomain: 'equipo.cloudflareaccess.com' },
+    });
+  });
+
+  it.each([
+    ['no access layer', {}, /APP_PASSWORD or CF_ACCESS_AUD/],
+    [
+      'empty access variables',
+      { APP_PASSWORD: '', CF_ACCESS_AUD: ' ' },
+      /APP_PASSWORD or CF_ACCESS_AUD/,
+    ],
+    ['a short password', { APP_PASSWORD: 'corta' }, /at least 12/],
+    ['an AUD without team domain', { CF_ACCESS_AUD: 'aud-tag' }, /CF_ACCESS_TEAM_DOMAIN/],
+  ])('refuses to start with %s', (_name, env, error) => {
+    expect(() => loadConfig({ MASTER_KEY: key.toString('base64'), ...env })).toThrow(error);
+  });
+
   it('rejects an invalid port', () => {
-    expect(() => loadConfig({ MASTER_KEY: key.toString('base64'), PORT: 'abc' })).toThrow();
+    expect(() =>
+      loadConfig({ MASTER_KEY: key.toString('base64'), APP_PASSWORD: PASSWORD, PORT: 'abc' }),
+    ).toThrow();
   });
 });

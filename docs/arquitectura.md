@@ -190,6 +190,9 @@ devpod/
 
 | Método y ruta | Qué hace |
 | --- | --- |
+| `POST /api/auth/login` | Inicia sesión con `APP_PASSWORD` y deja la cookie `devpod_session` |
+| `POST /api/auth/logout` | Cierra la sesión |
+| `GET /api/auth/me` | 200 con sesión; 401 con las capas de acceso activas (`modes`) |
 | `GET /api/projects` | Lista los proyectos |
 | `POST /api/projects` | Crea un proyecto: nombre, link de GitHub, token, UUID de Coolify, modo de flujo |
 | `PATCH /api/projects/:id` | Cambia token, rama de preview, app de Coolify o modo de flujo |
@@ -292,7 +295,8 @@ Ya tienes el servidor con Coolify y la cuenta de Claude; falta la imagen del pod
 | `MASTER_KEY` | Clave de 32 bytes para cifrar los tokens de GitHub de cada proyecto |
 | `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL` | Autor de los commits |
 | `COOLIFY_API_URL`, `COOLIFY_API_TOKEN` | Estado de los deploys |
-| `APP_PASSWORD` o `CF_ACCESS_AUD` | Acceso a la PWA |
+| `APP_PASSWORD` o `CF_ACCESS_AUD` | Acceso a la PWA (al menos una; con las dos se exigen ambas). `APP_PASSWORD` necesita 12 caracteres o más |
+| `CF_ACCESS_TEAM_DOMAIN` | Dominio del equipo de Cloudflare Zero Trust (`miequipo.cloudflareaccess.com`), obligatorio con `CF_ACCESS_AUD` |
 
 El link del repo, el token y el UUID de Coolify de cada proyecto se cargan desde la interfaz, no como variables.
 
@@ -308,6 +312,7 @@ No definas `ANTHROPIC_API_KEY` en el pod: en `-p` se usa siempre y reemplaza a l
 La PWA puede ejecutar comandos en tu servidor, así que trata su acceso como si fuera SSH.
 
 - **Acceso:** la PWA solo es accesible por Tailscale o detrás de Cloudflare Access; nunca abierta a internet con solo una contraseña.
+- **Control en el backend:** el servidor no arranca sin `APP_PASSWORD` ni `CF_ACCESS_AUD`. Toda ruta de la API, incluidas las desconocidas, y el WebSocket responden 401 sin acceso; solo `/api/health` (healthcheck de Docker) y el login quedan fuera, y el login igual exige Cloudflare si está activo. Con contraseña, la cookie es `HttpOnly`, `Secure` y `SameSite=Strict`, dura 30 días y en SQLite solo queda un HMAC del token (con `MASTER_KEY` y la contraseña: cambiar cualquiera cierra todas las sesiones); los intentos fallidos se limitan a 10 cada 15 minutos para todo el pod. Con Cloudflare se valida la firma RS256, el emisor y el AUD del JWT de `Cf-Access-Jwt-Assertion`. Las peticiones que no son GET y el WebSocket se rechazan con 403 si el navegador indica otro origen.
 - **Aislamiento:** el pod no monta el socket de Docker ni volúmenes de otros servicios de Coolify.
 - **Usuario sin root** dentro del contenedor y sandbox del CLI activado en `claude-settings.json`. Las reglas `Read(...)` no frenan un `cat` por Bash: el límite real de lectura lo pone el sandbox. El sandbox (bubblewrap) bloquea la lectura de `/workspace/projects`, `/workspace/data` y `/home/dev/.claude`, y el runner reabre en cada turno solo la carpeta del proyecto con `--settings` (`sandbox.filesystem.allowRead`). Si el sandbox no arranca, el CLI no corre (`failIfUnavailable`).
 - **Seccomp y AppArmor del pod:** bubblewrap necesita namespaces de usuario, que el seccomp por defecto de Docker bloquea, y operaciones de `mount`, que el perfil AppArmor `docker-default` prohíbe (en hosts con AppArmor, como el servidor de Coolify). El pod corre con `security_opt: [seccomp=unconfined, apparmor=unconfined]` y el CLI con `enableWeakerNestedSandbox`. Es una concesión aceptada para uso personal: el contenedor pierde esos dos filtros frente al host a cambio de que Claude no lea otros proyectos; quedan el usuario sin root, sin socket de Docker y el sandbox. Para más usuarios, la fase 5 reemplaza `apparmor=unconfined` por un perfil AppArmor propio que solo permita lo que necesita bubblewrap.

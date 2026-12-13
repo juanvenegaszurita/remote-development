@@ -26,6 +26,7 @@ services:
       COOLIFY_API_TOKEN: ${COOLIFY_API_TOKEN:-}
       APP_PASSWORD: ${APP_PASSWORD:-}
       CF_ACCESS_AUD: ${CF_ACCESS_AUD:-}
+      CF_ACCESS_TEAM_DOMAIN: ${CF_ACCESS_TEAM_DOMAIN:-}
       # Never define ANTHROPIC_API_KEY: in -p mode it replaces the subscription.
 
 volumes:

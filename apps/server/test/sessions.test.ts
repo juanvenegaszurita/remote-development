@@ -13,6 +13,7 @@ import {
   type SessionService,
 } from '../src/agent/sessions.js';
 import { buildApp } from '../src/app.js';
+import { openAccess } from './helpers/auth.js';
 import type { Database } from '../src/db/index.js';
 import { migrate } from '../src/db/migrate.js';
 import { createProjectPaths } from '../src/projects/paths.js';
@@ -213,7 +214,7 @@ describe('session routes', () => {
     get: () => undefined,
     create: () => Promise.reject(new Error('x')),
   };
-  const app = () => buildApp({ projects, sessions });
+  const app = () => buildApp({ auth: openAccess, projects, sessions });
 
   it('POST /api/projects/:id/sessions', async () => {
     const res = await app().inject({

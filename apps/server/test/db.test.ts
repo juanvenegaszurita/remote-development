@@ -7,7 +7,15 @@ import { openDatabase, type Database } from '../src/db/index.js';
 import { migrate } from '../src/db/migrate.js';
 import { migrations, type Migration } from '../src/db/migrations.js';
 
-const TABLES = ['credentials', 'messages', 'projects', 'publishes', 'sessions', 'workflow_runs'];
+const TABLES = [
+  'auth_sessions',
+  'credentials',
+  'messages',
+  'projects',
+  'publishes',
+  'sessions',
+  'workflow_runs',
+];
 
 function tableNames(db: Database): string[] {
   return db

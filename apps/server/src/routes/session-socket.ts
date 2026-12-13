@@ -15,6 +15,7 @@ import {
   type SessionService,
 } from '../agent/sessions.js';
 import type { TurnOutcome } from '../agent/runner.js';
+import { sameOrigin, type Auth } from '../auth/index.js';
 
 export interface SessionSocketOptions {
   /** Ping interval; a client that misses one pong is dropped. */
@@ -45,7 +46,7 @@ export const toServerMessage = (event: SessionEvent): ServerMessage =>
     ? { type: 'turn_finished', turnId: event.turnId, outcome: toTurnSummary(event.outcome) }
     : event;
 
-function reject(socket: Duplex, status: 400 | 404, reason: string): void {
+function reject(socket: Duplex, status: 401 | 403 | 404, reason: string): void {
   socket.end(`HTTP/1.1 ${status} ${reason}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
 }
 
@@ -56,6 +57,7 @@ function reject(socket: Duplex, status: 400 | 404, reason: string): void {
 export function registerSessionSocket(
   app: FastifyInstance,
   sessions: SessionService,
+  auth: Auth,
   options: SessionSocketOptions = {},
 ): void {
   const heartbeatMs = options.heartbeatMs ?? 30_000;
@@ -68,7 +70,16 @@ export function registerSessionSocket(
   const alive = new WeakMap<WebSocket, boolean>();
 
   app.server.on('upgrade', (request: IncomingMessage, socket: Duplex, head: Buffer) => {
-    // F1-09 checks access here, before the upgrade.
+    void upgrade(request, socket, head).catch((error: unknown) => {
+      app.log.error({ err: error }, 'websocket upgrade failed');
+      socket.destroy();
+    });
+  });
+
+  async function upgrade(request: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
+    // Access first: nothing about sessions is revealed to a stranger.
+    if (!sameOrigin(request.headers)) return reject(socket, 403, 'Forbidden');
+    if (!(await auth.authenticate(request.headers))) return reject(socket, 401, 'Unauthorized');
     const pathname = new URL(request.url ?? '/', 'http://localhost').pathname;
     const match = SOCKET_PATH.exec(pathname);
     const sessionId = match?.[1] === undefined ? undefined : decodeURIComponent(match[1]);
@@ -77,7 +88,7 @@ export function registerSessionSocket(
     wss.handleUpgrade(request, socket, head, (ws) => {
       connect(ws, sessionId);
     });
-  });
+  }
 
   function connect(ws: WebSocket, sessionId: string): void {
     alive.set(ws, true);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
+import { openAccess } from './helpers/auth.js';
 import type { ProjectService } from '../src/projects/service.js';
 
 const noProjects: ProjectService = {
@@ -10,14 +11,14 @@ const noProjects: ProjectService = {
 
 describe('health', () => {
   it('answers ok on /api/health', async () => {
-    const app = buildApp({ projects: noProjects });
+    const app = buildApp({ auth: openAccess, projects: noProjects });
     const res = await app.inject({ method: 'GET', url: '/api/health' });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({ status: 'ok' });
   });
 
   it('answers 404 elsewhere', async () => {
-    const app = buildApp({ projects: noProjects });
+    const app = buildApp({ auth: openAccess, projects: noProjects });
     const res = await app.inject({ method: 'GET', url: '/api/nope' });
     expect(res.statusCode).toBe(404);
   });
