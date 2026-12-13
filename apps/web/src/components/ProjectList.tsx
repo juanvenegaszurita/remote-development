@@ -67,6 +67,11 @@ export function ProjectList(props: {
               <span className="truncate font-mono text-xs text-zinc-500">
                 {repoLabel(project.repoUrl)}
               </span>
+              {project.status === 'error' && project.statusDetail && (
+                <span className="line-clamp-2 text-xs break-words text-red-400/90">
+                  {project.statusDetail}
+                </span>
+              )}
             </button>
           </li>
         );

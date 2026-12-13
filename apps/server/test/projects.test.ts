@@ -141,33 +141,37 @@ describe('POST /api/projects', () => {
   it('rejects a name without letters or digits', async () => {
     const res = await post({ ...body, name: '¡¿!?' });
     expect(res.statusCode).toBe(400);
-    expect(res.json()).toMatchObject({ error: 'invalid_name' });
+    expect(res.json()).toMatchObject({ error: 'invalid_name', field: 'name' });
   });
 
-  it.each<[GitHubError['code'], number]>([
-    ['invalid_token', 422],
-    ['repo_not_found', 422],
-    ['no_push_permission', 422],
-    ['github_unavailable', 502],
-  ])('maps GitHub %s to %i with a Spanish message and stores nothing', async (code, status) => {
-    github = {
-      verifyPushAccess: async () => {
-        throw new GitHubError(code, 'x');
-      },
-    };
-    const res = await post(body);
-    expect(res.statusCode).toBe(status);
-    expect(res.json()).toMatchObject({ error: code });
-    expect((res.json() as { message: string }).message).toMatch(/[áéíóúñ]|GitHub|token|repo/);
-    expect(db.prepare('SELECT COUNT(*) AS n FROM projects').get()).toEqual({ n: 0 });
-    expect(db.prepare('SELECT COUNT(*) AS n FROM credentials').get()).toEqual({ n: 0 });
-  });
+  it.each<[GitHubError['code'], number, string | undefined]>([
+    ['invalid_token', 422, 'token'],
+    ['repo_not_found', 422, 'repoUrl'],
+    ['no_push_permission', 422, 'token'],
+    ['github_unavailable', 502, undefined],
+  ])(
+    'maps GitHub %s to %i with a Spanish message and stores nothing',
+    async (code, status, field) => {
+      github = {
+        verifyPushAccess: async () => {
+          throw new GitHubError(code, 'x');
+        },
+      };
+      const res = await post(body);
+      expect(res.statusCode).toBe(status);
+      expect(res.json()).toMatchObject({ error: code });
+      expect((res.json() as { field?: string }).field).toBe(field);
+      expect((res.json() as { message: string }).message).toMatch(/[áéíóúñ]|GitHub|token|repo/);
+      expect(db.prepare('SELECT COUNT(*) AS n FROM projects').get()).toEqual({ n: 0 });
+      expect(db.prepare('SELECT COUNT(*) AS n FROM credentials').get()).toEqual({ n: 0 });
+    },
+  );
 
   it('rejects a duplicated name with 409', async () => {
     expect((await post(body)).statusCode).toBe(202);
     const res = await post({ ...body, name: 'mi tienda' });
     expect(res.statusCode).toBe(409);
-    expect(res.json()).toMatchObject({ error: 'slug_taken' });
+    expect(res.json()).toMatchObject({ error: 'slug_taken', field: 'name' });
   });
 
   it('rejects when a leftover folder exists with 409', async () => {

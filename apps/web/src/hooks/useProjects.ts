@@ -8,6 +8,9 @@ export type ProjectsState =
   | { status: 'ready'; projects: ProjectDto[] }
   | { status: 'error'; message: string };
 
+/** While a project is being cloned, the list refreshes on this interval. */
+export const CREATING_POLL_MS = 3000;
+
 async function fetchProjects(signal?: AbortSignal): Promise<ProjectsState> {
   try {
     const projects = await api(
@@ -36,10 +39,38 @@ export function useProjects() {
     return () => controller.abort();
   }, []);
 
+  const creating = state.status === 'ready' && state.projects.some((p) => p.status === 'creating');
+
+  useEffect(() => {
+    if (!creating) return;
+    const controller = new AbortController();
+    const timer = setInterval(() => {
+      void fetchProjects(controller.signal).then((next) => {
+        // A failed poll keeps the last good list; the next tick tries again.
+        if (!controller.signal.aborted && next.status === 'ready') setState(next);
+      });
+    }, CREATING_POLL_MS);
+    return () => {
+      clearInterval(timer);
+      controller.abort();
+    };
+  }, [creating]);
+
   const reload = useCallback(() => {
     setState({ status: 'loading' });
     void fetchProjects().then(setState);
   }, []);
 
-  return { state, reload };
+  /** Shows a project the API just returned without waiting for the next fetch. */
+  const upsert = useCallback((project: ProjectDto) => {
+    setState((current) => {
+      const list = current.status === 'ready' ? current.projects : [];
+      return {
+        status: 'ready',
+        projects: [project, ...list.filter((p) => p.id !== project.id)],
+      };
+    });
+  }, []);
+
+  return { state, reload, upsert };
 }

@@ -3,6 +3,7 @@ import { ChatPanel } from '../components/ChatPanel.js';
 import { EmptyState } from '../components/EmptyState.js';
 import { Icon } from '../components/Icon.js';
 import { NewProjectButton } from '../components/NewProjectButton.js';
+import { NewProjectForm } from '../components/NewProjectForm.js';
 import { ProjectList, repoLabel } from '../components/ProjectList.js';
 import { ProjectStatus } from '../components/ProjectStatus.js';
 import { PublishButton } from '../components/PublishButton.js';
@@ -29,7 +30,9 @@ export function DesktopLayout(props: LayoutProps) {
             <ProjectStatus status={project.status} />
           </div>
         ) : (
-          <span className="text-sm text-zinc-500">Ningún proyecto abierto</span>
+          <span className="text-sm text-zinc-500">
+            {props.route.name === 'new' ? 'Nuevo proyecto' : 'Ningún proyecto abierto'}
+          </span>
         )}
         <div className="flex shrink-0 items-center gap-2">
           {project && (
@@ -68,12 +71,29 @@ export function DesktopLayout(props: LayoutProps) {
           />
         </nav>
         <div className="border-t border-zinc-800 p-3">
-          <NewProjectButton className="w-full" />
+          <NewProjectButton
+            className="w-full"
+            active={props.route.name === 'new'}
+            onClick={() => props.navigate({ name: 'new' })}
+          />
         </div>
       </aside>
 
       <main className="min-h-0 border-r border-zinc-800">
-        {project ? (
+        {props.route.name === 'new' ? (
+          <div className="h-full overflow-y-auto">
+            <div className="mx-auto max-w-xl px-6 py-8">
+              <h2 className="mb-1 text-lg font-semibold">Nuevo proyecto</h2>
+              <p className="mb-6 text-sm text-zinc-500">
+                Se clona el repo en el pod y se prepara Graphify. Tarda un minuto.
+              </p>
+              <NewProjectForm
+                onCreated={props.onProjectCreated}
+                onCancel={() => props.navigate({ name: 'projects' })}
+              />
+            </div>
+          </div>
+        ) : project ? (
           <ChatPanel project={project} />
         ) : (
           <EmptyState icon="folder" title="Elige un proyecto">

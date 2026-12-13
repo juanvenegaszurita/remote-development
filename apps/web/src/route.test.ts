@@ -12,6 +12,8 @@ describe('PWA routes', () => {
     ['#/p/a%20b', { name: 'project', projectId: 'a b', tab: 'chat' }],
     ['#/p/%E0%A4%A', { name: 'projects' }],
     ['#/cualquier/cosa', { name: 'projects' }],
+    ['#/new', { name: 'new' }],
+    ['#/new/x', { name: 'projects' }],
   ])('parses %j', (hash, route) => {
     expect(parseRoute(hash)).toEqual(route);
   });
@@ -20,5 +22,6 @@ describe('PWA routes', () => {
     const route: Route = { name: 'project', projectId: 'x/y', tab: 'preview' };
     expect(parseRoute(routeHash(route))).toEqual(route);
     expect(routeHash({ name: 'projects' })).toBe('#/');
+    expect(parseRoute(routeHash({ name: 'new' }))).toEqual({ name: 'new' });
   });
 });

@@ -194,7 +194,7 @@ devpod/
 | `POST /api/auth/logout` | Cierra la sesión |
 | `GET /api/auth/me` | 200 con sesión; 401 con las capas de acceso activas (`modes`) |
 | `GET /api/projects` | Lista los proyectos |
-| `POST /api/projects` | Crea un proyecto: nombre, link de GitHub, token, UUID de Coolify, modo de flujo |
+| `POST /api/projects` | Crea un proyecto: nombre, link de GitHub, token, UUID de Coolify, modo de flujo. Los errores traen `field` cuando se deben a un campo del formulario |
 | `PATCH /api/projects/:id` | Cambia token, rama de preview, app de Coolify o modo de flujo |
 | `DELETE /api/projects/:id` | Archiva el proyecto y borra su token |
 | `POST /api/projects/:id/sessions` | Crea una sesión de chat en el proyecto |
@@ -255,7 +255,7 @@ Un WebSocket por chat abierto: `GET /api/sessions/:id/ws`. Cada frame es un obje
 | Publicar y preview | Barra superior del proyecto | Botón fijo abajo y pestaña Preview |
 
 - El servidor sirve la PWA compilada (`apps/web/dist`) en el mismo origen que la API: cada archivo es una ruta pública (sin datos), el HTML lleva CSP estricta y los bundles con hash se cachean para siempre. Todo lo demás, `/api` incluido, pasa por el control de acceso.
-- La navegación vive en el hash (`#/p/<id>/chat|changes|preview`), así funcionan el botón Atrás y las recargas sin rutas de fallback en el servidor.
+- La navegación vive en el hash (`#/`, `#/new`, `#/p/<id>/chat|changes|preview`), así funcionan el botón Atrás y las recargas sin rutas de fallback en el servidor.
 - Se monta un solo layout a la vez (`matchMedia` con el mismo corte que `lg:`, 1024 px), para que un chat nunca abra dos WebSockets.
 - En el celular, el botón Publicar queda fijo abajo en las pestañas Cambios y Preview; en Chat ese lugar es del cuadro de mensaje.
 

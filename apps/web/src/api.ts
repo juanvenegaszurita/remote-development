@@ -8,6 +8,8 @@ export class ApiError extends Error {
     readonly code: string,
     message: string,
     readonly body: unknown,
+    /** Form field the server blamed, if any. */
+    readonly field?: string,
   ) {
     super(message);
   }
@@ -40,6 +42,7 @@ export async function api<S extends z.ZodType>(
       parsed.success ? parsed.data.error : 'http_error',
       parsed.success ? parsed.data.message : `Error ${response.status} del servidor`,
       body,
+      parsed.success ? parsed.data.field : undefined,
     );
   }
   return schema.parse(body);

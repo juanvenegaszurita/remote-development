@@ -24,9 +24,21 @@ const messages: Record<GitHubErrorCode | ProjectErrorCode, [number, string]> = {
   folder_exists: [409, 'Ya existe una carpeta para ese proyecto en el servidor.'],
 };
 
+// The form field each error belongs to, so the PWA can show it next to that field.
+const fields: Partial<Record<GitHubErrorCode | ProjectErrorCode, string>> = {
+  invalid_url: 'repoUrl',
+  repo_not_found: 'repoUrl',
+  invalid_token: 'token',
+  no_push_permission: 'token',
+  invalid_name: 'name',
+  slug_taken: 'name',
+  folder_exists: 'name',
+};
+
 function sendError(reply: FastifyReply, code: GitHubErrorCode | ProjectErrorCode): FastifyReply {
   const [status, message] = messages[code];
-  return reply.code(status).send({ error: code, message });
+  const field = fields[code];
+  return reply.code(status).send({ error: code, message, ...(field ? { field } : {}) });
 }
 
 export function registerProjectRoutes(app: FastifyInstance, projects: ProjectService): void {

@@ -3,6 +3,7 @@ import { ChatPanel } from '../components/ChatPanel.js';
 import { EmptyState } from '../components/EmptyState.js';
 import { Icon, type IconName } from '../components/Icon.js';
 import { NewProjectButton } from '../components/NewProjectButton.js';
+import { NewProjectForm } from '../components/NewProjectForm.js';
 import { ProjectList } from '../components/ProjectList.js';
 import { ProjectStatus } from '../components/ProjectStatus.js';
 import { PreviewPanel } from '../components/PreviewPanel.js';
@@ -47,14 +48,44 @@ export function MobileLayout(props: LayoutProps) {
           />
         </main>
         <div className="pb-safe border-t border-zinc-800 px-4 pt-3">
-          <NewProjectButton className="mb-3 w-full py-3" />
+          <NewProjectButton
+            className="mb-3 w-full py-3"
+            onClick={() => props.navigate({ name: 'new' })}
+          />
         </div>
       </div>
     );
   }
 
-  const project = selectedProject(props.projects, route);
   const back = () => props.navigate({ name: 'projects' });
+
+  if (route.name === 'new') {
+    return (
+      <div className="flex h-dvh flex-col">
+        <header className="pt-safe flex items-center gap-1 border-b border-zinc-800 pr-4 pl-1">
+          <button
+            type="button"
+            onClick={back}
+            aria-label="Volver a proyectos"
+            className="grid size-11 shrink-0 place-items-center rounded-xl text-zinc-300 active:bg-zinc-900"
+          >
+            <Icon name="back" />
+          </button>
+          <h1 className="flex h-14 items-center font-semibold">Nuevo proyecto</h1>
+        </header>
+        <main className="pb-safe min-h-0 flex-1 overflow-y-auto">
+          <div className="px-4 pt-4 pb-8">
+            <p className="mb-5 text-sm text-zinc-500">
+              Se clona el repo en el pod y se prepara Graphify. Tarda un minuto.
+            </p>
+            <NewProjectForm onCreated={props.onProjectCreated} />
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  const project = selectedProject(props.projects, route);
 
   return (
     <div className="flex h-dvh flex-col">

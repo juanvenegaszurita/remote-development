@@ -46,6 +46,9 @@ export type ProjectDto = z.infer<typeof projectDtoSchema>;
 
 export const apiErrorSchema = z.object({
   error: z.string(),
+  /** In Spanish, ready for the UI. */
   message: z.string(),
+  /** Form field the error belongs to (e.g. "token"), when there is one. */
+  field: z.string().optional(),
 });
 export type ApiError = z.infer<typeof apiErrorSchema>;
