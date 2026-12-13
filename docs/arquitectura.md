@@ -292,7 +292,7 @@ Ya tienes el servidor con Coolify y la cuenta de Claude; falta la imagen del pod
 
 | Servicio | Dominio de ejemplo | Configuración clave |
 | --- | --- | --- |
-| Pod de desarrollo (uno) | `dev.tudominio.cl` | Volumen en `/workspace` y otro en `/home/dev/.claude`; secretos; 1 réplica; puerto 3000 solo hacia el proxy de Coolify (sin publicarlo en el host); `security_opt: seccomp=unconfined` y `apparmor=unconfined` para el sandbox |
+| Pod de desarrollo (uno) | `dev.tudominio.cl` | Volumen en `/workspace` y otro en `/home/dev/.claude`; secretos; 1 réplica; la app escucha en el 3000 dentro del contenedor; el proxy de Coolify entra por el dominio, y en el host solo se publica `127.0.0.1:3006` (loopback, para un túnel o proxy del mismo servidor; nunca en una interfaz pública); `security_opt: seccomp=unconfined` y `apparmor=unconfined` para el sandbox |
 | App de preview (una por proyecto) | `<proyecto>.preview.tudominio.cl` | Conectada al repo del proyecto, rama `preview`, auto deploy por webhook |
 
 ### Variables de entorno del pod
