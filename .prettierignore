@@ -1,0 +1,9 @@
+node_modules/
+dist/
+build/
+coverage/
+graphify-out/
+package-lock.json
+docs/arquitectura.png
+*.md
+.claude/

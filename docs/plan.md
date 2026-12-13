@@ -6,7 +6,8 @@ Cada tarea tiene un ID, lo que hay que hacer y cómo se comprueba que está list
 
 Objetivo: un contenedor en Coolify donde `claude -p` edita un repo con la suscripción y consulta Graphify.
 
-- [ ] **F0-01 Monorepo base.** npm workspaces (`apps/server`, `apps/web`, `packages/shared`), TypeScript estricto, ESLint, Prettier, Vitest. *Listo:* `npm run typecheck` y `npm test` pasan en vacío.
+- [x] **F0-01 Monorepo base.** npm workspaces (`apps/server`, `apps/web`, `packages/shared`), TypeScript estricto, ESLint, Prettier, Vitest. *Listo:* `npm run typecheck` y `npm test` pasan en vacío.
+  - *Notas:* `apps/web` aún sin React/Vite (llegan en F1-10); Prettier ignora los `.md` y `.claude/` del kit.
 - [ ] **F0-02 Dockerfile del pod.** Base Debian slim con Node 22, Claude Code CLI en versión fijada, Python 3.10+, `graphifyy`, uv, `specify-cli` en versión fijada, git, openssh-client, ripgrep, jq. Usuario `dev` sin root. *Listo:* `claude --version`, `graphify --help` y `specify --help` responden dentro del contenedor.
 - [ ] **F0-03 Reglas del CLI.** `deploy/claude-settings.json` con permisos: permitir `Edit`, `Write`, `Bash(git status*)`, `Bash(git diff*)`, `Bash(git add*)`, `Bash(git commit*)`, `Bash(graphify *)`, tests y linters del proyecto; denegar `Bash(git push*)`, lectura fuera del proyecto y de `.env`. *Listo:* un `claude -p` que intenta `git push` aparece en `permission_denials`.
 - [ ] **F0-04 docker-compose y entrypoint.** Volúmenes `/workspace` y `/home/dev/.claude`, puerto 3000, variables del documento. El entrypoint configura git y arranca el server. *Listo:* `docker compose up` deja el contenedor sano.
