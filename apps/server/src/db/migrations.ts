@@ -113,4 +113,10 @@ export const migrations: readonly Migration[] = [
       CREATE INDEX auth_sessions_expires_idx ON auth_sessions (expires_at);
     `,
   },
+  {
+    id: 4,
+    name: 'project_base_commit',
+    // Last published commit (or the one bootstrap left): the diff and Discard start here.
+    sql: `ALTER TABLE projects ADD COLUMN base_commit TEXT;`,
+  },
 ];

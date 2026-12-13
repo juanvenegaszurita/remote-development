@@ -91,6 +91,9 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         },
       };
     }
+    case 'diff_updated':
+      // Not chat state: useSession hands it to the changes panel.
+      return state;
     case 'error':
       return { ...state, error: action.message };
     case 'dismiss_error':

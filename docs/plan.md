@@ -53,8 +53,9 @@ Objetivo: crear proyectos con su repo y conversar con Claude desde escritorio y 
 
 Objetivo: ver los cambios y subirlos al repo del proyecto para que Coolify los despliegue.
 
-- [ ] **F2-01 Diff.** `git/diff.ts` con status, numstat y diff por archivo, incluidos archivos nuevos. Evento `diff_updated` al terminar cada turno. *Listo:* tests sobre un repo temporal.
+- [x] **F2-01 Diff.** `git/diff.ts` con status, numstat y diff por archivo, incluidos archivos nuevos. Evento `diff_updated` al terminar cada turno. *Listo:* tests sobre un repo temporal.
   - Requisito de la revisión de la fase 1: usar `runGit` y además `--no-ext-diff --no-textconv`, porque `.git/config` del proyecto podría declarar programas de diff.
+  - Notas: la base del diff es la columna nueva `projects.base_commit` (migración 4): el HEAD que deja el alta y, desde F2-04, el último commit publicado. Así cuenta también los commits de Claude. `GET /api/projects/:id/diff` da el resumen (status, +/−, binarios, archivos nuevos) y `GET /api/projects/:id/diff/file?path=` el parche de un archivo, recortado a 512 KB; la ruta pasa por `resolveInProject` y debe estar en el resumen. Rutas literales (`--literal-pathspecs`), nombres UTF-8 sin escapar, `GIT_OPTIONAL_LOCKS=0`. Los archivos nuevos se cuentan sin seguir symlinks. `diff_updated` sale en `afterTurn`, dentro del turno de la cola, hacia todas las sesiones del proyecto. Test con `diff.external` y `textconv` maliciosos en `.git/config` (falla si se quitan los flags).
 - [ ] **F2-02 Panel de cambios.** `DiffViewer` lado a lado en escritorio y unificado en celular. *Listo:* se leen bien diffs de 500 líneas en el celular.
 - [ ] **F2-03 Descartar.** `POST /api/projects/:id/discard` con confirmación en la interfaz. *Listo:* el working tree vuelve a limpio.
 - [ ] **F2-04 Publicar.** Commit con mensaje sugerido por Claude y editable, push a la rama de preview con `GIT_ASKPASS` y el token del proyecto. *Listo:* el commit aparece en GitHub y el token no aparece en logs.

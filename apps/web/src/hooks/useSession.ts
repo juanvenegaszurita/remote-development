@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { api, ApiError } from '../api.js';
 import { notifyUnauthorized } from '../authEvents.js';
 import { chatReducer, initialChatState } from '../chat/state.js';
+import { notifyDiff } from '../projectEvents.js';
 
 export type Connection = 'connecting' | 'open' | 'reconnecting';
 
@@ -45,6 +46,8 @@ export function useSession(sessionId: string | null) {
   const socket = useRef<WebSocket | null>(null);
   /** Messages typed before the socket opened (e.g. the first one of a new session). */
   const outbox = useRef<ClientMessage[]>([]);
+  /** Project of the open session, from its snapshot (for project-wide events). */
+  const projectId = useRef<string | null>(null);
 
   useEffect(() => {
     if (sessionId === null) return;
@@ -71,8 +74,13 @@ export function useSession(sessionId: string | null) {
           return;
         }
         const frame = serverMessageSchema.safeParse(data);
-        if (frame.success) dispatch(frame.data);
-        else console.warn('frame inválido del servidor', frame.error.issues);
+        if (frame.success) {
+          if (frame.data.type === 'diff_updated' && projectId.current !== null) {
+            notifyDiff(projectId.current, frame.data.diff);
+          }
+          if (frame.data.type === 'snapshot') projectId.current = frame.data.session.projectId;
+          dispatch(frame.data);
+        } else console.warn('frame inválido del servidor', frame.error.issues);
       };
       ws.onclose = (event: CloseEvent) => {
         if (socket.current === ws) socket.current = null;

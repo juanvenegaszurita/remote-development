@@ -23,6 +23,8 @@ export interface BootstrapResult {
   /** True when the remote had no commits and an initial commit was created. */
   initializedEmptyRepo: boolean;
   graphifyCommit: boolean;
+  /** HEAD when the folder is ready: the base of the first diff. */
+  headCommit: string;
 }
 
 /** Runs graphify inside the project folder. Injected so tests do not need graphify. */
@@ -82,7 +84,8 @@ export async function bootstrapProject(
   }
 
   await graphify(['update', '.'], dir);
-  return { initializedEmptyRepo, graphifyCommit };
+  const headCommit = (await git(['rev-parse', 'HEAD'])).trim();
+  return { initializedEmptyRepo, graphifyCommit, headCommit };
 }
 
 async function hasCommits(git: (args: readonly string[]) => Promise<string>): Promise<boolean> {

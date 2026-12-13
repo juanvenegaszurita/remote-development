@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 import { TurnQueue } from './agent/queue.js';
 import { createRunner } from './agent/runner.js';
-import { createSessionService } from './agent/sessions.js';
+import { createSessionService, type SessionService } from './agent/sessions.js';
 import { buildApp } from './app.js';
 import { createAuth } from './auth/index.js';
 import { createCloudflareAccess } from './auth/cloudflare.js';
@@ -12,6 +12,7 @@ import { resolveAskpass } from './git/askpass.js';
 import { Vault } from './credentials/vault.js';
 import { openDatabase } from './db/index.js';
 import { bootstrapProject } from './projects/bootstrap.js';
+import { createProjectChanges } from './projects/changes.js';
 import { createProjectPaths } from './projects/paths.js';
 import { createProjectService } from './projects/service.js';
 
@@ -28,12 +29,26 @@ const auth = createAuth({
       : createPasswordAuth({ db, password, masterKey: config.masterKey }),
   cloudflare: cloudflare === undefined ? undefined : createCloudflareAccess(cloudflare),
 });
+const queue = new TurnQueue();
+const changes = createProjectChanges({ db, paths });
+const sessions: SessionService = createSessionService({
+  db,
+  paths,
+  runner: createRunner(),
+  queue,
+  // After each turn, every open chat of the project gets the new diff.
+  afterTurn: async (projectId) => {
+    sessions.broadcast(projectId, { type: 'diff_updated', diff: await changes.summary(projectId) });
+  },
+  onError: (error, context) => app.log.error({ err: error, context }, 'session hook failed'),
+});
 const app = buildApp({
   trustProxyHops: config.trustProxyHops,
   logger: true,
   auth,
   webDist: config.webDist,
-  sessions: createSessionService({ db, paths, runner: createRunner(), queue: new TurnQueue() }),
+  sessions,
+  changes,
   projects: createProjectService({
     db,
     vault: new Vault(config.masterKey),

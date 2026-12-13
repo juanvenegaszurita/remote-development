@@ -210,6 +210,55 @@ describe('sessions', () => {
     ]);
   });
 
+  it('after each turn, runs afterTurn in the queue slot and broadcasts to the project', async () => {
+    addProject('p2', 'beta');
+    const order: string[] = [];
+    const queue = new TurnQueue();
+    const service = createSessionService({
+      db,
+      paths: createProjectPaths(root),
+      runner: createRunner({
+        command: [process.execPath, FAKE],
+        env: { PATH: process.env['PATH'] },
+      }),
+      queue,
+      afterTurn: async (projectId) => {
+        order.push(`after:${projectId}:busy=${queue.isBusy(projectId)}`);
+        service.broadcast(projectId, {
+          type: 'diff_updated',
+          diff: { base: 'b'.repeat(40), files: [], additions: 0, deletions: 0 },
+        });
+      },
+    });
+    const a = service.create('p1');
+    const b = service.create('p1');
+    const other = service.create('p2');
+    const seen: string[] = [];
+    service.subscribe(b.id, (e) => seen.push(`b:${e.type}`));
+    service.subscribe(other.id, (e) => seen.push(`other:${e.type}`));
+    await service.send(a.id, 'hola').done;
+    expect(order).toEqual(['after:p1:busy=true']);
+    expect(seen).toEqual(['b:diff_updated']);
+  });
+
+  it('a failing afterTurn does not fail the turn', async () => {
+    const errors: string[] = [];
+    const service = createSessionService({
+      db,
+      paths: createProjectPaths(root),
+      runner: createRunner({
+        command: [process.execPath, FAKE],
+        env: { PATH: process.env['PATH'] },
+      }),
+      queue: new TurnQueue(),
+      afterTurn: () => Promise.reject(new Error('git roto')),
+      onError: (error, context) => errors.push(`${context}:${(error as Error).message}`),
+    });
+    const { id } = service.create('p1');
+    expect((await service.send(id, 'hola').done).status).toBe('completed');
+    expect(errors).toEqual(['afterTurn:git roto']);
+  });
+
   it('refuses messages while the project is not ready', () => {
     const { id } = sessions.create('p1');
     db.prepare("UPDATE projects SET status = 'error' WHERE id = 'p1'").run();

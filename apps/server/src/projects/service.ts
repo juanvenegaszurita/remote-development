@@ -104,6 +104,7 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
   const deleteProject = db.prepare<[string]>(
     "DELETE FROM projects WHERE id = ? AND status = 'error'",
   );
+  const setBase = db.prepare<[string, string]>('UPDATE projects SET base_commit = ? WHERE id = ?');
   const setStatus = db.prepare(
     `UPDATE projects SET status = ?, status_detail = ?,
        updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`,
@@ -202,7 +203,8 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
         projectName: input.name,
         author,
       }).then(
-        () => {
+        (result) => {
+          setBase.run(result.headCommit, id);
           setStatus.run('ready', null, id);
           return mustGet(id);
         },

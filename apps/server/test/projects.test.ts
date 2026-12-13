@@ -46,7 +46,7 @@ beforeEach(() => {
     bootstrap: async (input) => {
       bootstrapCalls.push(input);
       await bootstrapResult();
-      return { initializedEmptyRepo: false, graphifyCommit: true };
+      return { initializedEmptyRepo: false, graphifyCommit: true, headCommit: 'a'.repeat(40) };
     },
     author: { name: 'a', email: 'a@a' },
   });

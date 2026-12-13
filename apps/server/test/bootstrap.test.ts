@@ -89,7 +89,11 @@ describe('bootstrapProject', () => {
       },
       fakeGraphify,
     );
-    expect(result).toEqual({ initializedEmptyRepo: true, graphifyCommit: true });
+    expect(result).toEqual({
+      initializedEmptyRepo: true,
+      graphifyCommit: true,
+      headCommit: git(dir, 'rev-parse', 'HEAD'),
+    });
     expectReady(dir);
     expect(readFileSync(join(dir, 'README.md'), 'utf8')).toBe('# Mi App\n');
     expect(git(dir, 'branch', '--show-current')).toBe('main');
@@ -114,7 +118,11 @@ describe('bootstrapProject', () => {
       },
       fakeGraphify,
     );
-    expect(result).toEqual({ initializedEmptyRepo: false, graphifyCommit: true });
+    expect(result).toEqual({
+      initializedEmptyRepo: false,
+      graphifyCommit: true,
+      headCommit: git(dir, 'rev-parse', 'HEAD'),
+    });
     expectReady(dir);
     expect(git(dir, 'log', '--format=%s')).toBe(
       'chore: set up Graphify for Claude Code\nfeat: code',

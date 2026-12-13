@@ -207,7 +207,8 @@ devpod/
 | `POST /api/workflows/:id/approve` | Aprueba la fase y habilita la siguiente |
 | `POST /api/workflows/:id/revise` | Repite la fase con tus comentarios |
 | `GET /api/workflows/:id/artifacts/:name` | Contenido de `spec.md`, `plan.md` o `tasks.md` |
-| `GET /api/projects/:id/diff` | Archivos cambiados y diff por archivo |
+| `GET /api/projects/:id/diff` | Archivos cambiados desde el último commit publicado (`base_commit`), con +/− por archivo |
+| `GET /api/projects/:id/diff/file?path=` | Diff unificado de un archivo de esa lista (recortado a 512 KB) |
 | `POST /api/projects/:id/discard` | Descarta cambios sin commit |
 | `POST /api/projects/:id/publish` | Commit y push al repo del proyecto |
 | `GET /api/projects/:id/deploy` | Estado del último deploy en Coolify y URL |
@@ -242,7 +243,7 @@ Un WebSocket por chat abierto: `GET /api/sessions/:id/ws`. Cada frame es un obje
 - **Un turno a la vez por proyecto:** evita que dos procesos editen los mismos archivos; proyectos distintos sí corren en paralelo.
 - **Todo lleva `projectId`:** rutas, eventos y consultas; `paths.ts` rechaza cualquier ruta fuera de la carpeta del proyecto.
 - **Permisos por reglas, no por prompts:** en `-p` no hay quién responda, así que `claude-settings.json` permite `Edit`, `git` y `graphify` y bloquea `git push` (el push lo hace solo el botón Publicar). La imagen lo instala como managed settings en `/etc/claude-code/managed-settings.json`: así no lo tapa el volumen `/home/dev/.claude` ni lo relaja el `.claude/settings.json` de un repo clonado.
-- **El diff sale de git, no del chat:** muestra también los cambios que hacen formateadores o scripts.
+- **El diff sale de git, no del chat:** muestra también los cambios que hacen formateadores o scripts. Se mide contra `projects.base_commit`, el último commit publicado (al crear el proyecto, el HEAD que dejó el alta): así incluye los commits que haga Claude, los cambios en staging y los archivos nuevos, y no lo que ignora `.gitignore` (como `graphify-out/`). Corre con `runGit`, `--no-ext-diff --no-textconv`, rutas literales y sin locks opcionales.
 - **Una sola PWA para escritorio y celular:** el mismo código cambia de diseño con breakpoints de Tailwind (`lg:` para 3 columnas).
 
 ### Interfaz en escritorio y celular

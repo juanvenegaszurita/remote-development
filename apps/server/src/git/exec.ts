@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { tokenEnv } from './askpass.js';
 
 export class GitError extends Error {
@@ -19,18 +19,28 @@ export interface RunOptions {
   timeoutMs?: number;
   /** Values that must never appear in errors (tokens). */
   secrets?: readonly string[];
+  /** Exit codes that are not failures (`git diff --no-index` exits 1 when files differ). */
+  okExitCodes?: readonly number[];
+  /** Larger outputs fail. Default 32 MiB. */
+  maxBuffer?: number;
 }
 
 /** Runs a command without a shell. Rejects with stdout/stderr redacted of `secrets`. */
 export function run(file: string, args: readonly string[], options: RunOptions): Promise<string> {
-  const { cwd, env, timeoutMs = 120_000, secrets = [] } = options;
+  const { cwd, env, timeoutMs = 120_000, secrets = [], okExitCodes = [] } = options;
   return new Promise((resolve, reject) => {
     execFile(
       file,
       args,
-      { cwd, env, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, encoding: 'utf8' },
+      {
+        cwd,
+        env,
+        timeout: timeoutMs,
+        maxBuffer: options.maxBuffer ?? 32 * 1024 * 1024,
+        encoding: 'utf8',
+      },
       (error, stdout, stderr) => {
-        if (error) {
+        if (error && !(typeof error.code === 'number' && okExitCodes.includes(error.code))) {
           const clean = redact(`${stderr}`.trim() || error.message, secrets);
           reject(new GitError(`${file} ${args[0] ?? ''} failed: ${clean}`, args, clean));
           return;
@@ -79,6 +89,8 @@ export const HARDENED_GIT_ARGS = [
 export const HARDENED_GIT_ENV = {
   GIT_CONFIG_GLOBAL: '/dev/null',
   GIT_CONFIG_NOSYSTEM: '1',
+  // Reads (status, diff) never take the index lock while Claude may be running git too.
+  GIT_OPTIONAL_LOCKS: '0',
 } as const;
 
 export interface GitRunOptions {
@@ -86,11 +98,13 @@ export interface GitRunOptions {
   /** Project token, for clone, fetch and push only. Passed via GIT_ASKPASS. */
   token?: string | undefined;
   timeoutMs?: number;
+  okExitCodes?: readonly number[];
+  maxBuffer?: number;
 }
 
 /** Runs git hardened; with a token, it lives only in this git's environment. */
 export async function runGit(args: readonly string[], options: GitRunOptions): Promise<string> {
-  const { cwd, token, timeoutMs } = options;
+  const { cwd, token, timeoutMs, okExitCodes, maxBuffer } = options;
   const env = baseEnv({
     ...HARDENED_GIT_ENV,
     // No home either: nothing like ~/.netrc or ~/.ssh near the token.
@@ -101,5 +115,55 @@ export async function runGit(args: readonly string[], options: GitRunOptions): P
     env,
     ...(timeoutMs === undefined ? {} : { timeoutMs }),
     ...(token === undefined ? {} : { secrets: [token] }),
+    ...(okExitCodes === undefined ? {} : { okExitCodes }),
+    ...(maxBuffer === undefined ? {} : { maxBuffer }),
+  });
+}
+
+/**
+ * Hardened git without a token whose output is cut at `limitBytes` (the process is ended
+ * there). For patches, which can be huge. Exit codes in okExitCodes are not failures.
+ */
+export function runGitCapped(
+  args: readonly string[],
+  options: { cwd: string; limitBytes: number; okExitCodes?: readonly number[]; timeoutMs?: number },
+): Promise<{ stdout: string; truncated: boolean }> {
+  const { cwd, limitBytes, okExitCodes = [], timeoutMs = 60_000 } = options;
+  return new Promise((resolve, reject) => {
+    const child = spawn('git', [...HARDENED_GIT_ARGS, ...args], {
+      cwd,
+      env: baseEnv({ ...HARDENED_GIT_ENV }),
+      stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: timeoutMs,
+    });
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let truncated = false;
+    let stderr = '';
+    child.stdout.on('data', (chunk: Buffer) => {
+      if (truncated) return;
+      if (size + chunk.length > limitBytes) {
+        chunks.push(chunk.subarray(0, limitBytes - size));
+        size = limitBytes;
+        truncated = true;
+        child.kill('SIGTERM');
+        return;
+      }
+      chunks.push(chunk);
+      size += chunk.length;
+    });
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderr = (stderr + chunk.toString('utf8')).slice(-4096);
+    });
+    child.on('error', reject);
+    child.on('close', (code) => {
+      const text = Buffer.concat(chunks).toString('utf8');
+      if (truncated || code === 0 || (code !== null && okExitCodes.includes(code))) {
+        // A cut can split a multi-byte character: drop a trailing replacement char.
+        resolve({ stdout: truncated ? text.replace(/\uFFFD$/, '') : text, truncated });
+        return;
+      }
+      reject(new GitError(`git ${args[0] ?? ''} failed: ${stderr.trim()}`, args, stderr.trim()));
+    });
   });
 }

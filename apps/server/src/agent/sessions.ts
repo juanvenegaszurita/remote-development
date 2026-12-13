@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
 import {
+  type DiffSummary,
   messageContentSchema,
   type MessageContent,
   type MessageDto,
@@ -31,7 +32,11 @@ export type SessionEvent =
   | { type: 'turn_started'; turnId: string }
   | { type: 'stream'; turnId: string; event: StreamEvent }
   | { type: 'message'; message: MessageDto }
-  | { type: 'turn_finished'; turnId: string; outcome: TurnOutcome };
+  | { type: 'turn_finished'; turnId: string; outcome: TurnOutcome }
+  | { type: 'diff_updated'; diff: DiffSummary };
+
+/** Events of a whole project, sent to every session of it. */
+export type ProjectEvent = Extract<SessionEvent, { type: 'diff_updated' }>;
 
 export interface SendResult {
   turnId: string;
@@ -51,6 +56,8 @@ export interface SessionService {
   /** The turn of this session the CLI is running now, or null. */
   runningTurn(sessionId: string): string | null;
   subscribe(sessionId: string, listener: (event: SessionEvent) => void): () => void;
+  /** Sends a project event to the subscribers of every session of that project. */
+  broadcast(projectId: string, event: ProjectEvent): void;
 }
 
 export interface SessionServiceDeps {
@@ -58,6 +65,12 @@ export interface SessionServiceDeps {
   paths: ProjectPaths;
   runner: Runner;
   queue: TurnQueue;
+  /**
+   * Runs after every turn, still inside the project's queue slot (no other turn of the
+   * project runs meanwhile). Errors are reported to onError and do not fail the turn.
+   */
+  afterTurn?: (projectId: string) => Promise<void>;
+  onError?: (error: unknown, context: string) => void;
 }
 
 interface SessionRow {
@@ -356,6 +369,11 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
         sessionId,
       );
       emit(sessionId, { type: 'turn_finished', turnId, outcome });
+      if (deps.afterTurn) {
+        await deps.afterTurn(session.project_id).catch((error: unknown) => {
+          deps.onError?.(error, 'afterTurn');
+        });
+      }
       return outcome;
     } finally {
       running.delete(sessionId);
@@ -411,6 +429,10 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
     },
 
     runningTurn: (sessionId) => running.get(sessionId)?.turnId ?? null,
+
+    broadcast(projectId, event) {
+      for (const row of q.sessionsOf.all(projectId)) emit(row.id, event);
+    },
 
     subscribe(sessionId, listener) {
       const set = listeners.get(sessionId) ?? new Set();

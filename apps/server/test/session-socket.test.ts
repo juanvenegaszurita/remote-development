@@ -111,6 +111,17 @@ const upgradeStatus = (path: string) =>
   });
 
 describe('session WebSocket', () => {
+  it('forwards project events (diff_updated) to every chat of the project', async () => {
+    const a = new Client(sessions.create('p1').id);
+    const b = new Client(sessions.create('p1').id);
+    await a.waitFor('snapshot');
+    await b.waitFor('snapshot');
+    const diff = { base: 'c'.repeat(40), files: [], additions: 0, deletions: 0 };
+    sessions.broadcast('p1', { type: 'diff_updated', diff });
+    expect((await a.waitFor('diff_updated')).diff).toEqual(diff);
+    expect((await b.waitFor('diff_updated')).diff).toEqual(diff);
+  });
+
   it('sends a snapshot first, with the stored history', async () => {
     const { id } = sessions.create('p1', 'Chat');
     await sessions.send(id, 'memo:kiwi').done;

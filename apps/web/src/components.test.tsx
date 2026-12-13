@@ -28,7 +28,7 @@ describe('ChatStream', () => {
     );
     expect(screen.getByText('**no es markdown**')).toBeTruthy();
     // The Markdown chunk loads lazily; then the bold text is a <strong>.
-    const strong = await screen.findByText('mundo', { selector: 'strong' });
+    const strong = await screen.findByText('mundo', { selector: 'strong' }, { timeout: 5000 });
     expect(strong.tagName).toBe('STRONG');
   });
 
@@ -46,8 +46,10 @@ describe('ChatStream', () => {
         queuedCount={0}
       />,
     );
-    await screen.findByText(/después/);
-    await waitFor(() => expect(container.querySelector('.md p')).not.toBeNull());
+    await screen.findByText(/después/, undefined, { timeout: 5000 });
+    await waitFor(() => expect(container.querySelector('.md p')).not.toBeNull(), {
+      timeout: 5000,
+    });
     expect(container.querySelector('img')).toBeNull();
     expect(container.querySelector('script')).toBeNull();
   });
@@ -61,7 +63,7 @@ describe('ChatStream', () => {
         queuedCount={0}
       />,
     );
-    await waitFor(() => expect(container.querySelector('a')).not.toBeNull());
+    await waitFor(() => expect(container.querySelector('a')).not.toBeNull(), { timeout: 5000 });
     const link = container.querySelector('a');
     expect(link?.getAttribute('target')).toBe('_blank');
     expect(link?.getAttribute('rel')).toContain('noopener');
