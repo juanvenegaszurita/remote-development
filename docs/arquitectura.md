@@ -40,24 +40,26 @@ Cada proyecto tiene su carpeta, su repo de GitHub, su token y su conversación; 
 
 Cada proyecto elige su modo al crearse: Chat libre (pedir cambios directo) o Spec-Driven, donde la app guía fases con aprobación entre una y otra usando GitHub Spec Kit.
 
-**Al elegir Spec-Driven,** el backend corre `specify init . --ai claude` en la carpeta del proyecto. Eso instala las plantillas en `.specify/` y los comandos de Claude Code. El CLI acepta esos comandos en modo `-p`: el backend solo envía `claude -p "/speckit.plan ..." --resume <id>`.
+**Al elegir Spec-Driven,** el backend corre `specify init --here --force --non-interactive --integration claude --script sh` en la carpeta del proyecto (Spec Kit v1.5.0). Eso instala las plantillas en `.specify/` y las skills de Claude Code en `.claude/skills/speckit-*`. El backend las invoca en modo `-p` por su nombre: `claude -p "/speckit-plan ..." --resume <id>`.
 
 | Fase | Comando | Artefacto | Qué apruebas |
 | --- | --- | --- | --- |
-| Constitución (una vez) | `/speckit.constitution` | `constitution.md` | Principios del proyecto: estándares, testing, stack permitido |
-| Especificación | `/speckit.specify` | `spec.md` | Qué se construye y por qué, sin decisiones técnicas |
-| Aclaraciones (opcional) | `/speckit.clarify` | `spec.md` actualizado | Respuestas a las dudas que levanta Claude |
-| Plan | `/speckit.plan` | `plan.md` | Arquitectura y stack; Claude consulta Graphify para respetar lo existente |
-| Tareas | `/speckit.tasks` | `tasks.md` | Lista ordenada de tareas con su ID |
-| Implementación | `/speckit.implement` | Código y commits | El diff de cada tarea |
+| Constitución (una vez) | `/speckit-constitution` | `constitution.md` | Principios del proyecto: estándares, testing, stack permitido |
+| Especificación | `/speckit-specify` | `spec.md` | Qué se construye y por qué, sin decisiones técnicas |
+| Aclaraciones (opcional) | `/speckit-clarify` | `spec.md` actualizado | Respuestas a las dudas que levanta Claude |
+| Plan | `/speckit-plan` | `plan.md` | Arquitectura y stack; Claude consulta Graphify para respetar lo existente |
+| Tareas | `/speckit-tasks` | `tasks.md` | Lista ordenada de tareas con su ID |
+| Análisis (opcional) | `/speckit-analyze` | Informe en el chat | Coherencia entre `spec.md`, `plan.md` y `tasks.md`, sin cambiar archivos |
+| Implementación | `/speckit-implement` | Código y commits | El diff de cada tarea |
+| Convergencia (opcional) | `/speckit-converge` | `tasks.md` con tareas nuevas | Lo que falta construir según la spec, para volver a Implementación |
 
-Los nombres de comandos y rutas cambian entre versiones de Spec Kit: se fijan en la configuración del flujo, no en el código.
+Los nombres de comandos y rutas cambian entre versiones de Spec Kit (hasta la 1.4 eran comandos `/speckit.*` con punto e `init --ai`): se fijan en la configuración del flujo, no en el código. `/speckit-checklist` queda disponible desde el chat, fuera del stepper.
 
 **Reglas del flujo:**
 
 - **Puertas de aprobación:** el backend no lanza la fase siguiente hasta que pulsas Aprobar. El estado vive en la tabla `workflow_runs`.
 - **Pedir cambios:** escribes comentarios sobre el artefacto y el backend repite la misma fase con ellos.
-- **Preguntas de Claude:** en `-p` no hay diálogo interactivo, así que las dudas de `/speckit.clarify` llegan como texto y las respondes en el chat.
+- **Preguntas de Claude:** en `-p` no hay diálogo interactivo, así que las dudas de `/speckit-clarify` llegan como texto y las respondes en el chat.
 - **Una rama por feature:** cada especificación trabaja en su propia rama; Publicar la empuja y actualiza `preview`.
 - **Implementación por tarea:** puedes ejecutar todo `tasks.md` o una tarea a la vez, con un commit por tarea y su diff.
 - **Flujos propios:** un archivo `devpod.workflow.json` en el proyecto define las fases y el comando de cada una, para usar comandos tuyos de `.claude/commands/` en vez de Spec Kit.
@@ -153,7 +155,7 @@ devpod/
 │   │       │   └── sessions.ts  # session_id por sesión, --resume
 │   │       ├── workflows/
 │   │       │   ├── engine.ts    # Máquina de estados: fase actual, aprobar, repetir
-│   │       │   ├── speckit.ts   # specify init y comandos /speckit.* por fase
+│   │       │   ├── speckit.ts   # specify init y skills /speckit-* por fase
 │   │       │   └── config.ts    # Lee devpod.workflow.json del proyecto
 │   │       ├── git/
 │   │       │   ├── diff.ts      # status, diff por archivo, numstat
@@ -301,7 +303,7 @@ La PWA puede ejecutar comandos en tu servidor, así que trata su acceso como si 
 
 El MVP (fases 0 a 2) ya permite programar desde el celular y ver el resultado desplegado.
 
-1. **Fase 0, el pod a mano:** Dockerfile con Claude Code, Graphify y Spec Kit, volumen, token OAuth. Pruebas `claude -p` y `/speckit.specify` por la terminal de Coolify. Listo cuando Claude edita un repo y consulta el grafo.
+1. **Fase 0, el pod a mano:** Dockerfile con Claude Code, Graphify y Spec Kit, volumen, token OAuth. Pruebas `claude -p` y `/speckit-specify` por la terminal de Coolify. Listo cuando Claude edita un repo y consulta el grafo.
 2. **Fase 1, proyectos y chat:** alta de proyectos con link y token de GitHub, clonado, cola por proyecto, chat en streaming con `--resume`. Interfaz responsive desde el inicio. Listo cuando conversas en dos proyectos desde el celular y el escritorio.
 3. **Fase 2, diff y publicar:** panel de diff, Descartar, Publicar al repo de cada proyecto, estado del deploy y link. Listo cuando un cambio pedido en el chat aparece desplegado.
 4. **Fase 3, Spec-Driven:** modo de flujo por proyecto, stepper de fases, panel Specs, aprobar o repetir fase, implementación por tarea. Listo cuando una feature pasa de `spec.md` a preview sin salir de la app.

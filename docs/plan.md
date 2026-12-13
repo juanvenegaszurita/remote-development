@@ -9,7 +9,7 @@ Objetivo: un contenedor en Coolify donde `claude -p` edita un repo con la suscri
 - [x] **F0-01 Monorepo base.** npm workspaces (`apps/server`, `apps/web`, `packages/shared`), TypeScript estricto, ESLint, Prettier, Vitest. *Listo:* `npm run typecheck` y `npm test` pasan en vacío.
   - *Notas:* `apps/web` aún sin React/Vite (llegan en F1-10); Prettier ignora los `.md` y `.claude/` del kit.
 - [x] **F0-02 Dockerfile del pod.** Base Debian slim con Node 22, Claude Code CLI en versión fijada, Python 3.10+, `graphifyy`, uv, `specify-cli` en versión fijada, git, openssh-client, ripgrep, jq. Usuario `dev` sin root. *Listo:* `claude --version`, `graphify --help` y `specify --help` responden dentro del contenedor.
-  - *Notas:* base `node:22.24.0-trixie-slim` porque graphifyy 0.9.129 pide Python ≥ 3.11.5 (bookworm trae 3.11.2). Fijados: Claude Code 2.1.332, Spec Kit v1.5.0, graphifyy 0.9.129, uv 0.13.15. Se agregan bubblewrap y socat para el sandbox (F0-03). Spec Kit v1.5.0 usa `specify init . --integration claude` (ya no existe `--ai`) e instala skills `/speckit-specify`, `/speckit-plan`… con guion; F3-01 y la tabla de fases quedan pendientes de ajustar.
+  - *Notas:* base `node:22.24.0-trixie-slim` porque graphifyy 0.9.129 pide Python ≥ 3.11.5 (bookworm trae 3.11.2). Fijados: Claude Code 2.1.332, Spec Kit v1.5.0, graphifyy 0.9.129, uv 0.13.15. Se agregan bubblewrap y socat para el sandbox (F0-03). Spec Kit v1.5.0 usa `specify init . --integration claude` (ya no existe `--ai`) e instala skills `/speckit-specify`, `/speckit-plan`… con guion; arquitectura y F3-01 ya ajustadas.
 - [ ] **F0-03 Reglas del CLI.** `deploy/claude-settings.json` con permisos: permitir `Edit`, `Write`, `Bash(git status*)`, `Bash(git diff*)`, `Bash(git add*)`, `Bash(git commit*)`, `Bash(graphify *)`, tests y linters del proyecto; denegar `Bash(git push*)`, lectura fuera del proyecto y de `.env`. *Listo:* un `claude -p` que intenta `git push` aparece en `permission_denials`.
 - [ ] **F0-04 docker-compose y entrypoint.** Volúmenes `/workspace` y `/home/dev/.claude`, puerto 3000, variables del documento. El entrypoint configura git y arranca el server. *Listo:* `docker compose up` deja el contenedor sano.
 - [ ] **F0-05 Prueba manual en Coolify.** Desplegar, cargar `CLAUDE_CODE_OAUTH_TOKEN` (de `claude setup-token`), clonar un repo de prueba a mano y correr `claude -p "explica este repo" --output-format stream-json --verbose`. *Listo:* respuesta correcta usando la suscripción (sin API key) y `graphify` construye el grafo.
@@ -45,7 +45,7 @@ Objetivo: ver los cambios y subirlos al repo del proyecto para que Coolify los d
 
 ## Fase 3: Spec-Driven
 
-- [ ] **F3-01** `specify init . --ai claude` al elegir el modo Spec-Driven, con versión fijada.
+- [ ] **F3-01** `specify init --here --force --non-interactive --integration claude --script sh` al elegir el modo Spec-Driven, con versión fijada; comprobar que crea `.claude/skills/speckit-*`.
 - [ ] **F3-02** `workflows/engine.ts`: máquina de estados por feature (fase actual, aprobar, repetir) en `workflow_runs`.
 - [ ] **F3-03** `devpod.workflow.json` por proyecto con las fases y sus comandos; valores por defecto para Spec Kit.
 - [ ] **F3-04** Rutas de `/api/workflows/*` del documento de arquitectura.
