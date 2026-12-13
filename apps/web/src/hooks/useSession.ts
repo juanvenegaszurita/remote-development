@@ -1,0 +1,85 @@
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { serverMessageSchema, type ClientMessage } from '@devpod/shared';
+import { chatReducer, initialChatState } from '../chat/state.js';
+
+export type Connection = 'connecting' | 'open' | 'reconnecting';
+
+const socketUrl = (sessionId: string) =>
+  `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/sessions/${encodeURIComponent(sessionId)}/ws`;
+
+/** Backoff between reconnection attempts: 1 s, 2 s, 4 s... up to 15 s. */
+export const retryDelay = (attempt: number) => Math.min(15_000, 1000 * 2 ** attempt);
+
+/**
+ * The live chat of one session over its WebSocket. Reconnects on its own; every
+ * (re)connection starts with a snapshot, so nothing is lost while offline.
+ */
+export function useSession(sessionId: string | null) {
+  const [state, dispatch] = useReducer(chatReducer, initialChatState);
+  // Tagged with its session: a new session starts as 'connecting' without a reset.
+  const [link, setLink] = useState<{ sessionId: string; status: Connection } | null>(null);
+  const socket = useRef<WebSocket | null>(null);
+  /** Messages typed before the socket opened (e.g. the first one of a new session). */
+  const outbox = useRef<ClientMessage[]>([]);
+
+  useEffect(() => {
+    if (sessionId === null) return;
+    let closed = false;
+    let attempt = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const connect = () => {
+      const ws = new WebSocket(socketUrl(sessionId));
+      socket.current = ws;
+      ws.onopen = () => {
+        attempt = 0;
+        setLink({ sessionId, status: 'open' });
+        for (const message of outbox.current.splice(0)) ws.send(JSON.stringify(message));
+      };
+      ws.onmessage = (event: MessageEvent<unknown>) => {
+        if (typeof event.data !== 'string') return;
+        let data: unknown;
+        try {
+          data = JSON.parse(event.data);
+        } catch {
+          return;
+        }
+        const frame = serverMessageSchema.safeParse(data);
+        if (frame.success) dispatch(frame.data);
+        else console.warn('frame inválido del servidor', frame.error.issues);
+      };
+      ws.onclose = () => {
+        if (socket.current === ws) socket.current = null;
+        if (closed) return;
+        setLink({ sessionId, status: 'reconnecting' });
+        timer = setTimeout(connect, retryDelay(attempt++));
+      };
+    };
+
+    connect();
+    return () => {
+      closed = true;
+      clearTimeout(timer);
+      socket.current?.close(1000, 'leaving');
+      socket.current = null;
+    };
+  }, [sessionId]);
+
+  const post = useCallback((message: ClientMessage) => {
+    const ws = socket.current;
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
+    else outbox.current.push(message);
+  }, []);
+
+  const send = useCallback((text: string) => post({ type: 'user_message', text }), [post]);
+  const stop = useCallback(() => post({ type: 'stop' }), [post]);
+  const dismissError = useCallback(() => dispatch({ type: 'dismiss_error' }), []);
+
+  const connection: Connection =
+    link !== null && link.sessionId === sessionId ? link.status : 'connecting';
+  // Until the new session's snapshot arrives, show nothing of the previous one.
+  const current =
+    state.session !== null && state.session.id === sessionId ? state : initialChatState;
+
+  return { state: current, connection, send, stop, dismissError };
+}

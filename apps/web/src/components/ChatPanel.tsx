@@ -1,50 +1,145 @@
+import { useState } from 'react';
 import type { ProjectDto } from '@devpod/shared';
+import { ApiError } from '../api.js';
+import { ChatStream } from '../chat/ChatStream.js';
+import { Composer } from '../chat/Composer.js';
+import { useProjectSession } from '../hooks/useProjectSession.js';
+import { useSession } from '../hooks/useSession.js';
 import { EmptyState } from './EmptyState.js';
 import { Icon } from './Icon.js';
 
-/** Frame of the chat: the stream and the composer get wired in F1-12. */
 export function ChatPanel({ project }: { project: ProjectDto }) {
   const ready = project.status === 'ready';
+  if (!ready) {
+    return (
+      <EmptyState
+        icon="chat"
+        title={
+          project.status === 'creating' ? 'Preparando el proyecto' : 'El proyecto no está listo'
+        }
+      >
+        {project.statusDetail ?? 'El chat se habilita cuando termina de clonarse.'}
+      </EmptyState>
+    );
+  }
+  return <Chat project={project} />;
+}
+
+function Chat({ project }: { project: ProjectDto }) {
+  const conversation = useProjectSession(project.id, true);
+  const sessionId = conversation.state.status === 'ready' ? conversation.state.sessionId : null;
+  const { state, connection, send, stop, dismissError } = useSession(sessionId);
+  const [creating, setCreating] = useState(false);
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  const running = state.runningTurnId !== null;
+  const queuedCount = Object.keys(state.queued).length;
+
+  async function newSession(reuse = false): Promise<boolean> {
+    setCreating(true);
+    setLocalError(null);
+    try {
+      await (reuse ? conversation.ensure() : conversation.create());
+      return true;
+    } catch (error) {
+      setLocalError(
+        error instanceof ApiError ? error.message : 'No se pudo crear la conversación.',
+      );
+      return false;
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function onSend(text: string) {
+    // The first message of a project opens its conversation; useSession sends it once connected.
+    if (sessionId === null && !(await newSession(true))) return;
+    send(text);
+  }
+
+  if (conversation.state.status === 'error') {
+    return (
+      <EmptyState icon="chat" title="No se pudo abrir el chat">
+        {conversation.state.message}
+      </EmptyState>
+    );
+  }
+
+  const error = localError ?? state.error;
+  const empty = state.messages.length === 0 && state.live === null;
+
   return (
     <section aria-label="Chat" className="flex h-full min-h-0 flex-col">
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {ready ? (
+      <div className="flex items-center justify-between gap-2 border-b border-zinc-800 px-4 py-2">
+        <span className="flex items-center gap-2 text-xs text-zinc-500">
+          {sessionId === null ? (
+            'Conversación nueva'
+          ) : connection === 'open' ? (
+            <>
+              <span className="size-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+              Conectado
+            </>
+          ) : (
+            <>
+              <span
+                className="size-1.5 animate-pulse rounded-full bg-amber-400"
+                aria-hidden="true"
+              />
+              {connection === 'reconnecting' ? 'Reconectando…' : 'Conectando…'}
+            </>
+          )}
+        </span>
+        <button
+          type="button"
+          onClick={() => void newSession()}
+          disabled={creating || running || sessionId === null || empty}
+          className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100 disabled:opacity-40 disabled:hover:bg-transparent"
+        >
+          <Icon name="plus" className="size-3.5" />
+          Nueva conversación
+        </button>
+      </div>
+
+      <div className="min-h-0 flex-1">
+        {conversation.state.status === 'loading' ? null : empty && !running ? (
           <EmptyState icon="chat" title="Aún no hay mensajes">
             Pídele a Claude algo sobre <span className="text-zinc-300">{project.name}</span>.
           </EmptyState>
         ) : (
-          <EmptyState
-            icon="chat"
-            title={
-              project.status === 'creating' ? 'Preparando el proyecto' : 'El proyecto no está listo'
-            }
-          >
-            {project.statusDetail ?? 'El chat se habilita cuando termina de clonarse.'}
-          </EmptyState>
+          <ChatStream
+            messages={state.messages}
+            liveText={state.live?.text ?? null}
+            running={running}
+            queuedCount={queuedCount}
+          />
         )}
       </div>
-      <form
-        className="border-t border-zinc-800 p-3"
-        onSubmit={(event) => event.preventDefault()}
-        aria-label="Escribir mensaje"
-      >
-        <div className="flex items-end gap-2 rounded-2xl bg-zinc-900 p-2 ring-1 ring-zinc-800 focus-within:ring-zinc-600">
-          <textarea
-            rows={1}
-            disabled
-            placeholder="Escribe un mensaje…"
-            className="max-h-40 min-h-10 flex-1 resize-none bg-transparent px-2 py-2 text-base text-zinc-100 placeholder:text-zinc-500 focus:outline-none disabled:cursor-not-allowed lg:text-sm"
-          />
+
+      {error && (
+        <div
+          role="alert"
+          className="mx-3 mb-1 flex items-start justify-between gap-3 rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-300 ring-1 ring-red-500/30"
+        >
+          {error}
           <button
-            type="submit"
-            disabled
-            aria-label="Enviar"
-            className="grid size-10 shrink-0 place-items-center rounded-xl bg-emerald-500 text-emerald-950 disabled:opacity-40"
+            type="button"
+            onClick={() => {
+              setLocalError(null);
+              dismissError();
+            }}
+            className="shrink-0 text-red-200 underline"
           >
-            <Icon name="send" className="size-5" />
+            Cerrar
           </button>
         </div>
-      </form>
+      )}
+
+      <Composer
+        disabled={creating || conversation.state.status !== 'ready'}
+        running={running}
+        onSend={(text) => void onSend(text)}
+        onStop={stop}
+      />
     </section>
   );
 }

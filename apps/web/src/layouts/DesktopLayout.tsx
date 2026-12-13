@@ -94,7 +94,7 @@ export function DesktopLayout(props: LayoutProps) {
             </div>
           </div>
         ) : project ? (
-          <ChatPanel project={project} />
+          <ChatPanel key={project.id} project={project} />
         ) : (
           <EmptyState icon="folder" title="Elige un proyecto">
             Cada proyecto tiene su repo, su conversación y su preview.
