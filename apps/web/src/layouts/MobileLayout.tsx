@@ -130,7 +130,7 @@ export function MobileLayout(props: LayoutProps) {
 
       {project && route.tab !== 'chat' && (
         <div className="border-t border-zinc-800 p-3">
-          <PublishButton className="w-full py-3" />
+          <PublishButton key={project.id} project={project} className="w-full py-3" />
         </div>
       )}
 

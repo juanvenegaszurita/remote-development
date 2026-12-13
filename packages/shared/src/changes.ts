@@ -47,3 +47,19 @@ export const fileDiffSchema = z.object({
   truncated: z.boolean(),
 });
 export type FileDiff = z.infer<typeof fileDiffSchema>;
+
+export const publishInputSchema = z.object({
+  /** Version of the reviewed diff: nothing else gets published. */
+  version: z.string().min(1).max(128),
+  message: z.string().trim().min(1, 'Escribe un mensaje para el commit').max(5000),
+});
+export type PublishInput = z.infer<typeof publishInputSchema>;
+
+export const publishResultSchema = z.object({
+  commit: z.string(),
+  branch: z.string(),
+  diff: diffSummarySchema,
+});
+export type PublishResult = z.infer<typeof publishResultSchema>;
+
+export const commitSuggestionSchema = z.object({ message: z.string() });

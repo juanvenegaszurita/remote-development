@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { diffSummarySchema, fileDiffSchema, type DiffSummary, type FileDiff } from '@devpod/shared';
 import { api, ApiError } from '../api.js';
-import { onDiff } from '../projectEvents.js';
+import { notifyDiff, onDiff } from '../projectEvents.js';
 
 export type DiffState =
   | { status: 'loading' }
@@ -48,7 +48,8 @@ export function useDiff(projectId: string) {
         diffSummarySchema,
         { method: 'POST', body: { version } },
       );
-      setState({ status: 'ready', diff });
+      // Every view of this project (top bar, panel) follows.
+      notifyDiff(projectId, diff);
     },
     [projectId],
   );

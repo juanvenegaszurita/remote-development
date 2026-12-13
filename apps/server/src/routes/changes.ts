@@ -1,5 +1,7 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
+import { publishInputSchema } from '@devpod/shared';
+import { PublishError, type PublishErrorCode } from '../git/publish.js';
 import { PathError } from '../projects/paths.js';
 import { ChangesError, type ChangesErrorCode, type ProjectChanges } from '../projects/changes.js';
 
@@ -20,13 +22,37 @@ export const changesErrorMessages: Record<ChangesErrorCode, [number, string]> = 
     'Los cambios cambiaron desde que los revisaste. Revisa el diff de nuevo.',
   ],
   file_not_changed: [404, 'Ese archivo no tiene cambios.'],
+  publish_unavailable: [409, 'Este proyecto no tiene un token de GitHub guardado para publicar.'],
+  suggest_failed: [502, 'Claude no pudo sugerir un mensaje. Escríbelo tú.'],
   base_missing: [
     409,
     'No se encontró el último commit publicado en la carpeta del proyecto (¿se reescribió el historial?).',
   ],
 };
 
+const publishMessages: Record<PublishErrorCode, [number, string]> = {
+  nothing_to_publish: [409, 'No hay cambios para publicar.'],
+  invalid_branch: [400, 'La rama de preview del proyecto no es un nombre de rama válido.'],
+  invalid_message: [400, 'El mensaje del commit está vacío o es demasiado largo.'],
+  preview_diverged: [
+    409,
+    'La rama de preview en GitHub tiene commits que no están aquí. No se forzó el push: revisa la rama en GitHub.',
+  ],
+  push_rejected: [
+    422,
+    'GitHub rechazó el push (¿rama protegida o token sin permiso de escritura?). El commit quedó guardado en el pod.',
+  ],
+  push_failed: [
+    502,
+    'No se pudo subir a GitHub. El commit quedó guardado en el pod; puedes reintentar.',
+  ],
+};
+
 export function sendChangesError(reply: FastifyReply, error: unknown): FastifyReply {
+  if (error instanceof PublishError) {
+    const [status, message] = publishMessages[error.code];
+    return reply.code(status).send({ error: error.code, message });
+  }
   if (error instanceof ChangesError) {
     const [status, message] = changesErrorMessages[error.code];
     return reply.code(status).send({ error: error.code, message });
@@ -74,4 +100,32 @@ export function registerChangesRoutes(app: FastifyInstance, changes: ProjectChan
       return sendChangesError(reply, error);
     }
   });
+
+  app.post<{ Params: { id: string } }>('/api/projects/:id/publish', async (request, reply) => {
+    const body = publishInputSchema.safeParse(request.body);
+    if (!body.success) {
+      const first = body.error.issues[0];
+      return reply.code(400).send({
+        error: 'invalid_input',
+        message: first?.message ?? 'Datos inválidos',
+        field: first?.path.join('.'),
+      });
+    }
+    try {
+      return await changes.publish(request.params.id, body.data);
+    } catch (error) {
+      return sendChangesError(reply, error);
+    }
+  });
+
+  app.post<{ Params: { id: string } }>(
+    '/api/projects/:id/publish/suggestion',
+    async (request, reply) => {
+      try {
+        return { message: await changes.suggestMessage(request.params.id) };
+      } catch (error) {
+        return sendChangesError(reply, error);
+      }
+    },
+  );
 }

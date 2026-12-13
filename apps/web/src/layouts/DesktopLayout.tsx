@@ -41,7 +41,7 @@ export function DesktopLayout(props: LayoutProps) {
                 <Icon name="globe" className="size-4" />
                 Preview: sin deploy
               </span>
-              <PublishButton className="text-sm" />
+              <PublishButton key={project.id} project={project} className="text-sm" />
             </>
           )}
           {props.onLogout && (

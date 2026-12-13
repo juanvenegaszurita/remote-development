@@ -1,8 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
+import type { CommitMessageSuggester } from '../agent/suggest.js';
+import type { Vault } from '../credentials/vault.js';
+import { redact } from '../git/exec.js';
+import { PublishError, publishProject } from '../git/publish.js';
 import type { DiffSummary, FileDiff } from '@devpod/shared';
 import type { TurnQueue } from '../agent/queue.js';
 import { DiffError, diffSummary, discardChanges, fileDiff } from '../git/diff.js';
-import { UnsafeRepoError } from '../git/project.js';
+import { openProjectGit, UnsafeRepoError } from '../git/project.js';
 import type { ProjectPaths } from './paths.js';
 
 export type ChangesErrorCode =
@@ -12,7 +17,9 @@ export type ChangesErrorCode =
   | 'file_not_changed'
   | 'base_missing'
   | 'unsafe_repo'
-  | 'changed_since_review';
+  | 'changed_since_review'
+  | 'publish_unavailable'
+  | 'suggest_failed';
 
 export class ChangesError extends Error {
   override name = 'ChangesError';
@@ -36,7 +43,20 @@ export interface ProjectChanges {
   file(projectId: string, path: string): Promise<FileDiff>;
   /** Drops every change since the last publish, if they are still the reviewed `version`. */
   discard(projectId: string, version: string): Promise<DiffSummary>;
+  /**
+   * Commits the reviewed changes (if still `version`) and pushes them to the preview branch.
+   * Throws PublishError for git outcomes (nothing to publish, diverged branch, rejected...).
+   */
+  publish(
+    projectId: string,
+    input: { version: string; message: string },
+  ): Promise<{ commit: string; branch: string; diff: DiffSummary }>;
+  /** A commit message Claude suggests for the current changes. */
+  suggestMessage(projectId: string): Promise<string>;
 }
+
+/** Text of the changes sent to Claude for the commit message suggestion. */
+const SUGGEST_CONTEXT_BYTES = 24 * 1024;
 
 export interface ProjectChangesDeps {
   db: Database;
@@ -45,18 +65,43 @@ export interface ProjectChangesDeps {
   queue: TurnQueue;
   /** After discard (and publish): tell the open chats. */
   onChanged?: (projectId: string, diff: DiffSummary) => void;
+  /** For Publish: the project token is decrypted only for the push. */
+  vault?: Vault;
+  author?: { name: string; email: string };
+  suggest?: CommitMessageSuggester;
+  /** After a successful push. */
+  onPublished?: (projectId: string, commit: string) => void;
 }
 
 interface ProjectRow {
   slug: string;
   status: string;
   base_commit: string | null;
+  repo_url: string;
+  preview_branch: string;
+}
+
+interface CredentialRow {
+  ciphertext: Buffer;
+  iv: Buffer;
+  auth_tag: Buffer;
+  key_version: number;
 }
 
 export function createProjectChanges(deps: ProjectChangesDeps): ProjectChanges {
   const { db, paths, queue } = deps;
   const project = db.prepare<[string], ProjectRow>(
-    'SELECT slug, status, base_commit FROM projects WHERE id = ?',
+    'SELECT slug, status, base_commit, repo_url, preview_branch FROM projects WHERE id = ?',
+  );
+  const credential = db.prepare<[string], CredentialRow>(
+    'SELECT ciphertext, iv, auth_tag, key_version FROM credentials WHERE project_id = ?',
+  );
+  const setBase = db.prepare<[string, string]>('UPDATE projects SET base_commit = ? WHERE id = ?');
+  const recordPublish = db.prepare<
+    [string, string, string, string | null, string, string, string | null]
+  >(
+    `INSERT INTO publishes (id, project_id, branch, commit_sha, message, status, error)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
   );
   const cache = new Map<string, DiffSummary>();
 
@@ -68,6 +113,7 @@ export function createProjectChanges(deps: ProjectChangesDeps): ProjectChanges {
     if (row.status !== 'ready') throw new ChangesError('project_not_ready', 'project not ready');
     const slug = row.slug;
     return {
+      row,
       dir: paths.projectDir(slug),
       // Projects created before base_commit existed start from their HEAD.
       base: row.base_commit ?? 'HEAD',
@@ -75,13 +121,20 @@ export function createProjectChanges(deps: ProjectChangesDeps): ProjectChanges {
     };
   }
 
+  /** Jobs of this service in the queue, per project (short git reads and writes). */
+  const own = new Map<string, number>();
+  /** A turn of Claude is running or waiting: anything in the queue that is not ours. */
   const busy = (projectId: string) =>
-    queue.isBusy(projectId) || queue.waiting(projectId).length > 0;
+    (queue.isBusy(projectId) ? 1 : 0) + queue.waiting(projectId).length > (own.get(projectId) ?? 0);
 
-  /** Runs `work` in the project's queue slot; refuses instead of waiting behind a turn. */
+  /**
+   * Runs `work` in the project's queue slot. Waits behind other git jobs of this service
+   * (they are short) but refuses instead of waiting behind a turn.
+   */
   async function exclusive<T>(projectId: string, work: () => Promise<T>): Promise<T> {
     mustReady(projectId);
     if (busy(projectId)) throw new ChangesError('project_busy', 'a turn is running');
+    own.set(projectId, (own.get(projectId) ?? 0) + 1);
     try {
       return await queue.enqueue(projectId, work).promise;
     } catch (error) {
@@ -90,6 +143,10 @@ export function createProjectChanges(deps: ProjectChangesDeps): ProjectChanges {
       }
       if (error instanceof UnsafeRepoError) throw new ChangesError('unsafe_repo', error.message);
       throw error;
+    } finally {
+      const left = (own.get(projectId) ?? 1) - 1;
+      if (left === 0) own.delete(projectId);
+      else own.set(projectId, left);
     }
   }
 
@@ -141,6 +198,102 @@ export function createProjectChanges(deps: ProjectChangesDeps): ProjectChanges {
       });
       deps.onChanged?.(projectId, after);
       return after;
+    },
+
+    async publish(projectId, input) {
+      const p = mustReady(projectId);
+      const { vault, author } = deps;
+      const secret = credential.get(projectId);
+      if (!vault || !author || !secret) {
+        throw new ChangesError('publish_unavailable', 'publishing is not configured');
+      }
+      const branch = p.row.preview_branch;
+      const result = await exclusive(projectId, async () => {
+        const current = await measure(projectId);
+        if (current.version !== input.version) {
+          throw new ChangesError('changed_since_review', 'changes differ from the reviewed ones');
+        }
+        if (current.files.length === 0) {
+          throw new PublishError('nothing_to_publish', 'nothing to publish');
+        }
+        // Decrypted right before the push and dropped with this scope.
+        const token = vault.decrypt(
+          {
+            ciphertext: secret.ciphertext,
+            iv: secret.iv,
+            authTag: secret.auth_tag,
+            keyVersion: secret.key_version,
+          },
+          projectId,
+        );
+        try {
+          const pushed = await publishProject({
+            dir: p.dir,
+            base: current.base,
+            message: input.message,
+            author,
+            remoteUrl: p.row.repo_url,
+            branch,
+            token,
+          });
+          setBase.run(pushed.commit, projectId);
+          recordPublish.run(
+            randomUUID(),
+            projectId,
+            branch,
+            pushed.commit,
+            input.message,
+            'pushed',
+            null,
+          );
+          return { commit: pushed.commit, diff: await measure(projectId) };
+        } catch (error) {
+          const detail = error instanceof Error ? redact(error.message, [token]) : 'error';
+          recordPublish.run(
+            randomUUID(),
+            projectId,
+            branch,
+            null,
+            input.message,
+            'failed',
+            detail.slice(0, 1000),
+          );
+          throw error;
+        }
+      });
+      deps.onChanged?.(projectId, result.diff);
+      deps.onPublished?.(projectId, result.commit);
+      return { ...result, branch };
+    },
+
+    async suggestMessage(projectId) {
+      const p = mustReady(projectId);
+      const { suggest } = deps;
+      if (!suggest) throw new ChangesError('suggest_failed', 'no suggester');
+      // Git in the slot; the call to Claude outside it (it reads nothing from the folder).
+      const context = await exclusive(projectId, async () => {
+        const summary = await measure(projectId);
+        const project = await openProjectGit(p.dir);
+        const recent = await project
+          .run(['log', '-5', '--format=%s', summary.base])
+          .catch(() => '');
+        let text = `Recent commits:\n${recent.trim() || '(none)'}\n\nChanged files:\n`;
+        text += summary.files
+          .map((f) => `${f.status} ${f.path} (+${f.additions ?? '?'} -${f.deletions ?? '?'})`)
+          .join('\n');
+        text += '\n\nDiff:\n';
+        for (const change of summary.files) {
+          if (Buffer.byteLength(text) >= SUGGEST_CONTEXT_BYTES) break;
+          const patch = await fileDiff(p.dir, summary.base, change, 8 * 1024);
+          text += patch.binary ? `(binary file ${change.path})\n` : patch.patch;
+        }
+        return text.slice(0, SUGGEST_CONTEXT_BYTES);
+      });
+      try {
+        return await suggest(p.dir, context);
+      } catch {
+        throw new ChangesError('suggest_failed', 'claude did not answer');
+      }
     },
   };
 }

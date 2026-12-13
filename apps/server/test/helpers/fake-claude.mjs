@@ -11,6 +11,7 @@
 //   memo:<word>[:<ms>] remembers words per session (state in <cwd>/.fake-sessions) and answers
 //                      with the words of earlier turns; --resume of an unknown id fails like
 //                      the real CLI 2.1.332 ("No conversation found with session ID")
+//   (--output-format json) answers a commit message suggestion
 // Every call is recorded in <cwd>/.fake-claude.json (argv, env, prompt, signals).
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -38,7 +39,14 @@ const result = (id = FAKE_SESSION) =>
 const resumeIndex = process.argv.indexOf('--resume');
 const sessionId = resumeIndex > 0 ? process.argv[resumeIndex + 1] : FAKE_SESSION;
 
-if (prompt.startsWith('replay:')) {
+if (process.argv.includes('json')) {
+  // Commit message suggestion (--output-format json): echo a fixed message.
+  const failing = prompt.includes('FAIL-SUGGEST');
+  process.stdout.write(
+    `${JSON.stringify({ type: 'result', subtype: failing ? 'error' : 'success', is_error: failing, result: failing ? '' : '```\nfeat: fake suggestion\n```' })}\n`,
+  );
+  process.exit(0);
+} else if (prompt.startsWith('replay:')) {
   const lines = readFileSync(join(here, '..', 'fixtures', prompt.slice(7).trim()), 'utf8').split(
     '\n',
   );

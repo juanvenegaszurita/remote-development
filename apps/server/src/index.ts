@@ -2,6 +2,7 @@ import { mkdir } from 'node:fs/promises';
 import { TurnQueue } from './agent/queue.js';
 import { createRunner } from './agent/runner.js';
 import { createSessionService, type SessionService } from './agent/sessions.js';
+import { createCommitMessageSuggester } from './agent/suggest.js';
 import { buildApp } from './app.js';
 import { createAuth } from './auth/index.js';
 import { createCloudflareAccess } from './auth/cloudflare.js';
@@ -30,10 +31,14 @@ const auth = createAuth({
   cloudflare: cloudflare === undefined ? undefined : createCloudflareAccess(cloudflare),
 });
 const queue = new TurnQueue();
+const vault = new Vault(config.masterKey);
 const changes = createProjectChanges({
   db,
   paths,
   queue,
+  vault,
+  author: config.gitAuthor,
+  suggest: createCommitMessageSuggester(),
   onChanged: (projectId, diff) => sessions.broadcast(projectId, { type: 'diff_updated', diff }),
 });
 const sessions: SessionService = createSessionService({
@@ -59,7 +64,7 @@ const app = buildApp({
   changes,
   projects: createProjectService({
     db,
-    vault: new Vault(config.masterKey),
+    vault,
     paths,
     github: createGitHubClient(),
     bootstrap: (input) => bootstrapProject(input),

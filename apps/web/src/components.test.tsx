@@ -8,6 +8,7 @@ import { ToolCard } from './chat/ToolCard.js';
 import { ChatPanel } from './components/ChatPanel.js';
 import { ApiError } from './api.js';
 import { ChangesPanel } from './components/ChangesPanel.js';
+import { PublishButton } from './components/PublishButton.js';
 import { notifyDiff } from './projectEvents.js';
 
 afterEach(cleanup);
@@ -284,5 +285,116 @@ describe('ChangesPanel', () => {
     fireEvent.click(confirm);
     expect(await screen.findByText('Sin cambios')).toBeTruthy();
     expect(calls.find((c) => c.url.endsWith('/discard'))?.body).toEqual({ version: 'v1' });
+  });
+});
+
+describe('PublishButton', () => {
+  const project: ProjectDto = {
+    id: 'p1',
+    slug: 'tienda',
+    name: 'Tienda',
+    repoUrl: 'https://github.com/acme/tienda.git',
+    previewBranch: 'preview',
+    coolifyAppUuid: null,
+    workflowMode: 'chat',
+    status: 'ready',
+    statusDetail: null,
+    createdAt: '',
+  };
+  const diff = {
+    base: 'a'.repeat(40),
+    version: 'v7',
+    additions: 2,
+    deletions: 0,
+    files: [
+      {
+        path: 'a.txt',
+        oldPath: null,
+        status: 'modified',
+        additions: 2,
+        deletions: 0,
+        binary: false,
+        untracked: false,
+      },
+    ],
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('suggests a message, lets it be edited, and publishes the reviewed version', async () => {
+    const posts: { url: string; body: unknown }[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string, init?: RequestInit) => {
+        if (init?.method === 'POST') {
+          posts.push({ url, body: init.body ? JSON.parse(String(init.body)) : undefined });
+        }
+        const body = url.endsWith('/suggestion')
+          ? { message: 'feat: sugerido' }
+          : url.endsWith('/publish')
+            ? {
+                commit: 'b'.repeat(40),
+                branch: 'preview',
+                diff: { ...diff, version: 'v8', files: [], additions: 0 },
+              }
+            : diff;
+        return Promise.resolve(new Response(JSON.stringify(body)));
+      }),
+    );
+    render(<PublishButton project={project} />);
+    const open = await screen.findByRole('button', { name: 'Publicar' });
+    await waitFor(() => expect((open as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(open);
+    const box = screen.getByLabelText('Mensaje del commit');
+    await waitFor(() => expect((box as HTMLTextAreaElement).value).toBe('feat: sugerido'));
+    fireEvent.change(box, { target: { value: 'feat: editado' } });
+    const submit = screen.getAllByRole('button', { name: 'Publicar' }).at(-1);
+    if (!submit) throw new Error('no submit');
+    fireEvent.click(submit);
+    expect(
+      await screen.findByText(/Publicado en preview \(bbbbbbb\)/, { selector: 'p:not(.sr-only)' }),
+    ).toBeTruthy();
+    expect(posts.find((p) => p.url.endsWith('/publish'))?.body).toEqual({
+      version: 'v7',
+      message: 'feat: editado',
+    });
+    // The published diff is empty: nothing left to publish.
+    await waitFor(() =>
+      expect((screen.getByRole('button', { name: 'Publicar' }) as HTMLButtonElement).disabled).toBe(
+        true,
+      ),
+    );
+  });
+
+  it('is off without changes and keeps the dialog open with the server error', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) =>
+        Promise.resolve(
+          url.endsWith('/publish')
+            ? new Response(
+                JSON.stringify({ error: 'preview_diverged', message: 'La rama diverge.' }),
+                { status: 409 },
+              )
+            : url.endsWith('/suggestion')
+              ? new Response(JSON.stringify({ error: 'suggest_failed', message: 'x' }), {
+                  status: 502,
+                })
+              : new Response(JSON.stringify(diff)),
+        ),
+      ),
+    );
+    render(<PublishButton project={project} />);
+    const open = await screen.findByRole('button', { name: 'Publicar' });
+    await waitFor(() => expect((open as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(open);
+    const box = screen.getByLabelText('Mensaje del commit');
+    await waitFor(() => expect(screen.queryByText('Pidiendo una sugerencia a Claude…')).toBeNull());
+    expect((box as HTMLTextAreaElement).value).toBe('');
+    fireEvent.change(box, { target: { value: 'fix: algo' } });
+    const submit = screen.getAllByRole('button', { name: 'Publicar' }).at(-1);
+    if (!submit) throw new Error('no submit');
+    fireEvent.click(submit);
+    expect((await screen.findByRole('alert')).textContent).toBe('La rama diverge.');
+    expect(screen.getByRole('dialog')).toBeTruthy();
   });
 });

@@ -126,7 +126,7 @@ Cada mensaje del chat es un turno del CLI; el diff se calcula con git después d
 4. El backend parsea cada línea JSON y la reenvía a la PWA: texto parcial, uso de herramientas, permisos denegados y resultado final.
 5. Al terminar el turno, el backend ejecuta `git status` y `git diff` y envía el resumen de archivos cambiados al panel de diff.
 6. Revisas el diff en el celular. Si no te gusta, pides cambios en el chat o pulsas Descartar (`git restore`).
-7. Pulsas Publicar: el backend hace commit (mensaje sugerido por Claude) y `git push origin preview`.
+7. Pulsas Publicar: el backend hace commit (mensaje sugerido por Claude y editable) y empuja a la rama de preview desde un repo temporal limpio, solo fast-forward.
 8. El webhook de GitHub avisa a la app de Coolify de ese proyecto, que construye y despliega la rama `preview`.
 9. El backend consulta el estado del deploy en la API de Coolify y la PWA muestra el link a la preview.
 10. Cuando está bien, abres un PR de `preview` a `main` o haces merge desde la PWA.
@@ -210,7 +210,8 @@ devpod/
 | `GET /api/projects/:id/diff` | Archivos cambiados desde el último commit publicado (`base_commit`), con +/− por archivo |
 | `GET /api/projects/:id/diff/file?path=` | Diff unificado de un archivo de esa lista (recortado a 512 KB) |
 | `POST /api/projects/:id/discard` | Vuelve la carpeta al último commit publicado (también deshace commits de Claude). Recibe la `version` del diff revisado; 409 si cambió o si Claude está trabajando |
-| `POST /api/projects/:id/publish` | Commit y push al repo del proyecto |
+| `POST /api/projects/:id/publish` | Commit de lo pendiente y push a la rama de preview. Recibe la `version` del diff revisado y el mensaje; 409 si el diff cambió, si Claude está trabajando o si la rama en GitHub tiene commits que no están aquí (nunca fuerza) |
+| `POST /api/projects/:id/publish/suggestion` | Mensaje de commit sugerido por Claude (`claude -p` sin herramientas ni sesión) a partir del diff |
 | `GET /api/projects/:id/deploy` | Estado del último deploy en Coolify y URL |
 
 ### Eventos por WebSocket

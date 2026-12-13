@@ -110,6 +110,18 @@ describe('GET /api/projects/:id/diff', () => {
   });
 });
 
+describe('concurrent reads', () => {
+  it('several file diffs at once all answer (they wait for each other, not for a turn)', async () => {
+    for (const name of ['x.txt', 'y.txt', 'z.txt']) writeFileSync(join(dir, name), `${name}\n`);
+    const results = await Promise.all([
+      get('/api/projects/p1/diff'),
+      ...['x.txt', 'y.txt', 'z.txt'].map((n) => get(`/api/projects/p1/diff/file?path=${n}`)),
+      get('/api/projects/p1/diff'),
+    ]);
+    expect(results.map((r) => r.statusCode)).toEqual([200, 200, 200, 200, 200]);
+  });
+});
+
 describe('POST /api/projects/:id/discard', () => {
   const discard = (version: unknown) =>
     app.inject({ method: 'POST', url: '/api/projects/p1/discard', payload: { version } });
