@@ -13,6 +13,7 @@ import { DiffViewer } from './DiffViewer.js';
 import { EmptyState } from './EmptyState.js';
 import { Icon } from './Icon.js';
 import { repoName } from './PublishButton.js';
+import { SyncButton } from './SyncButton.js';
 
 const statusLabel: Record<FileChange['status'], [string, string]> = {
   added: ['A', 'text-emerald-400'],
@@ -36,9 +37,12 @@ const versionOf = (diff: DiffSummary) => diff.version;
 export function ChangesPanel({
   project,
   layout,
+  onOpenChat,
 }: {
   project: ProjectDto;
   layout: 'split' | 'unified';
+  /** Phone: show the chat where Claude merges what came from GitHub. */
+  onOpenChat?: (() => void) | undefined;
 }) {
   if (project.status !== 'ready') {
     return (
@@ -49,23 +53,55 @@ export function ChangesPanel({
       </Frame>
     );
   }
-  return <Changes project={project} layout={layout} />;
+  return <Changes project={project} layout={layout} onOpenChat={onOpenChat} />;
 }
 
-function Frame({ children, header }: { children: ReactNode; header?: ReactNode }) {
+interface Notice {
+  tone: 'ok' | 'error';
+  lines: string[];
+}
+
+function Frame({
+  children,
+  header,
+  notice,
+}: {
+  children: ReactNode;
+  header?: ReactNode;
+  notice?: Notice | null;
+}) {
   return (
     <section aria-label="Cambios" className="flex h-full min-h-0 flex-col">
-      <header className="flex min-h-12 items-center gap-2 border-b border-zinc-800 px-4 py-2">
+      <header className="flex min-h-12 flex-wrap items-center gap-2 border-b border-zinc-800 px-4 py-2">
         <h2 className="text-sm font-medium">Cambios</h2>
         {header}
       </header>
+      {notice && (
+        <div
+          role={notice.tone === 'error' ? 'alert' : 'status'}
+          className={`border-b border-zinc-800 px-4 py-2 text-xs ${notice.tone === 'error' ? 'text-red-300' : 'text-zinc-300'}`}
+        >
+          {notice.lines.map((line) => (
+            <p key={line}>{line}</p>
+          ))}
+        </div>
+      )}
       <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
     </section>
   );
 }
 
-function Changes({ project, layout }: { project: ProjectDto; layout: 'split' | 'unified' }) {
+function Changes({
+  project,
+  layout,
+  onOpenChat,
+}: {
+  project: ProjectDto;
+  layout: 'split' | 'unified';
+  onOpenChat?: (() => void) | undefined;
+}) {
   const { state, reload, discard } = useDiff(project.id);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const diff = state.status === 'ready' ? state.diff : null;
   /** What Discard would drop: every repo, or only `repo`. */
   const [confirming, setConfirming] = useState<{ diff: DiffSummary; repo?: RepoDiff } | null>(null);
@@ -127,11 +163,13 @@ function Changes({ project, layout }: { project: ProjectDto; layout: 'split' | '
           <span className="text-red-400">−{diff.deletions}</span>
         </span>
       )}
+      <span className="ml-auto" />
+      <SyncButton project={project} onOpenChat={onOpenChat} onResult={setNotice} />
       {diff && diff.files.length > 0 && (
         <button
           type="button"
           onClick={() => setConfirming({ diff })}
-          className="ml-auto flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm text-zinc-400 hover:bg-zinc-900 hover:text-red-300"
+          className="flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm text-zinc-400 hover:bg-zinc-900 hover:text-red-300"
         >
           <Icon name="undo" className="size-4" />
           Descartar
@@ -142,7 +180,7 @@ function Changes({ project, layout }: { project: ProjectDto; layout: 'split' | '
         onClick={reload}
         aria-label="Actualizar cambios"
         title="Actualizar"
-        className={`${diff && diff.files.length > 0 ? '' : 'ml-auto'} grid size-9 place-items-center rounded-lg text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100`}
+        className={`grid size-9 place-items-center rounded-lg text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100`}
       >
         <Icon name="refresh" className="size-4" />
       </button>
@@ -151,14 +189,14 @@ function Changes({ project, layout }: { project: ProjectDto; layout: 'split' | '
 
   if (state.status === 'loading') {
     return (
-      <Frame header={header}>
+      <Frame header={header} notice={notice}>
         <div className="h-full" aria-busy="true" />
       </Frame>
     );
   }
   if (state.status === 'error') {
     return (
-      <Frame header={header}>
+      <Frame header={header} notice={notice}>
         <EmptyState icon="diff" title="No se pudieron leer los cambios">
           {state.message}
         </EmptyState>
@@ -168,7 +206,7 @@ function Changes({ project, layout }: { project: ProjectDto; layout: 'split' | '
   const { diff: summary } = state;
   if (summary.files.length === 0) {
     return (
-      <Frame header={header}>
+      <Frame header={header} notice={notice}>
         <EmptyState icon="diff" title="Sin cambios">
           Aquí verás los archivos que Claude modifique desde la última publicación.
         </EmptyState>
@@ -196,7 +234,7 @@ function Changes({ project, layout }: { project: ProjectDto; layout: 'split' | '
   // Several repos: the files of each one under its folder, each with its own Discard.
   const groups = (summary.repos ?? []).filter((repo) => repo.files > 0);
   return (
-    <Frame header={header}>
+    <Frame header={header} notice={notice}>
       {dialog}
       {summary.repos
         ? groups.map((repo) => (

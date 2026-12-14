@@ -63,6 +63,13 @@ const changes = createProjectChanges({
   onPublished: (projectId, commit, repo) => deploy.watch(projectId, commit, repo),
   rebuildGraph: createGraphRebuilder(),
   onError: (error, context) => app.log.error({ err: error, context }, 'changes job failed'),
+  // Traer de GitHub: Claude merges in a conversation of its own (sessions is set below).
+  startTurn: (projectId, title, prompt, afterTurn) => {
+    const session = sessions.create(projectId, title);
+    const sent = sessions.send(session.id, prompt, { afterTurn: () => afterTurn() });
+    sent.done.catch((error: unknown) => app.log.error({ err: error }, 'merge turn failed'));
+    return session.id;
+  },
 });
 const push = createPushService({
   db,

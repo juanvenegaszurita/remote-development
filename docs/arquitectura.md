@@ -36,6 +36,8 @@ Cada proyecto tiene su carpeta, sus repos de GitHub (uno principal y, si quieres
 
 **Subir el código:** el botón Publicar empuja al repo de ese proyecto con su propio token, que se pasa a git solo durante clone, fetch y push (`GIT_ASKPASS`, en el entorno de ese proceso git). Claude nunca ve el token ni puede empujar por su cuenta.
 
+**Traer de GitHub:** si alguien sube commits a la rama de preview fuera del pod, Publicar se niega (solo fast-forward) y el botón Traer, en Cambios, los trae. Como en Publicar, la parte de red nunca corre en la carpeta del proyecto: un repo bare temporal hace el fetch desde la URL guardada en la base con el token por `GIT_ASKPASS`, la carpeta recibe los objetos de ese repo sin token y el servidor fija `origin/<rama>` al commit que trajo (comprobado). Si aquí no hay nada que falte en GitHub y no hay cambios sin commit, el servidor avanza la carpeta (fast-forward) y el diff parte de ese commit. Si los dos lados tienen commits, abre una conversación "Traer cambios de GitHub" donde Claude hace `git merge origin/<rama>` y resuelve los conflictos; el sandbox no sale a GitHub, así que Claude nunca hace `pull` ni `fetch`. Al terminar ese turno, si el commit de GitHub quedó en `HEAD`, el diff parte de él (lo fija el servidor con el commit que trajo, nunca con un ref que Claude pueda mover) y Publicar vuelve a ser fast-forward.
+
 **Aislamiento:** cada turno corre el CLI con la carpeta del proyecto como directorio de trabajo y reglas que bloquean leer fuera de ella. Para un aislamiento total, la fase 5 pasa a un contenedor por proyecto.
 
 ## Flujos de trabajo: chat libre o Spec-Driven
@@ -174,7 +176,7 @@ Cada mensaje del chat es un turno del CLI; el diff se calcula con git después d
 4. El backend parsea cada línea JSON y la reenvía a la PWA: texto parcial, uso de herramientas, permisos denegados y resultado final.
 5. Al terminar el turno, el backend ejecuta `git status` y `git diff` y envía el resumen de archivos cambiados al panel de diff.
 6. Revisas el diff en el celular. Si no te gusta, pides cambios en el chat o pulsas Descartar (`git restore`).
-7. Pulsas Publicar: el backend hace commit (mensaje sugerido por Claude y editable) y empuja a la rama de preview desde un repo temporal limpio, solo fast-forward.
+7. Pulsas Publicar: el backend hace commit (mensaje sugerido por Claude y editable) y empuja a la rama de preview desde un repo temporal limpio, solo fast-forward. Si la rama en GitHub tiene commits ajenos, pulsas Traer en Cambios y Claude los integra antes de volver a publicar.
 8. El webhook de GitHub avisa a la app de Coolify de ese proyecto, que construye y despliega la rama `preview`.
 9. El backend consulta el estado del deploy en la API de Coolify y la PWA muestra el link a la preview.
 10. Cuando está bien, abres un PR de `preview` a `main` o haces merge desde la PWA.
@@ -265,6 +267,7 @@ devpod/
 | `GET /api/projects/:id/diff/file?path=` | Diff unificado de un archivo de esa lista (recortado a 512 KB); la ruta es la de la lista, con la carpeta del repo si no es el principal |
 | `POST /api/projects/:id/discard` | Vuelve la carpeta al último commit publicado (también deshace commits de Claude). Recibe la `version` del diff revisado; 409 si cambió o si Claude está trabajando. Con `repo`, solo ese repo (y la `version` es la suya); las carpetas de los otros repos nunca se tocan |
 | `POST /api/projects/:id/publish` | Commit de lo pendiente y push a la rama de preview. Recibe la `version` del diff revisado y el mensaje; 409 si el diff cambió, si Claude está trabajando o si la rama en GitHub tiene commits que no están aquí (nunca fuerza). Con varios repos, hace commit con el mismo mensaje y push en cada repo con cambios (o solo en `repo`), cada uno con su token y a su rama, y responde `repos` con el resultado de cada uno: si uno falla, los demás quedan publicados. Si solo un repo tenía cambios, su error es la respuesta, como con un repo. Se niega (`nested_repo`) si el principal tiene agregada la carpeta de otro repo |
+| `POST /api/projects/:id/sync` | Traer de GitHub: lee la rama de preview de cada repo con su token desde un repo temporal limpio. Responde `repos` (por repo: `up_to_date`, `fast_forwarded`, `needs_merge`, `no_remote_branch` o `failed`, con el commit de GitHub y cuántos commits faltaban), `sessionId` (la conversación donde Claude hace el merge, si hizo falta) y el diff. 409 si Claude está trabajando; con un solo repo, un fallo al leer GitHub es la respuesta (`fetch_rejected` o `fetch_failed`) |
 | `GET /api/projects/:id/publishes` | Historial de publicaciones (las 50 últimas): repo y su carpeta, commit, mensaje, rama, resultado del push (con el motivo si falló) y último estado del deploy |
 | `POST /api/projects/:id/publish/suggestion` | Mensaje de commit sugerido por Claude (`claude -p` sin herramientas ni sesión) a partir del diff |
 | `GET /api/status` | Estado del pod para la PWA: fecha de vencimiento del token de Claude y días que faltan |

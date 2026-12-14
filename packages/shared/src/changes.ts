@@ -122,3 +122,33 @@ export const publishRecordSchema = z.object({
 export type PublishRecord = z.infer<typeof publishRecordSchema>;
 
 export const commitSuggestionSchema = z.object({ message: z.string() });
+
+/** What "Traer cambios de GitHub" found in one repo (F8-01). */
+export const repoSyncResultSchema = z.object({
+  repo: z.string(),
+  /** Its folder in the project: '' for the principal. */
+  path: z.string(),
+  branch: z.string(),
+  /**
+   * - no_remote_branch: GitHub has no such branch yet.
+   * - up_to_date: everything on GitHub was already here.
+   * - fast_forwarded: the folder moved to GitHub's commit (nothing local was missing there).
+   * - needs_merge: both sides have commits: Claude merges them in a chat turn.
+   * - failed: GitHub could not be read (`error` says why, without the token).
+   */
+  status: z.enum(['no_remote_branch', 'up_to_date', 'fast_forwarded', 'needs_merge', 'failed']),
+  /** GitHub's commit, when it was read. */
+  upstream: z.string().nullable(),
+  /** Commits on GitHub that were missing here. */
+  behind: z.number().int().nonnegative(),
+  error: z.string().nullable(),
+});
+export type RepoSyncResult = z.infer<typeof repoSyncResultSchema>;
+
+export const syncResultSchema = z.object({
+  repos: z.array(repoSyncResultSchema),
+  /** The conversation where Claude merges (needs_merge), or null when none was needed. */
+  sessionId: z.string().nullable(),
+  diff: diffSummarySchema,
+});
+export type SyncResult = z.infer<typeof syncResultSchema>;

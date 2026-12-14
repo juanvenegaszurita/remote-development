@@ -184,7 +184,14 @@ export function MobileLayout(props: LayoutProps) {
             onRemoveFailed={props.removeFailedProject}
           />
         ) : route.tab === 'changes' ? (
-          <ChangesPanel key={project.id} project={project} layout="unified" />
+          <ChangesPanel
+            key={project.id}
+            project={project}
+            layout="unified"
+            onOpenChat={() =>
+              props.navigate({ name: 'project', projectId: route.projectId, tab: 'chat' })
+            }
+          />
         ) : route.tab === 'specs' ? (
           <SpecPanel
             key={project.id}

@@ -11,10 +11,13 @@ import {
   type FileDiff,
   type PublishRecord,
   type RepoPublishResult,
+  type RepoSyncResult,
+  type SyncResult,
 } from '@devpod/shared';
 import type { TurnQueue } from '../agent/queue.js';
 import { DiffError, diffSummary, discardChanges, fileDiff } from '../git/diff.js';
 import { openProjectGit, UnsafeRepoError } from '../git/project.js';
+import { containsCommit, fetchUpstream, SyncError } from '../git/sync.js';
 import type { ProjectPaths } from './paths.js';
 import { createRepoStore, type WorkspaceRepo } from './repos.js';
 
@@ -72,6 +75,13 @@ export interface ProjectChanges {
     diff: DiffSummary;
     repos?: RepoPublishResult[];
   }>;
+  /**
+   * Brings each repo's preview branch from GitHub (F8-01). What applies by itself (nothing
+   * local missing on GitHub) is applied here; when both sides have commits, a chat turn
+   * asks Claude to merge `origin/<branch>` and solve the conflicts. When only one repo
+   * could be read, its failure is thrown.
+   */
+  sync(projectId: string): Promise<SyncResult>;
   /** A commit message Claude suggests for the current changes. */
   suggestMessage(projectId: string): Promise<string>;
   /** The project's publishes, newest first (failed ones too). */
@@ -118,7 +128,54 @@ export interface ProjectChangesDeps {
    */
   rebuildGraph?: (projectDir: string) => Promise<void>;
   onError?: (error: unknown, context: string) => void;
+  /**
+   * Starts a conversation of the project with `prompt` as its first message; `afterTurn`
+   * runs in the queue slot when Claude finishes. Returns the session id.
+   */
+  startTurn?: (
+    projectId: string,
+    title: string,
+    prompt: string,
+    afterTurn: () => Promise<void>,
+  ) => string;
 }
+
+/** A repo whose GitHub branch Claude has to merge. */
+export interface PendingMerge {
+  /** '' for the principal. */
+  path: string;
+  branch: string;
+  behind: number;
+}
+
+/** The message that asks Claude to merge GitHub's commits (Spanish, like the chat). */
+export function mergePrompt(merges: readonly PendingMerge[]): string {
+  const lines = merges.map((m) => {
+    const where =
+      m.path === ''
+        ? 'En la carpeta del proyecto (repo principal)'
+        : `En el repo de la carpeta \`${m.path}/\``;
+    const commits = m.behind === 1 ? '1 commit nuevo' : `${m.behind} commits nuevos`;
+    return `- ${where}: \`git merge --no-edit origin/${m.branch}\` (${commits} en GitHub).`;
+  });
+  return [
+    'Traje de GitHub la rama de preview y no se puede aplicar sola: en GitHub hay commits que no están aquí y aquí hay trabajo que no está en GitHub.',
+    '',
+    ...lines,
+    '',
+    'Para cada uno:',
+    '1. Si hay cambios sin commit que impidan el merge, haz commit de ellos primero.',
+    '2. Haz el merge. Si hay conflictos, resuélvelos entendiendo qué buscaba cada lado (conserva los dos cuando se pueda), quita todos los marcadores de conflicto y termina con `git add` y `git commit --no-edit`.',
+    '3. Corre los tests o el build del proyecto si los tiene.',
+    '',
+    'No hagas push ni uses `git pull` o `git fetch`: GitHub no es accesible desde aquí y su rama ya está en `origin/`. Al final resume qué conflictos hubo, cómo los resolviste y si alguno necesita que yo decida.',
+  ].join('\n');
+}
+
+const SYNC_FAILURE_TEXT: Record<SyncError['code'], string> = {
+  fetch_rejected: 'GitHub no dejó leer el repo (¿token sin acceso?)',
+  fetch_failed: 'No se pudo leer la rama en GitHub',
+};
 
 interface ProjectRow {
   slug: string;
@@ -309,17 +366,19 @@ export function createProjectChanges(deps: ProjectChangesDeps): ProjectChanges {
   /** Why a repo failed to publish, for the history and the PWA: Spanish, no token. */
   function failureText(error: unknown, secrets: string[]): string {
     const detail =
-      error instanceof PublishError
-        ? `${FAILURE_TEXT[error.code]}${
-            error.code === 'push_failed' || error.code === 'push_rejected'
-              ? `: ${redact(error.message, secrets)}`
-              : ''
-          }`
-        : error instanceof ChangesError
-          ? (OTHER_FAILURE_TEXT[error.code] ?? 'Error')
-          : error instanceof Error
-            ? redact(error.message, secrets)
-            : 'error';
+      error instanceof SyncError
+        ? `${SYNC_FAILURE_TEXT[error.code]}${error.message ? `: ${redact(error.message, secrets)}` : ''}`
+        : error instanceof PublishError
+          ? `${FAILURE_TEXT[error.code]}${
+              error.code === 'push_failed' || error.code === 'push_rejected'
+                ? `: ${redact(error.message, secrets)}`
+                : ''
+            }`
+          : error instanceof ChangesError
+            ? (OTHER_FAILURE_TEXT[error.code] ?? 'Error')
+            : error instanceof Error
+              ? redact(error.message, secrets)
+              : 'error';
     return detail.slice(0, 1000);
   }
 
@@ -494,6 +553,96 @@ export function createProjectChanges(deps: ProjectChangesDeps): ProjectChanges {
         diff: outcome.diff,
         ...(outcome.several ? { repos: outcome.results } : {}),
       };
+    },
+
+    async sync(projectId) {
+      const p = mustReady(projectId);
+      if (!deps.vault || !store.get(projectId, MAIN_REPO_ID)) {
+        throw new ChangesError('publish_unavailable', 'no token to read GitHub');
+      }
+      const outcome = await exclusive(projectId, async () => {
+        const results: RepoSyncResult[] = [];
+        const merges: (PendingMerge & { repoId: string; dir: string; upstream: string })[] = [];
+        let lastError: unknown;
+        for (const repo of store.list(projectId)) {
+          if (!repo.principal && repo.status !== 'ready') continue;
+          const branch = repo.previewBranch;
+          const secrets: string[] = [];
+          try {
+            const dir = repo.principal ? p.dir : await p.resolve(repo.path);
+            let token: string;
+            try {
+              token = store.token(projectId, repo.id);
+            } catch {
+              throw new ChangesError('publish_unavailable', 'the repo has no token');
+            }
+            secrets.push(token);
+            const found = await fetchUpstream({ dir, remoteUrl: repo.repoUrl, branch, token });
+            const { upstream } = found;
+            // GitHub's commit is all here: the diff starts there, so it shows only what
+            // GitHub lacks (the server fetched it: Claude cannot pick this base).
+            if (
+              upstream !== null &&
+              (found.status === 'up_to_date' || found.status === 'fast_forwarded') &&
+              repo.baseCommit !== upstream
+            ) {
+              store.setBase(projectId, repo.id, upstream);
+            }
+            if (found.status === 'needs_merge' && upstream !== null) {
+              merges.push({
+                repoId: repo.id,
+                dir,
+                upstream,
+                path: repo.path,
+                branch,
+                behind: found.behind,
+              });
+            }
+            results.push({
+              repo: repo.id,
+              path: repo.path,
+              branch,
+              status: found.status,
+              upstream,
+              behind: found.behind,
+              error: null,
+            });
+          } catch (error) {
+            lastError = translate(error);
+            results.push({
+              repo: repo.id,
+              path: repo.path,
+              branch,
+              status: 'failed',
+              upstream: null,
+              behind: 0,
+              error: failureText(lastError, secrets),
+            });
+          }
+        }
+        if (results.length === 1 && lastError !== undefined) throw lastError;
+        return { results, merges, diff: await measure(projectId) };
+      });
+      deps.onChanged?.(projectId, outcome.diff);
+      let sessionId: string | null = null;
+      const { startTurn } = deps;
+      if (outcome.merges.length > 0 && startTurn) {
+        const { merges } = outcome;
+        sessionId = startTurn(
+          projectId,
+          'Traer cambios de GitHub',
+          mergePrompt(merges),
+          async () => {
+            // Claude merged: GitHub's commit is in HEAD, so the diff starts there.
+            for (const merge of merges) {
+              if (await containsCommit(merge.dir, merge.upstream)) {
+                store.setBase(projectId, merge.repoId, merge.upstream);
+              }
+            }
+          },
+        );
+      }
+      return { repos: outcome.results, sessionId, diff: outcome.diff };
     },
 
     history(projectId, limit = 50) {

@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { publishInputSchema } from '@devpod/shared';
 import { PublishError, type PublishErrorCode } from '../git/publish.js';
+import { SyncError, type SyncErrorCode } from '../git/sync.js';
 import { PathError } from '../projects/paths.js';
 import { ChangesError, type ChangesErrorCode, type ProjectChanges } from '../projects/changes.js';
 
@@ -41,7 +42,7 @@ const publishMessages: Record<PublishErrorCode, [number, string]> = {
   invalid_message: [400, 'El mensaje del commit está vacío o es demasiado largo.'],
   preview_diverged: [
     409,
-    'La rama de preview (o la de la feature) en GitHub tiene commits que no están aquí. No se forzó el push: revisa la rama en GitHub.',
+    'La rama de preview (o la de la feature) en GitHub tiene commits que no están aquí. No se forzó el push: usa «Traer de GitHub» en Cambios y vuelve a publicar.',
   ],
   push_rejected: [
     422,
@@ -53,7 +54,19 @@ const publishMessages: Record<PublishErrorCode, [number, string]> = {
   ],
 };
 
+const syncMessages: Record<SyncErrorCode, [number, string]> = {
+  fetch_rejected: [
+    422,
+    'GitHub no dejó leer el repo (¿token sin acceso o repo inexistente?). No se cambió nada.',
+  ],
+  fetch_failed: [502, 'No se pudo leer la rama en GitHub. No se cambió nada; puedes reintentar.'],
+};
+
 export function sendChangesError(reply: FastifyReply, error: unknown): FastifyReply {
+  if (error instanceof SyncError) {
+    const [status, message] = syncMessages[error.code];
+    return reply.code(status).send({ error: error.code, message });
+  }
   if (error instanceof PublishError) {
     const [status, message] = publishMessages[error.code];
     return reply.code(status).send({ error: error.code, message });
@@ -122,6 +135,14 @@ export function registerChangesRoutes(app: FastifyInstance, changes: ProjectChan
     }
     try {
       return await changes.publish(request.params.id, body.data);
+    } catch (error) {
+      return sendChangesError(reply, error);
+    }
+  });
+
+  app.post<{ Params: { id: string } }>('/api/projects/:id/sync', async (request, reply) => {
+    try {
+      return await changes.sync(request.params.id);
     } catch (error) {
       return sendChangesError(reply, error);
     }
