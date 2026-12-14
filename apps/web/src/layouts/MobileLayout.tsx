@@ -88,10 +88,10 @@ export function MobileLayout(props: LayoutProps) {
           >
             <Icon name="back" />
           </button>
-          <h1 className="flex h-14 items-center font-semibold">Agentes</h1>
+          <h1 className="flex h-14 items-center font-semibold">Agentes y orquestaciones</h1>
         </header>
         <main className="pb-safe min-h-0 flex-1">
-          <AgentsPage />
+          <AgentsPage tab={route.tab} navigate={props.navigate} />
         </main>
       </div>
     );

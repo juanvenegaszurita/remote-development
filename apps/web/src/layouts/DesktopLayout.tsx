@@ -110,7 +110,7 @@ export function DesktopLayout(props: LayoutProps) {
 
       {props.route.name === 'agents' ? (
         <main className="col-span-2 min-h-0">
-          <AgentsPage />
+          <AgentsPage tab={props.route.tab} navigate={props.navigate} />
         </main>
       ) : (
         <>

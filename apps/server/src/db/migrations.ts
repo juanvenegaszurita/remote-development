@@ -220,4 +220,36 @@ export const migrations: readonly Migration[] = [
       );
     `,
   },
+  {
+    id: 10,
+    name: 'orchestrations',
+    // Orchestrations of global agents as Mermaid flowcharts, and their runs (F10-02).
+    sql: `
+      CREATE TABLE orchestrations (
+        id          TEXT PRIMARY KEY,
+        name        TEXT NOT NULL UNIQUE,
+        description TEXT NOT NULL DEFAULT '',
+        source      TEXT NOT NULL,
+        created_at  TEXT NOT NULL DEFAULT ${now},
+        updated_at  TEXT NOT NULL DEFAULT ${now}
+      );
+
+      CREATE TABLE orchestration_runs (
+        id               TEXT PRIMARY KEY,
+        orchestration_id TEXT REFERENCES orchestrations(id) ON DELETE SET NULL,
+        project_id       TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        session_id       TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+        name             TEXT NOT NULL,
+        source           TEXT NOT NULL,
+        task             TEXT NOT NULL,
+        status           TEXT NOT NULL
+                           CHECK (status IN ('running', 'completed', 'failed', 'stopped')),
+        steps            TEXT NOT NULL,
+        error            TEXT,
+        created_at       TEXT NOT NULL DEFAULT ${now},
+        updated_at       TEXT NOT NULL DEFAULT ${now}
+      );
+      CREATE INDEX orchestration_runs_project_idx ON orchestration_runs (project_id, created_at);
+    `,
+  },
 ];

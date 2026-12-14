@@ -13,6 +13,8 @@ const TABLES = [
   'auth_sessions',
   'credentials',
   'messages',
+  'orchestration_runs',
+  'orchestrations',
   'project_repos',
   'projects',
   'publishes',

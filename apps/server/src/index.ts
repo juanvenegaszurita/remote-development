@@ -19,6 +19,7 @@ import { openDatabase } from './db/index.js';
 import { bootstrapProject } from './projects/bootstrap.js';
 import { createProjectChanges } from './projects/changes.js';
 import { createAgentStore } from './agents/store.js';
+import { createOrchestrationEngine } from './orchestrations/engine.js';
 import { createProjectPaths } from './projects/paths.js';
 import { createProjectService } from './projects/service.js';
 import { createRepoService } from './projects/repoService.js';
@@ -143,6 +144,12 @@ const repos = createRepoService({
   queue,
   onAppChanged: (projectId, repoId) => appChanged(projectId, repoId),
 });
+const orchestrations = createOrchestrationEngine({
+  db,
+  sessions,
+  agents,
+  onError: (error, context) => app.log.error({ err: error, context }, 'orchestration failed'),
+});
 const app = buildApp({
   trustProxyHops: config.trustProxyHops,
   logger: true,
@@ -151,6 +158,7 @@ const app = buildApp({
   sessions,
   changes,
   agents,
+  orchestrations,
   deploy,
   workflows,
   push,

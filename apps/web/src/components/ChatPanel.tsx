@@ -6,6 +6,7 @@ import { Composer } from '../chat/Composer.js';
 import { useProjectSession } from '../hooks/useProjectSession.js';
 import { useSession } from '../hooks/useSession.js';
 import { ConversationPicker } from './ConversationPicker.js';
+import { OrchestrateButton, OrchestrationBanner, useSessionRun } from './OrchestrationRun.js';
 import { EmptyState } from './EmptyState.js';
 
 export function ChatPanel({
@@ -88,6 +89,7 @@ function Chat({ project }: { project: ProjectDto }) {
   const running = state.runningTurnId !== null;
   const queuedCount = Object.keys(state.queued).length;
   const { reloadList } = conversation;
+  const orchestration = useSessionRun(project.id, sessionId, state.runningTurnId);
 
   // A turn starting or ending changes the list: titles, activity, who is working.
   useEffect(() => {
@@ -142,6 +144,7 @@ function Chat({ project }: { project: ProjectDto }) {
           onRemove={conversation.remove}
           onOpen={() => void reloadList()}
         />
+        <OrchestrateButton project={project} />
         <span
           className="flex shrink-0 items-center gap-1.5 px-2 text-xs text-zinc-500"
           title={
@@ -170,6 +173,10 @@ function Chat({ project }: { project: ProjectDto }) {
           )}
         </span>
       </div>
+
+      {orchestration.run && (
+        <OrchestrationBanner run={orchestration.run} onChanged={orchestration.reload} />
+      )}
 
       <div className="min-h-0 flex-1">
         {conversation.state.status === 'loading' ? null : empty && !running ? (
