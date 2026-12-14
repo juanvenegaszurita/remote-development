@@ -2,6 +2,7 @@ import { MAIN_REPO_ID } from '@devpod/shared';
 import { mkdir } from 'node:fs/promises';
 import { TurnQueue } from './agent/queue.js';
 import { createRunner } from './agent/runner.js';
+import { createDevTools } from './devtools/turn.js';
 import { createSessionService, type SessionService } from './agent/sessions.js';
 import { createCommitMessageSuggester } from './agent/suggest.js';
 import { buildApp } from './app.js';
@@ -75,7 +76,7 @@ const projectName = db.prepare<[string], { name: string }>(
 const sessions: SessionService = createSessionService({
   db,
   paths,
-  runner: createRunner(),
+  runner: createRunner(config.devTools ? { devTools: createDevTools(config.devTools) } : {}),
   queue,
   // After each turn, every open chat of the project gets the new diff.
   afterTurn: async (projectId) => {

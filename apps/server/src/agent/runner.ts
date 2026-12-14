@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { isAbsolute } from 'node:path';
 import type { StreamEvent } from '@devpod/shared';
 import { redact } from '../git/exec.js';
+import type { DevTools, TurnTools } from '../devtools/turn.js';
 import { LineBuffer, StreamParser, type ParserWarning } from './parser.js';
 
 /**
@@ -38,7 +39,11 @@ export function claudeEnv(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isClaudeSessionId = (value: string): boolean => SESSION_ID.test(value);
 
-export function claudeArgs(projectDir: string, resumeSessionId?: string): string[] {
+export function claudeArgs(
+  projectDir: string,
+  resumeSessionId?: string,
+  extra: readonly string[] = [],
+): string[] {
   if (resumeSessionId !== undefined && !isClaudeSessionId(resumeSessionId)) {
     throw new Error('resume session id must be a UUID');
   }
@@ -54,6 +59,7 @@ export function claudeArgs(projectDir: string, resumeSessionId?: string): string
     'acceptEdits',
     '--settings',
     JSON.stringify(settings),
+    ...extra,
     ...(resumeSessionId ? ['--resume', resumeSessionId] : []),
   ];
 }
@@ -96,6 +102,8 @@ export interface RunnerOptions {
   killGraceMs?: number;
   /** A turn longer than this is stopped. */
   maxTurnMs?: number;
+  /** Test tools for each turn (F7): MCP servers for the apps and the browser. */
+  devTools?: DevTools;
 }
 
 export interface Runner {
@@ -160,9 +168,16 @@ export function createRunner(options: RunnerOptions = {}): Runner {
       let result: TurnOutcome['result'] = null;
       const timers: NodeJS.Timeout[] = [];
 
+      let tools: TurnTools | null = null;
+      try {
+        tools = options.devTools?.prepare(projectDir) ?? null;
+      } catch {
+        // Without its test tools the turn still runs.
+        tools = null;
+      }
       const child: ChildProcess = spawn(
         file,
-        [...prefix, ...claudeArgs(projectDir, resumeSessionId)],
+        [...prefix, ...claudeArgs(projectDir, resumeSessionId, tools?.args ?? [])],
         {
           cwd: projectDir,
           env: claudeEnv(env),
@@ -228,6 +243,11 @@ export function createRunner(options: RunnerOptions = {}): Runner {
         child.on('exit', () => reapGroup(child.pid, killGraceMs));
         child.on('close', (exitCode, signal) => {
           for (const timer of timers) clearTimeout(timer);
+          try {
+            tools?.cleanup();
+          } catch {
+            // A folder of /tmp left behind is harmless.
+          }
           lines.flush().forEach(emit);
           const status: TurnStatus = sandboxBroken
             ? 'sandbox_unavailable'

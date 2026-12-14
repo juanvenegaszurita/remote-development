@@ -209,3 +209,48 @@ describe('runTurn', () => {
     ).toThrow(/absolute/);
   });
 });
+
+describe('test tools of a turn (F7)', () => {
+  it('passes only DevPod MCP servers and the instruction, and removes the turn folder', async () => {
+    const { createDevTools } = await import('../src/devtools/turn.js');
+    const folders: string[] = [];
+    const tools = createDevTools({
+      browser: { playwrightMcp: '/opt/pw/cli.js', browsersPath: '/opt/ms-playwright' },
+      tmp: dir,
+    });
+    const devTools = {
+      prepare(projectDir: string) {
+        const prepared = tools.prepare(projectDir);
+        const config = prepared.args[prepared.args.indexOf('--mcp-config') + 1] ?? '';
+        const run = /--run","([^"]+)"/.exec(config)?.[1];
+        if (run) folders.push(run);
+        return prepared;
+      },
+    };
+    const { outcome } = await run('hola', { devTools }, '11111111-2222-3333-4444-555555555555');
+    expect(outcome.status).toBe('completed');
+    const { argv } = call();
+    const config = JSON.parse(argv[argv.indexOf('--mcp-config') + 1] ?? '{}') as {
+      mcpServers: Record<string, { command: string; args: string[] }>;
+    };
+    expect(Object.keys(config.mcpServers)).toEqual(['devpod', 'browser']);
+    expect(argv).toContain('--strict-mcp-config');
+    expect(argv[argv.indexOf('--append-system-prompt') + 1]).toContain('mcp__devpod__app_start');
+    // --resume still closes the arguments, after the tools.
+    expect(argv.indexOf('--resume')).toBeGreaterThan(argv.indexOf('--strict-mcp-config'));
+    const browser = config.mcpServers['browser'];
+    expect(browser?.command).toBe('bwrap');
+    expect(browser?.args).toContain('--unshare-all');
+    expect(browser?.args).not.toContain('--share-net');
+    expect(browser?.args.at(-1)).toBe('/opt/pw/cli.js');
+    expect(browser?.args.join(' ')).toContain('UNIX-CONNECT:/run/devpod/4509.sock');
+    // The turn folder is gone once the CLI exits.
+    expect(folders).toHaveLength(1);
+    expect(existsSync(folders[0] ?? '')).toBe(false);
+  });
+
+  it('a turn without test tools passes no MCP configuration', async () => {
+    await run('hola');
+    expect(call().argv).not.toContain('--mcp-config');
+  });
+});

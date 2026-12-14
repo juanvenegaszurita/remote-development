@@ -21,7 +21,9 @@
       "Bash(npx eslint*)",
       "Bash(npx tsc*)",
       "Bash(pytest*)",
-      "Bash(uv run pytest*)"
+      "Bash(uv run pytest*)",
+      "mcp__devpod",
+      "mcp__browser"
     ],
     "deny": [
       "Bash(git push*)",
@@ -35,7 +37,8 @@
       "Read(//workspace/data/**)",
       "Read(//home/dev/.claude/**)",
       "Read(//proc/**)",
-      "Edit(//workspace/data/**)"
+      "Edit(//workspace/data/**)",
+      "mcp__browser__browser_run_code_unsafe"
     ]
   },
   "sandbox": {

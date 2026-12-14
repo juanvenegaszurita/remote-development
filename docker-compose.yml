@@ -17,9 +17,12 @@ services:
       - claude-home:/home/dev/.claude
     # bubblewrap (Claude Code sandbox) needs user namespaces (blocked by Docker's default seccomp)
     # and mount operations (blocked by the docker-default AppArmor profile on hosts that use it).
+    # The app and browser sandboxes (F7) mount their own /proc, which Docker's masked /proc
+    # paths forbid: systempaths=unconfined lifts that mask.
     security_opt:
       - seccomp=unconfined
       - apparmor=unconfined
+      - systempaths=unconfined
     environment:
       PORT: '3000'
       CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}

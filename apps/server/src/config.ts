@@ -41,6 +41,13 @@ const envSchema = z
         'CLAUDE_TOKEN_EXPIRES_AT is not a real date',
       )
       .optional(),
+    /** Test tools for Claude (F7): apps in a sandbox and, with the next two, a browser. */
+    DEVPOD_DEV_TOOLS: z.enum(['on', 'off']).default('off'),
+    /** cli.js of @playwright/mcp; absent, no browser. */
+    PLAYWRIGHT_MCP_CLI: z.string().startsWith('/').optional(),
+    PLAYWRIGHT_BROWSERS_PATH: z.string().startsWith('/').optional(),
+    /** mise's data folder (runtimes per project, F7-04); absent, no runtimes. */
+    MISE_DATA_DIR: z.string().startsWith('/').optional(),
   })
   .refine((env) => env.APP_PASSWORD !== undefined || env.CF_ACCESS_AUD !== undefined, {
     message: 'Set APP_PASSWORD or CF_ACCESS_AUD: the API never runs without an access layer',
@@ -68,6 +75,11 @@ export interface Config {
   claudeTokenExpiresAt?: string;
   /** Absent: deploy status shows as not configured. */
   coolify?: { url: string; token: string };
+  /** Absent: Claude gets no test tools. */
+  devTools?: {
+    browser?: { playwrightMcp: string; browsersPath: string };
+    miseDataDir?: string;
+  };
   /** At least one is set; with both, a request must pass both. */
   access: {
     password?: string;
@@ -98,6 +110,21 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     ...(parsed.COOLIFY_API_URL === undefined || parsed.COOLIFY_API_TOKEN === undefined
       ? {}
       : { coolify: { url: parsed.COOLIFY_API_URL, token: parsed.COOLIFY_API_TOKEN } }),
+    ...(parsed.DEVPOD_DEV_TOOLS === 'off'
+      ? {}
+      : {
+          devTools: {
+            ...(parsed.PLAYWRIGHT_MCP_CLI && parsed.PLAYWRIGHT_BROWSERS_PATH
+              ? {
+                  browser: {
+                    playwrightMcp: parsed.PLAYWRIGHT_MCP_CLI,
+                    browsersPath: parsed.PLAYWRIGHT_BROWSERS_PATH,
+                  },
+                }
+              : {}),
+            ...(parsed.MISE_DATA_DIR ? { miseDataDir: parsed.MISE_DATA_DIR } : {}),
+          },
+        }),
     access: {
       ...(parsed.APP_PASSWORD === undefined ? {} : { password: parsed.APP_PASSWORD }),
       ...(parsed.CF_ACCESS_AUD === undefined || parsed.CF_ACCESS_TEAM_DOMAIN === undefined
