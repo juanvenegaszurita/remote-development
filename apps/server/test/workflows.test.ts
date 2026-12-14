@@ -21,7 +21,7 @@ import {
   WorkflowError,
   type WorkflowEngine,
 } from '../src/workflows/engine.js';
-import { loadWorkflowPhases, WORKFLOW_FILE } from '../src/workflows/config.js';
+import { availableCommands, loadWorkflowPhases, WORKFLOW_FILE } from '../src/workflows/config.js';
 import { SPECKIT_PHASES, type SpecKitRunner } from '../src/workflows/speckit.js';
 
 const author = { name: 'DevPod Test', email: 'devpod@test' };
@@ -433,6 +433,13 @@ describe('devpod.workflow.json', () => {
         ],
       }),
     );
+    // Missing commands are refused when the feature starts.
+    await expect(engine.start('p1', DESCRIPTION)).rejects.toMatchObject({
+      code: 'invalid_config',
+      message: expect.stringMatching(/\/disenar, que no está/),
+    });
+    write(dir, '.claude/commands/disenar.md', 'Diseña: $ARGUMENTS\n');
+    write(dir, '.claude/skills/construir/SKILL.md', '# construir\n');
     const loaded = await loadWorkflowPhases(resolveIn('alpha'));
     expect(loaded.usesSpecKit).toBe(false);
     expect(loaded.phases[0]).toMatchObject({ optional: false, once: false, tasks: null });
@@ -487,6 +494,17 @@ describe('devpod.workflow.json', () => {
     expect(error).toMatchObject({ code: 'invalid_config' });
     expect((error as Error).message).toMatch(message);
     expect(prompts).toEqual([]);
+  });
+
+  it('finds commands in subfolders, skills, and the pod user’s ~/.claude', async () => {
+    const dir = addProject('p1', 'alpha');
+    write(dir, '.claude/commands/front/componente.md', 'x');
+    write(dir, '.claude/skills/revisar/SKILL.md', 'x');
+    write(dir, '.claude/skills/sin-skill/README.md', 'x');
+    const home = join(root, 'home');
+    write(home, '.claude/commands/global.md', 'x');
+    const names = await availableCommands(resolveIn('alpha'), home);
+    expect([...names].sort()).toEqual(['componente', 'front:componente', 'global', 'revisar']);
   });
 
   it('refuses a workflow file that is a symlink out of the project', async () => {

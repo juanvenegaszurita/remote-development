@@ -64,7 +64,23 @@ Los nombres de comandos y rutas cambian entre versiones de Spec Kit (hasta la 1.
 - **Preguntas de Claude:** en `-p` no hay diálogo interactivo, así que las dudas de `/speckit-clarify` llegan como texto y las respondes en el chat.
 - **Una rama por feature:** cada especificación tiene su rama, con el nombre de la carpeta que crea Spec Kit (`001-nombre`). El trabajo sigue en la carpeta del proyecto (no se cambia de rama local) y Publicar empuja el mismo commit a `preview` y a la rama de la feature en un solo push atómico, solo fast-forward.
 - **Implementación por tarea:** puedes ejecutar todo `tasks.md` o una tarea a la vez, con un commit por tarea y su diff.
-- **Flujos propios:** un archivo `devpod.workflow.json` en el proyecto define las fases y el comando de cada una, para usar comandos tuyos de `.claude/commands/` en vez de Spec Kit.
+- **Flujos propios:** un archivo `devpod.workflow.json` en el proyecto define las fases y el comando de cada una, para usar comandos tuyos de `.claude/commands/` (o skills de `.claude/skills/`) en vez de Spec Kit. Al iniciar una feature el servidor comprueba que cada comando existe (en el proyecto o en `~/.claude` del pod) y, si no, la rechaza diciendo cuál falta. Ejemplo:
+
+```json
+{
+  "phases": [
+    { "id": "design", "name": "Diseño", "prompt": "/disenar {description}", "artifact": "docs/design.md" },
+    { "id": "review", "name": "Revisión", "prompt": "/revisar-diseno", "optional": true },
+    {
+      "id": "build",
+      "name": "Construcción",
+      "prompt": "/construir",
+      "artifact": "docs/tasks.md",
+      "tasks": { "prompt": "/construir solo la tarea {task}", "file": "docs/tasks.md" }
+    }
+  ]
+}
+```
 
 **En la interfaz:** el proyecto Spec-Driven muestra un stepper de fases y un panel Specs con el artefacto de la fase actual. En escritorio va en la columna derecha junto al diff; en el celular es una pestaña más.
 

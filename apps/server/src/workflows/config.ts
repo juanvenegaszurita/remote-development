@@ -1,4 +1,6 @@
-import { readFile, stat } from 'node:fs/promises';
+import { readdir, readFile, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join, relative, sep } from 'node:path';
 import { workflowConfigSchema, type WorkflowPhase } from '@devpod/shared';
 import { SPECKIT_PHASES } from './speckit.js';
 
@@ -8,6 +10,56 @@ const MAX_BYTES = 64 * 1024;
 
 export class WorkflowConfigError extends Error {
   override name = 'WorkflowConfigError';
+}
+
+/** The command a prompt starts with: `/speckit-plan …` → `speckit-plan`. */
+export function commandOf(prompt: string): string {
+  return /^\/([^\s]+)/.exec(prompt)?.[1] ?? '';
+}
+
+/** Spec Kit's skills: installed before the first phase runs, so not there yet when starting. */
+const isSpecKit = (name: string) => name.startsWith('speckit-');
+
+/**
+ * Slash commands Claude Code finds for this project: `.claude/commands/**.md` (a file in a
+ * subfolder answers to its name and to `folder:name`) and `.claude/skills/<name>/SKILL.md`,
+ * in the project and in the pod user's ~/.claude. Only names are read, never contents.
+ */
+export async function availableCommands(
+  resolve: (relativePath: string) => Promise<string>,
+  home: string = homedir(),
+): Promise<Set<string>> {
+  const names = new Set<string>();
+  const roots = [
+    {
+      commands: await resolve('.claude/commands').catch(() => null),
+      skills: await resolve('.claude/skills').catch(() => null),
+    },
+    { commands: join(home, '.claude', 'commands'), skills: join(home, '.claude', 'skills') },
+  ];
+  for (const root of roots) {
+    if (root.commands) {
+      const entries = await readdir(root.commands, { recursive: true, withFileTypes: true }).catch(
+        () => [],
+      );
+      for (const entry of entries.slice(0, 2000)) {
+        if (!entry.isFile() || !entry.name.endsWith('.md')) continue;
+        const name = entry.name.slice(0, -'.md'.length);
+        names.add(name);
+        const folder = relative(root.commands, entry.parentPath);
+        if (folder !== '') names.add(`${folder.split(sep).join(':')}:${name}`);
+      }
+    }
+    if (root.skills) {
+      const entries = await readdir(root.skills, { withFileTypes: true }).catch(() => []);
+      for (const entry of entries.slice(0, 500)) {
+        if (!entry.isDirectory()) continue;
+        const skill = await stat(join(root.skills, entry.name, 'SKILL.md')).catch(() => null);
+        if (skill?.isFile()) names.add(entry.name);
+      }
+    }
+  }
+  return names;
 }
 
 export interface LoadedPhases {
@@ -46,6 +98,19 @@ export async function loadWorkflowPhases(
     );
   }
   const phases = parsed.data.phases;
+  // Every command must exist now: a typo would only show up phases later, as a turn that fails.
+  const known = await availableCommands(resolve);
+  for (const phase of phases) {
+    for (const prompt of [phase.prompt, phase.tasks?.prompt]) {
+      if (prompt === undefined) continue;
+      const name = commandOf(prompt);
+      if (!isSpecKit(name) && !known.has(name)) {
+        throw new WorkflowConfigError(
+          `La fase "${phase.name}" usa /${name}, que no está en .claude/commands/ ni en .claude/skills/ del proyecto`,
+        );
+      }
+    }
+  }
   const usesSpecKit = phases.some(
     (p) => p.prompt.startsWith('/speckit-') || p.tasks?.prompt.startsWith('/speckit-') === true,
   );
