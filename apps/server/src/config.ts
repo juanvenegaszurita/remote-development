@@ -48,6 +48,8 @@ const envSchema = z
     PLAYWRIGHT_BROWSERS_PATH: z.string().startsWith('/').optional(),
     /** mise's data folder (runtimes per project, F7-04); absent, no runtimes. */
     MISE_DATA_DIR: z.string().startsWith('/').optional(),
+    /** mise binary, absolute: the shims point to it. */
+    MISE_BIN: z.string().startsWith('/').default('/usr/local/bin/mise'),
   })
   .refine((env) => env.APP_PASSWORD !== undefined || env.CF_ACCESS_AUD !== undefined, {
     message: 'Set APP_PASSWORD or CF_ACCESS_AUD: the API never runs without an access layer',
@@ -78,7 +80,7 @@ export interface Config {
   /** Absent: Claude gets no test tools. */
   devTools?: {
     browser?: { playwrightMcp: string; browsersPath: string };
-    miseDataDir?: string;
+    mise?: { dataDir: string; bin: string };
   };
   /** At least one is set; with both, a request must pass both. */
   access: {
@@ -122,7 +124,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
                   },
                 }
               : {}),
-            ...(parsed.MISE_DATA_DIR ? { miseDataDir: parsed.MISE_DATA_DIR } : {}),
+            ...(parsed.MISE_DATA_DIR
+              ? { mise: { dataDir: parsed.MISE_DATA_DIR, bin: parsed.MISE_BIN } }
+              : {}),
           },
         }),
     access: {

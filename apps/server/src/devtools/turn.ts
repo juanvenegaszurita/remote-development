@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { FIRST_APP_PORT, MAX_APPS } from './appConfig.js';
+import { miseShimEnv, shimsDir, type MiseOptions } from './runtimes.js';
 import { bwrapArgs, nodeDirs, RUN_DIR } from './sandbox.js';
 
 /**
@@ -26,8 +27,8 @@ export interface DevToolsOptions {
   /** Extra environment for the apps (mise's settings). */
   env?: Record<string, string>;
   browser?: BrowserOptions;
-  /** mise's data folder (F7-04): its shims go first in PATH and its runtimes are visible. */
-  miseDataDir?: string;
+  /** Runtimes per project (F7-04): mise's shims go first in PATH and its runtimes are visible. */
+  mise?: MiseOptions;
   /** Folder for the turn folders (a short path: unix socket paths are limited). */
   tmp?: string;
 }
@@ -35,6 +36,10 @@ export interface DevToolsOptions {
 export interface TurnTools {
   /** Extra arguments for `claude -p`. */
   args: string[];
+  /** Extra environment for `claude` (mise's settings). */
+  env: Record<string, string>;
+  /** Folders that go first in the PATH of `claude` (mise's shims). */
+  pathPrefix: string[];
   /** Removes the turn folder; called when the CLI has exited. */
   cleanup(): void;
 }
@@ -76,15 +81,27 @@ export function packageDirs(file: string): string[] {
   return [dir];
 }
 
+export const RUNTIMES_PROMPT = `- Runtimes: if the project needs a specific version of node, python, go, java, rust, bun or deno, declare it in mise.toml ([tools] node = "20") or .tool-versions at the project root or in a repo folder. mcp__devpod__runtimes_install installs them (app_start does it too); then they are on PATH for you and for the apps.`;
+
 export function createDevTools(options: DevToolsOptions = {}): DevTools {
   const nodes = nodeDirs();
+  const { mise } = options;
   // A Node outside /usr (nvm in development) is mounted and goes first in PATH.
-  const path = [...nodes.map((dir) => join(dir, 'bin')), options.path ?? DEFAULT_PATH].join(':');
+  const basePath = [...nodes.map((dir) => join(dir, 'bin')), options.path ?? DEFAULT_PATH].join(
+    ':',
+  );
   const readOnly = [...nodes, ...(options.readOnly ?? [])];
+  // Apps see mise's runtimes and shims (and the mise binary the shims point to).
+  const appPath = mise ? `${shimsDir(mise.dataDir)}:${basePath}` : basePath;
+  const appReadOnly = mise
+    ? [...readOnly, mise.dataDir, ...(mise.bin.startsWith('/usr/') ? [] : [dirname(mise.bin)])]
+    : readOnly;
   return {
     prepare(projectDir) {
       const runDir = mkdtempSync(join(options.tmp ?? tmpdir(), 'devpod-turn-'));
       mkdirSync(join(runDir, 'logs'));
+      // bwrap mounts it: it must exist before the first install.
+      if (mise) mkdirSync(shimsDir(mise.dataDir), { recursive: true });
       const [command = process.execPath, ...prefix] = devpodServerCommand();
       const servers: Record<
         string,
@@ -99,8 +116,9 @@ export function createDevTools(options: DevToolsOptions = {}): DevTools {
             '--run',
             runDir,
             '--path',
-            path,
-            ...readOnly.flatMap((dir) => ['--ro', dir]),
+            appPath,
+            ...appReadOnly.flatMap((dir) => ['--ro', dir]),
+            ...(mise ? ['--mise', mise.bin, '--mise-data', mise.dataDir] : []),
           ],
         },
       };
@@ -122,7 +140,7 @@ export function createDevTools(options: DevToolsOptions = {}): DevTools {
               runDir,
               cwd: projectDir,
               env: {
-                PATH: path,
+                PATH: basePath,
                 HOME: '/tmp',
                 TMPDIR: '/tmp',
                 LANG: 'C.UTF-8',
@@ -137,7 +155,11 @@ export function createDevTools(options: DevToolsOptions = {}): DevTools {
           ],
         };
       }
-      const prompt = browser ? `${APP_PROMPT}\n${BROWSER_PROMPT}` : APP_PROMPT;
+      const prompt = [
+        APP_PROMPT,
+        ...(mise ? [RUNTIMES_PROMPT] : []),
+        ...(browser ? [BROWSER_PROMPT] : []),
+      ].join('\n');
       return {
         args: [
           '--mcp-config',
@@ -146,6 +168,8 @@ export function createDevTools(options: DevToolsOptions = {}): DevTools {
           '--append-system-prompt',
           prompt,
         ],
+        env: mise ? miseShimEnv(mise.dataDir, projectDir) : {},
+        pathPrefix: mise ? [shimsDir(mise.dataDir)] : [],
         cleanup: () => rmSync(runDir, { recursive: true, force: true }),
       };
     },

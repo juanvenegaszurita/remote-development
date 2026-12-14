@@ -213,11 +213,16 @@ describe.skipIf(!canSandbox)('apps in the sandbox', () => {
       const list = await call('tools/list', {});
       expect((list['tools'] as { name: string }[]).map((t) => t.name)).toEqual([
         'app_start',
+        'runtimes_install',
         'app_status',
         'app_logs',
         'app_fetch',
         'app_stop',
       ]);
+      // Without --mise, nothing to install and app_start says nothing about runtimes.
+      expect(text(await call('tools/call', { name: 'runtimes_install', arguments: {} }))).toBe(
+        'Runtimes per project are not enabled in this pod.',
+      );
       expect(text(await call('tools/call', { name: 'app_start', arguments: {} }))).toContain(
         '- web: ready at http://127.0.0.1:4500',
       );

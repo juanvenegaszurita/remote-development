@@ -249,6 +249,37 @@ describe('test tools of a turn (F7)', () => {
     expect(existsSync(folders[0] ?? '')).toBe(false);
   });
 
+  it('with runtimes, Claude gets the mise shims first in PATH and the apps see them', async () => {
+    const { createDevTools } = await import('../src/devtools/turn.js');
+    const data = join(dir, 'mise-data');
+    const devTools = createDevTools({
+      browser: { playwrightMcp: '/opt/pw/cli.js', browsersPath: '/opt/ms-playwright' },
+      mise: { bin: '/opt/mise/bin/mise', dataDir: data },
+      tmp: dir,
+    });
+    await run('hola', { devTools });
+    const { argv, env } = call();
+    expect(env['PATH']?.split(':')[0]).toBe(join(data, 'shims'));
+    expect(env['MISE_DATA_DIR']).toBe(data);
+    expect(env['MISE_TRUSTED_CONFIG_PATHS']).toBe(dir);
+    expect(env['MISE_AUTO_INSTALL']).toBe('false');
+    expect(JSON.stringify(env)).not.toContain('MUST');
+    const config = JSON.parse(argv[argv.indexOf('--mcp-config') + 1] ?? '{}') as {
+      mcpServers: Record<string, { args: string[] }>;
+    };
+    const devpod = config.mcpServers['devpod']?.args ?? [];
+    expect(devpod[devpod.indexOf('--path') + 1]?.split(':')[0]).toBe(join(data, 'shims'));
+    expect(devpod.join(' ')).toContain(`--ro ${data}`);
+    // The shims point to the mise binary: outside /usr it is mounted too.
+    expect(devpod.join(' ')).toContain('--ro /opt/mise/bin');
+    expect(devpod.slice(-4)).toEqual(['--mise', '/opt/mise/bin/mise', '--mise-data', data]);
+    // The browser runs its own Node, not the project's.
+    const browser = config.mcpServers['browser']?.args ?? [];
+    expect(browser[browser.indexOf('PATH') + 1]).not.toContain('shims');
+    expect(argv[argv.indexOf('--append-system-prompt') + 1]).toContain('runtimes_install');
+    expect(existsSync(join(data, 'shims'))).toBe(true);
+  });
+
   it('a turn without test tools passes no MCP configuration', async () => {
     await run('hola');
     expect(call().argv).not.toContain('--mcp-config');

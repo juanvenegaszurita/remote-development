@@ -31,6 +31,11 @@ FROM ${NODE_IMAGE}
 ARG CLAUDE_CODE_VERSION=2.1.332
 # Browser for Claude's tests (F7-03): the MCP server and the Chromium build of its Playwright.
 ARG PLAYWRIGHT_MCP_VERSION=0.0.87
+# Runtimes per project (F7-04): mise and the SHA-256 of its release binaries.
+ARG MISE_VERSION=v2026.12.8
+ARG MISE_SHA256_AMD64=c2857f0ac537563ddd883127d8f7f8278d9cce7bf3705559eb4bf19ff7116b1d
+ARG MISE_SHA256_ARM64=75b611916d658173af128abce62c8b9ed1614e1e902d65b036098db0366f6b8b
+ARG TARGETARCH
 ARG SPEC_KIT_VERSION=v1.5.0
 ARG GRAPHIFYY_VERSION=0.9.129
 
@@ -79,8 +84,20 @@ RUN npm install -g "@playwright/mcp@${PLAYWRIGHT_MCP_VERSION}" \
         install --with-deps --no-shell chromium \
     && npm cache clean --force \
     && rm -rf /var/lib/apt/lists/* /root/.cache
-# Claude gets the test tools (apps in a sandbox, the browser) in every turn.
-ENV DEVPOD_DEV_TOOLS=on
+# mise installs the runtime versions a project asks for (F7-04) into a folder of the
+# workspace volume, shared by every project; DevPod runs it, Claude and the apps use its shims.
+RUN case "${TARGETARCH:-amd64}" in \
+        amd64) arch=x64; sum="${MISE_SHA256_AMD64}" ;; \
+        arm64) arch=arm64; sum="${MISE_SHA256_ARM64}" ;; \
+        *) echo "unsupported architecture: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac \
+    && curl -fsSL -o /usr/local/bin/mise \
+        "https://github.com/jdx/mise/releases/download/${MISE_VERSION}/mise-${MISE_VERSION}-linux-${arch}" \
+    && echo "${sum}  /usr/local/bin/mise" | sha256sum -c - \
+    && chmod 0755 /usr/local/bin/mise
+# Claude gets the test tools (apps in a sandbox, the browser, runtimes) in every turn.
+ENV DEVPOD_DEV_TOOLS=on \
+    MISE_DATA_DIR=/workspace/tools/mise
 
 # CLI permission and sandbox rules as managed settings: highest precedence, not hidden by
 # the /home/dev/.claude volume and not loosened by a cloned repo's .claude/settings.json.

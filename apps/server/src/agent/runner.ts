@@ -35,6 +35,19 @@ export function claudeEnv(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return env;
 }
 
+/** The turn's test tools add mise's settings and put its shims first in PATH. */
+export function turnEnv(base: NodeJS.ProcessEnv, tools: TurnTools | null): NodeJS.ProcessEnv {
+  if (!tools) return base;
+  const env: NodeJS.ProcessEnv = { ...base };
+  for (const [name, value] of Object.entries(tools.env)) {
+    if (!FORBIDDEN_ENV.has(name)) env[name] = value;
+  }
+  if (tools.pathPrefix.length > 0) {
+    env['PATH'] = [...tools.pathPrefix, base['PATH'] ?? '/usr/local/bin:/usr/bin:/bin'].join(':');
+  }
+  return env;
+}
+
 /** Claude Code session ids are UUIDs; anything else never reaches --resume. */
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isClaudeSessionId = (value: string): boolean => SESSION_ID.test(value);
@@ -180,7 +193,7 @@ export function createRunner(options: RunnerOptions = {}): Runner {
         [...prefix, ...claudeArgs(projectDir, resumeSessionId, tools?.args ?? [])],
         {
           cwd: projectDir,
-          env: claudeEnv(env),
+          env: turnEnv(claudeEnv(env), tools),
           // Own process group, so stop() also reaches the commands Claude started.
           detached: true,
           stdio: ['pipe', 'pipe', 'pipe'],

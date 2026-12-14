@@ -52,7 +52,25 @@
       "denyWrite": ["/workspace/data"]
     },
     "network": {
-      "allowedDomains": ["registry.npmjs.org", "pypi.org", "files.pythonhosted.org"]
+      "allowedDomains": [
+        "registry.npmjs.org",
+        "pypi.org",
+        "files.pythonhosted.org",
+        "proxy.golang.org",
+        "sum.golang.org",
+        "repo.maven.apache.org",
+        "repo1.maven.org",
+        "plugins.gradle.org",
+        "services.gradle.org",
+        "downloads.gradle.org",
+        "crates.io",
+        "index.crates.io",
+        "static.crates.io",
+        "rubygems.org",
+        "index.rubygems.org",
+        "repo.packagist.org",
+        "packagist.org"
+      ]
     }
   }
 }

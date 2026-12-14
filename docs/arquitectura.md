@@ -143,7 +143,7 @@ Claude puede levantar la app del proyecto y probarla en un navegador dentro del 
 | Navegador | Chromium y `@playwright/mcp` (versiones fijadas en la imagen) en otro sandbox de bubblewrap, también sin red: dentro, `socat` convierte los puertos 4500-4509 de `127.0.0.1` en los sockets unix de las apps. Así el navegador solo llega a las apps del proyecto, `file://` está bloqueado y la herramienta `browser_run_code_unsafe` además se niega en las reglas del pod. Cada proyecto usa los mismos puertos sin chocar: están en sandboxes distintos |
 | Vida | Todo vive lo que dura el turno: al terminar, el runner termina el grupo de procesos del CLI (sus MCP, sandboxes y apps) y borra la carpeta del turno |
 | Instrucción | El runner agrega con `--append-system-prompt` cuándo y cómo probar: tras un cambio de interfaz, levantar la app, abrirla, revisar la consola y sacar una captura |
-| Runtimes | `mise` en la imagen. `runtimes_install` (y `app_start` antes de levantar) instala las versiones que pide el proyecto en `mise.toml` o `.tool-versions` en `/workspace/tools/mise`: el servidor de DevPod llama a `mise install <herramienta>@<versión>` desde una carpeta neutra (no lee la configuración del proyecto, así no corre sus hooks), solo para herramientas con binarios listos (node, python, go, java, rust, bun, deno). Claude y las apps las usan por los shims de `mise` en el `PATH` |
+| Runtimes | `mise` en la imagen. `runtimes_install` (y `app_start` antes de levantar) instala las versiones que pide el proyecto en `mise.toml` o `.tool-versions` en `/workspace/tools/mise`: el servidor de DevPod llama a `mise install <herramienta>@<versión>` desde una carpeta neutra (no lee la configuración del proyecto, así no corre sus hooks), solo para herramientas con binarios listos (node, python, go, java, rust, bun, deno). Claude y las apps las usan por los shims de `mise` en el `PATH`, con la configuración del proyecto como confiable (`MISE_TRUSTED_CONFIG_PATHS`) y sin instalar al vuelo; donde el proyecto no pide versión, el shim usa la del sistema. Se buscan en la raíz y en las carpetas de primer nivel (los repos de un workspace), sin seguir enlaces. Lo que no está en la lista se informa a Claude como omitido |
 | Paquetes | El sandbox del CLI permite, además de npm y PyPI, los registros de Go, Maven/Gradle, crates.io, RubyGems y Packagist |
 | Capturas | Las imágenes que devuelve una herramienta (las capturas del navegador) se guardan en SQLite con la sesión (PNG, JPEG, WebP o GIF, hasta 5 MB) y la tarjeta de la herramienta las muestra; se piden con `GET /api/sessions/:id/images/:imageId` |
 | Pod | Montar el `/proc` propio de un sandbox dentro de Docker exige `security_opt: systempaths=unconfined` (verificado con Docker 27: sin eso bubblewrap falla con "Can't mount proc"). Si falta, las herramientas responden con ese aviso y no corren nada; no hay un modo sin `/proc` (Chromium lo necesita y montar el `/proc` del pod expondría el entorno del servidor) |
@@ -346,7 +346,7 @@ Ya tienes el servidor con Coolify y la cuenta de Claude; falta la imagen del pod
 | ripgrep, jq | Herramientas que Claude usa al trabajar |
 | bubblewrap, socat | Sandbox del CLI en Linux; sandbox y puentes por socket de las apps y del navegador (Fase 7) |
 | Playwright MCP y Chromium | Navegador headless con el que Claude prueba la app (versión fijada en `PLAYWRIGHT_MCP_VERSION`; Chromium en `/opt/ms-playwright`) |
-| Runtimes del proyecto | Ninguno por ahora; se agregan cuando un proyecto los necesite (por ejemplo PHP, Go o pnpm) |
+| `mise` | Runtimes por proyecto (binario fijado con su SHA-256); los runtimes van al volumen en `/workspace/tools/mise` |
 | Usuario sin root | Que el CLI no corra como root |
 
 ### Configuración en Coolify
@@ -372,6 +372,7 @@ Ya tienes el servidor con Coolify y la cuenta de Claude; falta la imagen del pod
 | `DEVPOD_DEV_TOOLS` | `on` en la imagen: Claude recibe las herramientas para levantar las apps y probarlas (F7). `off` las quita |
 | `PLAYWRIGHT_MCP_CLI`, `PLAYWRIGHT_BROWSERS_PATH` | Los fija la imagen: el MCP de Playwright y su Chromium. Sin ellas no hay navegador |
 | `MISE_DATA_DIR` | Lo fija la imagen (`/workspace/tools/mise`): runtimes por proyecto. Sin ella no se instalan |
+| `MISE_BIN` | Binario de `mise`, ruta absoluta (por defecto `/usr/local/bin/mise`) |
 
 El link del repo, el token y el UUID de Coolify de cada proyecto se cargan desde la interfaz, no como variables.
 
