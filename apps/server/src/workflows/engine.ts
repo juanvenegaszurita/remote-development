@@ -20,9 +20,9 @@ import {
   installSpecKit,
   runSpecKit,
   SPECKIT_COMMIT,
-  SPECKIT_PHASES,
   type SpecKitRunner,
 } from './speckit.js';
+import { loadWorkflowPhases, WorkflowConfigError } from './config.js';
 
 export type WorkflowErrorCode =
   | 'project_not_found'
@@ -148,7 +148,7 @@ const FEATURE_DIR = /^specs\/[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
 export function createWorkflowEngine(deps: WorkflowEngineDeps): WorkflowEngine {
   const { db, paths, sessions, author } = deps;
   const specify = deps.specify ?? runSpecKit;
-  const loadPhases = deps.phases ?? (async () => ({ phases: SPECKIT_PHASES, usesSpecKit: true }));
+  const loadPhases = deps.phases ?? loadWorkflowPhases;
 
   const q = {
     project: db.prepare<[string], ProjectRow>(
@@ -524,9 +524,12 @@ export function createWorkflowEngine(deps: WorkflowEngineDeps): WorkflowEngine {
       try {
         loaded = await loadPhases(resolve);
       } catch (error) {
+        // The message goes to the PWA: only our own Spanish ones.
         throw new WorkflowError(
           'invalid_config',
-          error instanceof Error ? error.message : 'invalid devpod.workflow.json',
+          error instanceof WorkflowConfigError
+            ? error.message
+            : 'No se pudo leer devpod.workflow.json',
         );
       }
       // Phases done once per project (the constitution) are skipped after the first feature.

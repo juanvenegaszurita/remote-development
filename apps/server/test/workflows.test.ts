@@ -18,7 +18,8 @@ import {
   WorkflowError,
   type WorkflowEngine,
 } from '../src/workflows/engine.js';
-import type { SpecKitRunner } from '../src/workflows/speckit.js';
+import { loadWorkflowPhases, WORKFLOW_FILE } from '../src/workflows/config.js';
+import { SPECKIT_PHASES, type SpecKitRunner } from '../src/workflows/speckit.js';
 
 const author = { name: 'DevPod Test', email: 'devpod@test' };
 
@@ -387,5 +388,102 @@ describe('workflow engine', () => {
     });
     expect(existsSync(join(dir, '.specify'))).toBe(true);
     expect(WorkflowError).toBeDefined();
+  });
+});
+
+describe('devpod.workflow.json', () => {
+  const resolveIn = (slug: string) => (p: string) =>
+    createProjectPaths(root).resolveInProject(slug, p);
+
+  it('without the file, Spec Kit’s phases', async () => {
+    addProject('p1', 'alpha');
+    expect(await loadWorkflowPhases(resolveIn('alpha'))).toEqual({
+      phases: SPECKIT_PHASES,
+      usesSpecKit: true,
+    });
+  });
+
+  it('a project flow with its own commands runs them and skips Spec Kit', async () => {
+    const dir = addProject('p1', 'alpha');
+    write(
+      dir,
+      WORKFLOW_FILE,
+      JSON.stringify({
+        phases: [
+          {
+            id: 'design',
+            name: 'Diseño',
+            prompt: '/disenar {description}',
+            artifact: 'docs/design.md',
+          },
+          { id: 'build', name: 'Construir', prompt: '/construir' },
+        ],
+      }),
+    );
+    const loaded = await loadWorkflowPhases(resolveIn('alpha'));
+    expect(loaded.usesSpecKit).toBe(false);
+    expect(loaded.phases[0]).toMatchObject({ optional: false, once: false, tasks: null });
+
+    behave = (prompt, d) => {
+      if (prompt.startsWith('/disenar')) write(d, 'docs/design.md', '# Diseño\n');
+      return 'completed';
+    };
+    let run = await settled((await engine.start('p1', DESCRIPTION)).id);
+    expect(prompts).toEqual([`/disenar ${DESCRIPTION}`]);
+    expect(specifyRuns).toBe(0);
+    expect((await engine.artifact(run.id)).content).toBe('# Diseño\n');
+    run = await settled((await engine.approve(run.id)).id);
+    expect(prompts.at(-1)).toBe('/construir');
+    run = await engine.approve(run.id);
+    expect(run.status).toBe('approved');
+  });
+
+  it.each([
+    ['not json', '{', /no es JSON/],
+    [
+      'no command',
+      JSON.stringify({ phases: [{ id: 'a', name: 'A', prompt: 'hola' }] }),
+      /phases\.0\.prompt/,
+    ],
+    [
+      'repeated ids',
+      JSON.stringify({
+        phases: [
+          { id: 'a', name: 'A', prompt: '/a' },
+          { id: 'a', name: 'B', prompt: '/b' },
+        ],
+      }),
+      /mismo id/,
+    ],
+    [
+      'task prompt without {task}',
+      JSON.stringify({
+        phases: [{ id: 'a', name: 'A', prompt: '/a', tasks: { prompt: '/a', file: 't.md' } }],
+      }),
+      /task/,
+    ],
+    [
+      'absolute artifact',
+      JSON.stringify({ phases: [{ id: 'a', name: 'A', prompt: '/a', artifact: '/etc/passwd' }] }),
+      /artifact/,
+    ],
+  ])('refuses an invalid file (%s) when the feature starts', async (_name, content, message) => {
+    const dir = addProject('p1', 'alpha');
+    write(dir, WORKFLOW_FILE, content);
+    const error = await engine.start('p1', DESCRIPTION).catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: 'invalid_config' });
+    expect((error as Error).message).toMatch(message);
+    expect(prompts).toEqual([]);
+  });
+
+  it('refuses a workflow file that is a symlink out of the project', async () => {
+    const dir = addProject('p1', 'alpha');
+    const outside = join(root, 'outside.json');
+    writeFileSync(outside, JSON.stringify({ phases: [{ id: 'a', name: 'A', prompt: '/a' }] }));
+    execFileSync('ln', ['-s', outside, join(dir, WORKFLOW_FILE)]);
+    await expect(engine.start('p1', DESCRIPTION)).rejects.toMatchObject({
+      code: 'invalid_config',
+      message: 'No se pudo leer devpod.workflow.json',
+    });
   });
 });
