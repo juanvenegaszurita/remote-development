@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
 import { createSessionInputSchema } from '@devpod/shared';
 import { SessionError, type SessionErrorCode, type SessionService } from '../agent/sessions.js';
 
@@ -46,6 +47,20 @@ export function registerSessionRoutes(app: FastifyInstance, sessions: SessionSer
       return reply.code(status).send({ error: result.code, message });
     }
     return result.value;
+  });
+
+  // Screenshots of the browser tool (F7-05). The id is a random UUID; the API's access layer applies.
+  app.get<{ Params: { id: string } }>('/api/tool-images/:id', async (request, reply) => {
+    const id = z.uuid().safeParse(request.params.id);
+    const image = id.success ? sessions.toolImage(id.data) : undefined;
+    if (!image)
+      return reply.code(404).send({ error: 'image_not_found', message: 'No existe esa imagen.' });
+    return reply
+      .header('content-type', image.mediaType)
+      .header('cache-control', 'private, max-age=31536000, immutable')
+      .header('x-content-type-options', 'nosniff')
+      .header('content-security-policy', "default-src 'none'")
+      .send(image.data);
   });
 
   app.post<{ Params: { id: string } }>('/api/sessions/:id/stop', async (request, reply) => {

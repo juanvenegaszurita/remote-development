@@ -186,4 +186,20 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE publishes ADD COLUMN repo_id TEXT;
     `,
   },
+  {
+    id: 8,
+    name: 'tool_images',
+    // Images returned by tools (browser screenshots, F7-05); the message holds only their ids.
+    sql: `
+      CREATE TABLE tool_images (
+        id         TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+        media_type TEXT NOT NULL
+                     CHECK (media_type IN ('image/png', 'image/jpeg', 'image/webp', 'image/gif')),
+        data       BLOB NOT NULL,
+        created_at TEXT NOT NULL DEFAULT ${now}
+      );
+      CREATE INDEX tool_images_session_idx ON tool_images (session_id);
+    `,
+  },
 ];

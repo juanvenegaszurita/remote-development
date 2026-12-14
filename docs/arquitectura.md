@@ -145,7 +145,7 @@ Claude puede levantar la app del proyecto y probarla en un navegador dentro del 
 | Instrucción | El runner agrega con `--append-system-prompt` cuándo y cómo probar: tras un cambio de interfaz, levantar la app, abrirla, revisar la consola y sacar una captura |
 | Runtimes | `mise` en la imagen. `runtimes_install` (y `app_start` antes de levantar) instala las versiones que pide el proyecto en `mise.toml` o `.tool-versions` en `/workspace/tools/mise`: el servidor de DevPod llama a `mise install <herramienta>@<versión>` desde una carpeta neutra (no lee la configuración del proyecto, así no corre sus hooks), solo para herramientas con binarios listos (node, python, go, java, rust, bun, deno). Claude y las apps las usan por los shims de `mise` en el `PATH`, con la configuración del proyecto como confiable (`MISE_TRUSTED_CONFIG_PATHS`) y sin instalar al vuelo; donde el proyecto no pide versión, el shim usa la del sistema. Se buscan en la raíz y en las carpetas de primer nivel (los repos de un workspace), sin seguir enlaces. Lo que no está en la lista se informa a Claude como omitido |
 | Paquetes | El sandbox del CLI permite, además de npm y PyPI, los registros de Go, Maven/Gradle, crates.io, RubyGems y Packagist |
-| Capturas | Las imágenes que devuelve una herramienta (las capturas del navegador) se guardan en SQLite con la sesión (PNG, JPEG, WebP o GIF, hasta 5 MB) y la tarjeta de la herramienta las muestra; se piden con `GET /api/sessions/:id/images/:imageId` |
+| Capturas | Las imágenes que devuelve una herramienta (las capturas del navegador) se guardan en SQLite con la sesión (tabla `tool_images`; PNG, JPEG, WebP o GIF, hasta 5 MB y 4 por resultado) y la tarjeta de la herramienta las muestra en miniatura, sin abrirla, y en grande al tocarlas; se piden con `GET /api/tool-images/:id`. El parser las saca del `tool_result` fuera del JSON del evento: no viajan por el WebSocket ni en el mensaje, que solo lleva sus ids |
 | Pod | Montar el `/proc` propio de un sandbox dentro de Docker exige `security_opt: systempaths=unconfined` (verificado con Docker 27: sin eso bubblewrap falla con "Can't mount proc"). Si falta, las herramientas responden con ese aviso y no corren nada; no hay un modo sin `/proc` (Chromium lo necesita y montar el `/proc` del pod expondría el entorno del servidor) |
 
 ## Componentes
@@ -252,6 +252,7 @@ devpod/
 | `GET /api/projects/:id/sessions` | Lista las sesiones del proyecto |
 | `GET /api/sessions/:id/messages` | Historial del chat |
 | `POST /api/sessions/:id/stop` | Detiene el turno en curso (SIGINT al CLI) |
+| `GET /api/tool-images/:id` | Una imagen que devolvió una herramienta (captura del navegador), con su tipo, `nosniff` y caché privada. 404 si no existe |
 | `POST /api/projects/:id/workflows` | Inicia una feature Spec-Driven con su descripción y lanza su primera fase. 409 si ya hay una en curso en el proyecto o si el proyecto es de chat libre; 422 si `devpod.workflow.json` no es válido |
 | `GET /api/projects/:id/workflows` | Features del proyecto, la más reciente primero |
 | `GET /api/workflows/:id` | Fases, fase actual, estado, fases aprobadas y, en Implementación, las tareas de `tasks.md` |

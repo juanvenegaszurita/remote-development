@@ -17,6 +17,7 @@ const TABLES = [
   'publishes',
   'push_subscriptions',
   'sessions',
+  'tool_images',
   'workflow_runs',
 ];
 
@@ -109,7 +110,7 @@ describe('migrate', () => {
     db.prepare(
       "INSERT INTO projects (id, slug, name, repo_url, status) VALUES ('p1', 'demo', 'Demo', 'https://github.com/x/y', 'ready')",
     ).run();
-    expect(migrate(db).applied).toEqual([7]);
+    expect(migrate(db, migrations.slice(0, 7)).applied).toEqual([7]);
     expect(db.prepare("SELECT repo_role FROM projects WHERE id = 'p1'").get()).toEqual({
       repo_role: 'other',
     });

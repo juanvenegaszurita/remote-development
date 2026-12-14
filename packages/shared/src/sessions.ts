@@ -22,6 +22,14 @@ export const createSessionInputSchema = z.object({
 export const turnStatusSchema = z.enum(['completed', 'failed', 'stopped', 'sandbox_unavailable']);
 export type TurnStatus = z.infer<typeof turnStatusSchema>;
 
+export const TOOL_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'] as const;
+
+export const toolImageSchema = z.object({
+  id: z.uuid(),
+  mediaType: z.enum(TOOL_IMAGE_TYPES),
+});
+export type ToolImage = z.infer<typeof toolImageSchema>;
+
 /** What a stored chat message holds, by kind. */
 export const messageContentSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('text'), text: z.string() }),
@@ -32,7 +40,13 @@ export const messageContentSchema = z.discriminatedUnion('kind', [
     summary: z.string(),
     input: z.record(z.string(), z.unknown()),
     result: z
-      .object({ isError: z.boolean(), output: z.string(), truncated: z.boolean() })
+      .object({
+        isError: z.boolean(),
+        output: z.string(),
+        truncated: z.boolean(),
+        /** Images the tool returned (browser screenshots), served by GET /api/tool-images/:id. */
+        images: z.array(toolImageSchema).optional(),
+      })
       .nullable(),
   }),
   z.object({

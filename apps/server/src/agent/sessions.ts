@@ -11,7 +11,7 @@ import {
   type WorkflowRunDto,
 } from '@devpod/shared';
 import type { ProjectPaths } from '../projects/paths.js';
-import { clipToolInput } from './parser.js';
+import { clipToolInput, toolImagesOf } from './parser.js';
 import type { TurnQueue } from './queue.js';
 import { isClaudeSessionId, type Runner, type TurnHandle, type TurnOutcome } from './runner.js';
 
@@ -70,6 +70,8 @@ export interface SessionService {
   get(sessionId: string): SessionDto | undefined;
   listForProject(projectId: string): SessionDto[];
   messages(sessionId: string): MessageDto[];
+  /** An image a tool returned (by its id), or undefined. */
+  toolImage(imageId: string): { mediaType: string; data: Buffer } | undefined;
   send(sessionId: string, text: string, hooks?: TurnHooks): SendResult;
   /** Stops the running turn of this session. Returns false if it has none. */
   stop(sessionId: string): boolean;
@@ -187,6 +189,12 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
     message: db.prepare<[number], MessageRow>('SELECT * FROM messages WHERE id = ?'),
     messages: db.prepare<[string], MessageRow>(
       'SELECT * FROM messages WHERE session_id = ? ORDER BY id',
+    ),
+    insertImage: db.prepare<[string, string, string, Buffer]>(
+      'INSERT INTO tool_images (id, session_id, media_type, data) VALUES (?, ?, ?, ?)',
+    ),
+    image: db.prepare<[string], { media_type: string; data: Buffer }>(
+      'SELECT media_type, data FROM tool_images WHERE id = ?',
     ),
   };
 
@@ -307,10 +315,16 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
           case 'tool_result': {
             const tool = tools.get(event.toolUseId);
             if (!tool) break;
+            const images = toolImagesOf(event).map(({ mediaType, data }) => {
+              const id = randomUUID();
+              q.insertImage.run(id, sessionId, mediaType, data);
+              return { id, mediaType };
+            });
             tool.content.result = {
               isError: event.isError,
               output: event.output,
               truncated: event.truncated,
+              ...(images.length > 0 ? { images } : {}),
             };
             q.updateMessage.run(JSON.stringify(tool.content), tool.rowId);
             publishMessage(sessionId, tool.rowId);
@@ -501,6 +515,11 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
     messages(sessionId) {
       mustSession(sessionId);
       return q.messages.all(sessionId).map(toMessageDto);
+    },
+
+    toolImage(imageId) {
+      const row = q.image.get(imageId);
+      return row ? { mediaType: row.media_type, data: row.data } : undefined;
     },
 
     send(sessionId, text, hooks = {}) {

@@ -105,6 +105,33 @@ describe('ToolCard', () => {
     expect(screen.getByText('falló')).toBeTruthy();
     expect(screen.getByText(/Salida recortada/)).toBeTruthy();
   });
+
+  it('shows the screenshots without opening the card, and one opens full size', () => {
+    const id = '0b5f8a3c-1d2e-4f60-8a7b-9c0d1e2f3a4b';
+    render(
+      <ToolCard
+        tool={{
+          ...tool,
+          name: 'mcp__browser__browser_take_screenshot',
+          result: {
+            isError: false,
+            output: 'ok',
+            truncated: false,
+            images: [{ id, mediaType: 'image/png' }],
+          },
+        }}
+      />,
+    );
+    expect(screen.getByText('browser · browser_take_screenshot')).toBeTruthy();
+    const thumb = screen.getByAltText(/Captura 1 de/) as HTMLImageElement;
+    expect(thumb.getAttribute('src')).toBe(`/api/tool-images/${id}`);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Ver en grande/ }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.querySelector('img')?.getAttribute('src')).toBe(`/api/tool-images/${id}`);
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
 });
 
 describe('Composer', () => {

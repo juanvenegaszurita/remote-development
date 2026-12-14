@@ -9,6 +9,8 @@ import {
   clipToolInput,
   TOOL_INPUT_FIELD_LIMIT,
   TOOL_OUTPUT_LIMIT,
+  TOOL_IMAGE_LIMIT,
+  toolImagesOf,
 } from '../src/agent/parser.js';
 
 const fixture = (name: string): string =>
@@ -32,15 +34,17 @@ const textOf = (events: StreamEvent[]): string =>
     .join('');
 
 describe('real fixtures (captured in the pod, CLI 2.1.332)', () => {
-  it.each(['explain-repo.jsonl', 'git-push-denied.jsonl', 'explain-sandbox-unavailable.jsonl'])(
-    '%s: every event matches the shared schema and no line is rejected',
-    (name) => {
-      const { events, parser } = parseAll(fixture(name));
-      expect(events.length).toBeGreaterThan(0);
-      for (const event of events) expect(() => streamEventSchema.parse(event)).not.toThrow();
-      expect(parser.warnings).toEqual([]);
-    },
-  );
+  it.each([
+    'explain-repo.jsonl',
+    'git-push-denied.jsonl',
+    'explain-sandbox-unavailable.jsonl',
+    'browser-screenshot.jsonl',
+  ])('%s: every event matches the shared schema and no line is rejected', (name) => {
+    const { events, parser } = parseAll(fixture(name));
+    expect(events.length).toBeGreaterThan(0);
+    for (const event of events) expect(() => streamEventSchema.parse(event)).not.toThrow();
+    expect(parser.warnings).toEqual([]);
+  });
 
   it('explain-repo: init, tools, results, streamed text and the final result', () => {
     const { events } = parseAll(fixture('explain-repo.jsonl'));
@@ -321,5 +325,67 @@ describe('LineBuffer', () => {
     expect(buffer.push('tail')).toEqual([]);
     expect(buffer.flush()).toEqual(['tail']);
     expect(buffer.flush()).toEqual([]);
+  });
+});
+
+describe('images of a tool result (F7-05)', () => {
+  it('browser-screenshot: the screenshot rides off the JSON of the event', () => {
+    const { events } = parseAll(fixture('browser-screenshot.jsonl'));
+    const result = events.find((e) => e.type === 'tool_result');
+    expect(result).toBeDefined();
+    if (!result) return;
+    const images = toolImagesOf(result);
+    expect(images).toHaveLength(1);
+    expect(images[0]?.mediaType).toBe('image/png');
+    expect(images[0]?.data.subarray(1, 4).toString('latin1')).toBe('PNG');
+    // Neither the WebSocket frame nor the stored event carries the bytes.
+    expect(JSON.stringify(result)).not.toContain('iVBOR');
+    expect(result).toMatchObject({ type: 'tool_result', isError: false });
+  });
+
+  it('keeps only allowed types, a few per result, within the size limit', () => {
+    const png = Buffer.from('fake png').toString('base64');
+    const block = (mediaType: string, data = png) => ({
+      type: 'image',
+      source: { type: 'base64', media_type: mediaType, data },
+    });
+    const line = JSON.stringify({
+      type: 'user',
+      message: {
+        content: [
+          {
+            type: 'tool_result',
+            tool_use_id: 't1',
+            content: [
+              block('image/svg+xml'),
+              block('image/png', 'A'.repeat(8 * 1024 * 1024)),
+              ...Array.from({ length: TOOL_IMAGE_LIMIT + 2 }, () => block('image/jpeg')),
+              { type: 'text', text: 'listo' },
+            ],
+          },
+        ],
+      },
+    });
+    const { events } = parseAll(`${line}\n`);
+    const result = events[0];
+    expect(result).toMatchObject({ type: 'tool_result', output: 'listo' });
+    if (!result) return;
+    const images = toolImagesOf(result);
+    expect(images).toHaveLength(TOOL_IMAGE_LIMIT);
+    expect(images.every((i) => i.mediaType === 'image/jpeg')).toBe(true);
+  });
+});
+
+describe('summary of MCP test tools', () => {
+  it('shows the element or the app, and nothing instead of repeating the long name', () => {
+    expect(
+      summarizeToolInput('mcp__browser__browser_click', {
+        element: 'Agregar al carro',
+        target: '#b',
+      }),
+    ).toBe('Agregar al carro');
+    expect(summarizeToolInput('mcp__devpod__app_logs', { app: 'web' })).toBe('web');
+    expect(summarizeToolInput('mcp__devpod__app_start', {})).toBe('');
+    expect(summarizeToolInput('Bash', {})).toBe('Bash');
   });
 });

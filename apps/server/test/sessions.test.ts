@@ -416,6 +416,35 @@ describe('session routes', () => {
     expect(notReady.json()).toMatchObject({ error: 'project_not_ready' });
   });
 
+  it('a browser screenshot is stored with the session and served by GET /api/tool-images/:id', async () => {
+    const { id } = sessions.create('p1');
+    const frames: string[] = [];
+    const off = sessions.subscribe(id, (event) => frames.push(JSON.stringify(event)));
+    await sessions.send(id, 'replay:browser-screenshot.jsonl').done;
+    off();
+    const tool = sessions.messages(id).find((m) => m.content.kind === 'tool');
+    expect(tool?.content.kind).toBe('tool');
+    if (tool?.content.kind !== 'tool') return;
+    const images = tool.content.result?.images ?? [];
+    expect(images).toHaveLength(1);
+    expect(images[0]?.mediaType).toBe('image/png');
+    // The bytes are in their table, never in the message nor in the WebSocket frames.
+    expect(JSON.stringify(tool)).not.toContain('iVBOR');
+    expect(frames.join('\n')).not.toContain('iVBOR');
+    expect(frames.some((f) => f.includes(images[0]?.id ?? '-'))).toBe(true);
+
+    const res = await app().inject({ method: 'GET', url: `/api/tool-images/${images[0]?.id}` });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toBe('image/png');
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+    expect(res.rawPayload.subarray(1, 4).toString('latin1')).toBe('PNG');
+    for (const bad of ['nope', '00000000-0000-4000-8000-000000000000']) {
+      expect(
+        (await app().inject({ method: 'GET', url: `/api/tool-images/${bad}` })).statusCode,
+      ).toBe(404);
+    }
+  });
+
   it('GET /api/sessions/:id/messages and POST /api/sessions/:id/stop', async () => {
     const { id } = sessions.create('p1');
     await sessions.send(id, 'memo:hola').done;

@@ -1,4 +1,4 @@
-import type { StreamEvent } from '@devpod/shared';
+import { TOOL_IMAGE_TYPES, type StreamEvent, type ToolImage } from '@devpod/shared';
 import { z } from 'zod';
 
 /** Max characters of a tool output sent to the PWA. */
@@ -131,7 +131,10 @@ export function summarizeToolInput(name: string, input: Record<string, unknown>)
       'url',
       'query',
       'description',
-    ) ?? name;
+      // MCP test tools (F7): the element clicked, the app started.
+      'element',
+      'app',
+    ) ?? (name.startsWith('mcp__') ? '' : name);
   const firstLine = summary.split('\n')[0] ?? summary;
   return firstLine.length > 200 ? `${firstLine.slice(0, 199)}…` : firstLine;
 }
@@ -155,6 +158,48 @@ export function clipToolInput(input: Record<string, unknown>): Record<string, un
     clipped[key] = json.length > TOOL_INPUT_FIELD_LIMIT ? clip(json) : value;
   }
   return clipped;
+}
+
+/** Images of a tool result, kept off the event's JSON (a symbol key is not serialized). */
+export const TOOL_IMAGES = Symbol('toolImages');
+
+export interface RawToolImage {
+  mediaType: ToolImage['mediaType'];
+  /** Decoded bytes. */
+  data: Buffer;
+}
+
+/** At most this many images per tool result, each up to this size. */
+export const TOOL_IMAGE_LIMIT = 4;
+export const TOOL_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+
+const imageBlockSchema = z.looseObject({
+  type: z.literal('image'),
+  source: z.looseObject({
+    type: z.literal('base64'),
+    media_type: z.enum(TOOL_IMAGE_TYPES),
+    data: z.string(),
+  }),
+});
+
+function toolResultImages(content: unknown): RawToolImage[] {
+  if (!Array.isArray(content)) return [];
+  const images: RawToolImage[] = [];
+  for (const part of content) {
+    const parsed = imageBlockSchema.safeParse(part);
+    if (!parsed.success || images.length >= TOOL_IMAGE_LIMIT) continue;
+    const { media_type: mediaType, data } = parsed.data.source;
+    if ((data.length * 3) / 4 > TOOL_IMAGE_MAX_BYTES + 3) continue;
+    const bytes = Buffer.from(data, 'base64');
+    if (bytes.length > 0 && bytes.length <= TOOL_IMAGE_MAX_BYTES)
+      images.push({ mediaType, data: bytes });
+  }
+  return images;
+}
+
+/** The images the parser attached to a tool_result event (empty for any other). */
+export function toolImagesOf(event: StreamEvent): RawToolImage[] {
+  return (event as { [TOOL_IMAGES]?: RawToolImage[] })[TOOL_IMAGES] ?? [];
 }
 
 function toolResultText(content: unknown): string {
@@ -333,13 +378,16 @@ export class StreamParser {
       if (!parsed.success) continue;
       const { tool_use_id: toolUseId, is_error: isError = false, content } = parsed.data;
       const output = toolResultText(content);
-      events.push({
+      const event: StreamEvent = {
         type: 'tool_result',
         toolUseId,
         isError,
         output: output.slice(0, TOOL_OUTPUT_LIMIT),
         truncated: output.length > TOOL_OUTPUT_LIMIT,
-      });
+      };
+      const images = toolResultImages(content);
+      if (images.length > 0) Object.assign(event, { [TOOL_IMAGES]: images });
+      events.push(event);
       const sandbox = isError ? SANDBOX_FAILURE.exec(output) : null;
       if (sandbox && !this.sandboxReported) {
         this.sandboxReported = true;
