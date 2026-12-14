@@ -29,6 +29,8 @@ RUN npm run build -w @devpod/shared -w @devpod/server -w @devpod/web \
 FROM ${NODE_IMAGE}
 
 ARG CLAUDE_CODE_VERSION=2.1.332
+# Browser for Claude's tests (F7-03): the MCP server and the Chromium build of its Playwright.
+ARG PLAYWRIGHT_MCP_VERSION=0.0.87
 ARG SPEC_KIT_VERSION=v1.5.0
 ARG GRAPHIFYY_VERSION=0.9.129
 
@@ -65,6 +67,20 @@ RUN uv tool install "graphifyy==${GRAPHIFYY_VERSION}" \
 RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
     && npm cache clean --force
 ENV DISABLE_AUTOUPDATER=1
+
+# Playwright's MCP server and the Chromium it was built for (F7-03), outside the user's home
+# so the browser sandbox can mount them read-only. --with-deps adds Chromium's libraries;
+# the headless shell is not installed (the MCP server uses the full Chromium).
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright \
+    PLAYWRIGHT_MCP_CLI=/usr/local/lib/node_modules/@playwright/mcp/cli.js
+RUN npm install -g "@playwright/mcp@${PLAYWRIGHT_MCP_VERSION}" \
+    && cd /usr/local/lib/node_modules/@playwright/mcp \
+    && node "$(dirname "$(node -p 'require.resolve("playwright/package.json")')")/cli.js" \
+        install --with-deps --no-shell chromium \
+    && npm cache clean --force \
+    && rm -rf /var/lib/apt/lists/* /root/.cache
+# Claude gets the test tools (apps in a sandbox, the browser) in every turn.
+ENV DEVPOD_DEV_TOOLS=on
 
 # CLI permission and sandbox rules as managed settings: highest precedence, not hidden by
 # the /home/dev/.claude volume and not loosened by a cloned repo's .claude/settings.json.

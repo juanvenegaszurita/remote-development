@@ -344,7 +344,8 @@ Ya tienes el servidor con Coolify y la cuenta de Claude; falta la imagen del pod
 | uv y `specify-cli` (GitHub Spec Kit) | Flujo Spec-Driven, en una versión fijada |
 | git, openssh-client | Diff, commit y push |
 | ripgrep, jq | Herramientas que Claude usa al trabajar |
-| bubblewrap, socat | Sandbox del CLI en Linux |
+| bubblewrap, socat | Sandbox del CLI en Linux; sandbox y puentes por socket de las apps y del navegador (Fase 7) |
+| Playwright MCP y Chromium | Navegador headless con el que Claude prueba la app (versión fijada en `PLAYWRIGHT_MCP_VERSION`; Chromium en `/opt/ms-playwright`) |
 | Runtimes del proyecto | Ninguno por ahora; se agregan cuando un proyecto los necesite (por ejemplo PHP, Go o pnpm) |
 | Usuario sin root | Que el CLI no corra como root |
 

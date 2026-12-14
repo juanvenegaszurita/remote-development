@@ -1,7 +1,8 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { basename, dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { FIRST_APP_PORT, MAX_APPS } from './appConfig.js';
 import { bwrapArgs, nodeDirs, RUN_DIR } from './sandbox.js';
 
@@ -46,7 +47,10 @@ export interface DevTools {
 function devpodServerCommand(): string[] {
   const js = fileURLToPath(new URL('../mcp/devpod.js', import.meta.url));
   if (import.meta.url.endsWith('.ts')) {
-    return [process.execPath, '--import', 'tsx', js.replace(/\.js$/, '.ts')];
+    // MCP servers start in the project folder: tsx is resolved from here, not from there.
+    const tsx = createRequire(import.meta.url).resolve('tsx/package.json');
+    const loader = pathToFileURL(join(dirname(tsx), 'dist', 'loader.mjs')).href;
+    return [process.execPath, '--import', loader, js.replace(/\.js$/, '.ts')];
   }
   return [process.execPath, js];
 }
@@ -60,9 +64,23 @@ export const APP_PROMPT = `DevPod test tools: you can run this project's apps an
 
 export const BROWSER_PROMPT = `- Browser: open the app's URL (http://127.0.0.1:4500...) with mcp__browser__browser_navigate, use browser_snapshot to read the page and browser_click / browser_type to use it, check mcp__browser__browser_console_messages for errors, and take a screenshot with mcp__browser__browser_take_screenshot so the user sees the result in the chat. The browser can only reach the project's apps.`;
 
+/** The node_modules holding a package's file, when it is outside /usr (it must be visible in the sandbox). */
+export function packageDirs(file: string): string[] {
+  if (file.startsWith('/usr/')) return [];
+  let dir = dirname(file);
+  while (basename(dir) !== 'node_modules') {
+    const parent = dirname(dir);
+    if (parent === dir) return [dirname(file)];
+    dir = parent;
+  }
+  return [dir];
+}
+
 export function createDevTools(options: DevToolsOptions = {}): DevTools {
-  const path = options.path ?? DEFAULT_PATH;
-  const readOnly = [...nodeDirs(), ...(options.readOnly ?? [])];
+  const nodes = nodeDirs();
+  // A Node outside /usr (nvm in development) is mounted and goes first in PATH.
+  const path = [...nodes.map((dir) => join(dir, 'bin')), options.path ?? DEFAULT_PATH].join(':');
+  const readOnly = [...nodes, ...(options.readOnly ?? [])];
   return {
     prepare(projectDir) {
       const runDir = mkdtempSync(join(options.tmp ?? tmpdir(), 'devpod-turn-'));
@@ -110,7 +128,7 @@ export function createDevTools(options: DevToolsOptions = {}): DevTools {
                 LANG: 'C.UTF-8',
                 PLAYWRIGHT_BROWSERS_PATH: browser.browsersPath,
               },
-              readOnly: [...readOnly, browser.browsersPath],
+              readOnly: [...readOnly, browser.browsersPath, ...packageDirs(browser.playwrightMcp)],
             }),
             'sh',
             '-c',

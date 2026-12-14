@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { appUrlVar, loadAppConfig } from '../src/devtools/appConfig.js';
 import { AppSupervisor, launcherScript } from '../src/devtools/apps.js';
 import { checkSandbox, nodeDirs } from '../src/devtools/sandbox.js';
+import { packageDirs } from '../src/devtools/turn.js';
 
 let canSandbox = true;
 try {
@@ -234,4 +235,14 @@ describe.skipIf(!canSandbox)('apps in the sandbox', () => {
       await new Promise((resolve) => child.on('exit', resolve));
     }
   }, 30_000);
+});
+
+describe('packages visible in the browser sandbox', () => {
+  it('mounts the node_modules that holds the Playwright MCP, unless it is under /usr', () => {
+    expect(packageDirs('/usr/local/lib/node_modules/@playwright/mcp/cli.js')).toEqual([]);
+    expect(packageDirs('/home/me/tools/node_modules/@playwright/mcp/cli.js')).toEqual([
+      '/home/me/tools/node_modules',
+    ]);
+    expect(packageDirs('/opt/pw/cli.js')).toEqual(['/opt/pw']);
+  });
 });
