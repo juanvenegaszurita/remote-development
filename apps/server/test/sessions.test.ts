@@ -174,6 +174,25 @@ describe('sessions', () => {
     expect(sessions.get(other.id)?.status).toBe('error');
   });
 
+  it('an expired OAuth token ends the turn with a renewal notice (real CLI capture)', async () => {
+    const { id } = sessions.create('p1');
+    const outcome = await sessions.send(id, 'replay:auth-failed.jsonl exit:1').done;
+    expect(outcome.status).toBe('failed');
+    const notices = sessions
+      .messages(id)
+      .flatMap((m) => (m.content.kind === 'notice' ? [m.content] : []));
+    const auth = notices.find((n) => n.code === 'auth_failed');
+    expect(auth?.message).toContain('claude setup-token');
+    expect(auth?.level).toBe('error');
+    expect(notices.map((n) => n.code)).not.toContain('turn_failed');
+  });
+
+  it('an ordinary failure gets no auth notice', async () => {
+    const { id } = sessions.create('p1');
+    await sessions.send(id, 'crash').done;
+    expect(kinds(sessions.messages(id))).not.toContain('system:notice:auth_failed');
+  });
+
   it('stop() ends the running turn as stopped', async () => {
     const { id } = sessions.create('p1');
     expect(sessions.stop(id)).toBe(false);

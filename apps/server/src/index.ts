@@ -111,6 +111,7 @@ const app = buildApp({
   deploy,
   workflows,
   push,
+  status: { claudeTokenExpiresAt: config.claudeTokenExpiresAt },
   projects: createProjectService({
     db,
     vault,

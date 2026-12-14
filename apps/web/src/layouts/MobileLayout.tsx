@@ -27,7 +27,7 @@ export function MobileLayout(props: LayoutProps) {
   const { route } = props;
   if (route.name === 'projects') {
     return (
-      <div className="flex h-dvh flex-col">
+      <div className="flex h-full flex-col">
         <header className="pt-safe flex items-center justify-between border-b border-zinc-800 px-4">
           <div className="flex h-14 items-center gap-2">
             <img src="/favicon.svg" alt="" className="size-6" />
@@ -68,7 +68,7 @@ export function MobileLayout(props: LayoutProps) {
 
   if (route.name === 'new') {
     return (
-      <div className="flex h-dvh flex-col">
+      <div className="flex h-full flex-col">
         <header className="pt-safe flex items-center gap-1 border-b border-zinc-800 pr-4 pl-1">
           <button
             type="button"
@@ -95,7 +95,7 @@ export function MobileLayout(props: LayoutProps) {
   const project = selectedProject(props.projects, route);
 
   return (
-    <div className="flex h-dvh flex-col">
+    <div className="flex h-full flex-col">
       <header className="pt-safe flex items-center gap-1 border-b border-zinc-800 pr-4 pl-1">
         <button
           type="button"

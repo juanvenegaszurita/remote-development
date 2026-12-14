@@ -32,6 +32,15 @@ const envSchema = z
       .string()
       .regex(/^(mailto:[^\s@]+@[^\s@]+|https:\/\/\S+)$/, 'PUSH_SUBJECT must be mailto: or https:')
       .default('mailto:devpod@example.com'),
+    /** Day CLAUDE_CODE_OAUTH_TOKEN expires (claude setup-token gives one year): the PWA warns. */
+    CLAUDE_TOKEN_EXPIRES_AT: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, 'CLAUDE_TOKEN_EXPIRES_AT must be YYYY-MM-DD')
+      .refine(
+        (value) => new Date(`${value}T00:00:00Z`).toISOString().startsWith(value),
+        'CLAUDE_TOKEN_EXPIRES_AT is not a real date',
+      )
+      .optional(),
   })
   .refine((env) => env.APP_PASSWORD !== undefined || env.CF_ACCESS_AUD !== undefined, {
     message: 'Set APP_PASSWORD or CF_ACCESS_AUD: the API never runs without an access layer',
@@ -55,6 +64,8 @@ export interface Config {
   trustProxyHops: number;
   /** VAPID subject of push notifications. */
   pushSubject: string;
+  /** YYYY-MM-DD; absent, the PWA shows no expiry warning. */
+  claudeTokenExpiresAt?: string;
   /** Absent: deploy status shows as not configured. */
   coolify?: { url: string; token: string };
   /** At least one is set; with both, a request must pass both. */
@@ -81,6 +92,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     webDist: parsed.WEB_DIST ?? DEFAULT_WEB_DIST,
     trustProxyHops: parsed.TRUST_PROXY_HOPS,
     pushSubject: parsed.PUSH_SUBJECT,
+    ...(parsed.CLAUDE_TOKEN_EXPIRES_AT === undefined
+      ? {}
+      : { claudeTokenExpiresAt: parsed.CLAUDE_TOKEN_EXPIRES_AT }),
     ...(parsed.COOLIFY_API_URL === undefined || parsed.COOLIFY_API_TOKEN === undefined
       ? {}
       : { coolify: { url: parsed.COOLIFY_API_URL, token: parsed.COOLIFY_API_TOKEN } }),

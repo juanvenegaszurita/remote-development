@@ -25,6 +25,19 @@ describe('loadConfig', () => {
     expect(config.masterKey.equals(key)).toBe(true);
   });
 
+  it('reads CLAUDE_TOKEN_EXPIRES_AT as a real YYYY-MM-DD date', () => {
+    const base = { MASTER_KEY: key.toString('base64'), APP_PASSWORD: PASSWORD };
+    expect(loadConfig(base).claudeTokenExpiresAt).toBeUndefined();
+    expect(
+      loadConfig({ ...base, CLAUDE_TOKEN_EXPIRES_AT: '' }).claudeTokenExpiresAt,
+    ).toBeUndefined();
+    expect(
+      loadConfig({ ...base, CLAUDE_TOKEN_EXPIRES_AT: '2027-12-01' }).claudeTokenExpiresAt,
+    ).toBe('2027-12-01');
+    expect(() => loadConfig({ ...base, CLAUDE_TOKEN_EXPIRES_AT: '01/12/2027' })).toThrow();
+    expect(() => loadConfig({ ...base, CLAUDE_TOKEN_EXPIRES_AT: '2027-02-30' })).toThrow();
+  });
+
   it('reads explicit values', () => {
     const config = loadConfig({
       MASTER_KEY: key.toString('hex'),

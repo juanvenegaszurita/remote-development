@@ -231,6 +231,7 @@ devpod/
 | `POST /api/projects/:id/publish` | Commit de lo pendiente y push a la rama de preview. Recibe la `version` del diff revisado y el mensaje; 409 si el diff cambió, si Claude está trabajando o si la rama en GitHub tiene commits que no están aquí (nunca fuerza) |
 | `GET /api/projects/:id/publishes` | Historial de publicaciones (las 50 últimas): commit, mensaje, rama, resultado del push (con el motivo si falló) y último estado del deploy |
 | `POST /api/projects/:id/publish/suggestion` | Mensaje de commit sugerido por Claude (`claude -p` sin herramientas ni sesión) a partir del diff |
+| `GET /api/status` | Estado del pod para la PWA: fecha de vencimiento del token de Claude y días que faltan |
 | `GET /api/push/key` | Clave pública VAPID para suscribir el navegador a notificaciones |
 | `POST /api/push/subscriptions` / `DELETE` | Suscribe (o quita) este navegador; solo se aceptan servicios push conocidos (FCM, Mozilla, Apple, Windows) |
 | `POST /api/push/test` | Manda un aviso de prueba a los navegadores suscritos |
@@ -255,6 +256,7 @@ Un WebSocket por chat abierto: `GET /api/sessions/:id/ws`. Cada frame es un obje
 | `tool_result` | Servidor → PWA | Resultado de la herramienta (salida truncada a 4000 caracteres, error o no) |
 | `permission_denied` | Servidor → PWA | Acción bloqueada por las reglas, para que la autorices y reintentes |
 | `sandbox_unavailable` | Servidor → PWA | Bash no pudo iniciar el sandbox: todos los comandos fallarán hasta arreglar el pod |
+| Aviso `auth_failed` | Servidor → PWA | El CLI falló por autenticación (`api_retry` con 401 o `Failed to authenticate`): renovar el token con `claude setup-token` y actualizarlo en Coolify |
 | `api_retry` | Servidor → PWA | Reintento de la API de Anthropic (intento, espera, código) |
 | `rate_limit` | Servidor → PWA | Estado de la cuota de la suscripción (permitido o no, cuándo se renueva) |
 | `turn_result` | Servidor → PWA | Fin del turno, costo estimado, session\_id |
@@ -292,7 +294,7 @@ Ya tienes el servidor con Coolify y la cuenta de Claude; falta la imagen del pod
 ### Cuentas y credenciales
 
 - [ ] Plan de Claude Pro, Max, Ultra, Team o Enterprise (el token de `claude setup-token` lo exige)
-- [ ] Token OAuth generado con `claude setup-token`, guardado como secreto `CLAUDE_CODE_OAUTH_TOKEN` en Coolify (dura un año)
+- [ ] Token OAuth generado con `claude setup-token`, guardado como secreto `CLAUDE_CODE_OAUTH_TOKEN` en Coolify (dura un año; anota su vencimiento en `CLAUDE_TOKEN_EXPIRES_AT`)
 - [ ] Por cada proyecto: token de GitHub de grano fino (fine-grained) con permiso Contents de lectura y escritura, solo para su repo
 - [ ] Token de API de Coolify, para leer el estado del deploy
 - [ ] Cuenta de Tailscale o Cloudflare Zero Trust, si usas esa capa de acceso
@@ -323,6 +325,7 @@ Ya tienes el servidor con Coolify y la cuenta de Claude; falta la imagen del pod
 | Variable | Ejemplo |
 | --- | --- |
 | `CLAUDE_CODE_OAUTH_TOKEN` | Token de `claude setup-token` |
+| `CLAUDE_TOKEN_EXPIRES_AT` | Opcional. Día en que vence ese token (`AAAA-MM-DD`, un año después de generarlo): la PWA avisa cuando faltan 30 días o menos |
 | `MASTER_KEY` | Clave de 32 bytes para cifrar los tokens de GitHub de cada proyecto |
 | `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL` | Autor de los commits |
 | `COOLIFY_API_URL`, `COOLIFY_API_TOKEN` | Estado de los deploys. Opcionales, pero van juntas: la dirección de Coolify (con o sin `/api/v1`) y un token de solo lectura (`read`). Sin ellas la preview sale como "Sin Coolify" |
@@ -375,6 +378,6 @@ El MVP (fases 0 a 2) ya permite programar desde el celular y ver el resultado de
 | Política de uso de la suscripción | Anthropic no permite ofrecer el login de claude.ai en productos de terceros sin aprobación | Uso solo personal, con tu cuenta; si algún día lo usa tu equipo, pasar a API key o a plan Team |
 | Límites del plan | Los turnos descuentan de tu cuota; si se agota, el chat se detiene | Mostrar el error en la PWA; elegir modelo por tarea |
 | Sin prompts interactivos en `-p` | Una acción no permitida se deniega en vez de preguntar | Mostrar `permission_denied` y ajustar reglas desde la PWA |
-| Token vence en un año | El agente deja de responder | Alerta en la PWA cuando falten 30 días |
+| Token vence en un año | El agente deja de responder | Banner en la PWA cuando falten 30 días (`CLAUDE_TOKEN_EXPIRES_AT`) y aviso `auth_failed` en el chat si el CLI ya no se autentica |
 | Cambios de flags del CLI | El parser puede romperse con versiones nuevas | Fijar la versión del CLI en el Dockerfile y actualizar a propósito |
 | Contexto enviado a Anthropic | El código que Claude lee sale del servidor | Excluir carpetas sensibles con reglas de lectura |

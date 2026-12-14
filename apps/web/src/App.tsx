@@ -1,4 +1,6 @@
 import type { ProjectDto } from '@devpod/shared';
+import { TokenBanner } from './components/TokenBanner.js';
+import { useAppStatus } from './hooks/useAppStatus.js';
 import { useAuth } from './hooks/useAuth.js';
 import { DESKTOP_QUERY, useMediaQuery } from './hooks/useMediaQuery.js';
 import { useProjects } from './hooks/useProjects.js';
@@ -40,6 +42,7 @@ function Shell({ onLogout }: { onLogout: (() => void) | undefined }) {
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const { state, reload, upsert, remove } = useProjects();
   const [route, navigate] = useRoute();
+  const status = useAppStatus();
   const props = {
     projects: state,
     reloadProjects: reload,
@@ -59,5 +62,12 @@ function Shell({ onLogout }: { onLogout: (() => void) | undefined }) {
     navigate,
     onLogout,
   };
-  return isDesktop ? <DesktopLayout {...props} /> : <MobileLayout {...props} />;
+  return (
+    <div className="flex h-dvh flex-col">
+      <TokenBanner status={status} />
+      <div className="min-h-0 flex-1">
+        {isDesktop ? <DesktopLayout {...props} /> : <MobileLayout {...props} />}
+      </div>
+    </div>
+  );
 }

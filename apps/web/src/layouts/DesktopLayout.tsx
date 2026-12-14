@@ -21,7 +21,7 @@ import type { LayoutProps } from './types.js';
 export function DesktopLayout(props: LayoutProps) {
   const project = selectedProject(props.projects, props.route);
   return (
-    <div className="grid h-dvh grid-cols-[18rem_minmax(0,1fr)_minmax(26rem,40%)] grid-rows-[3.5rem_minmax(0,1fr)]">
+    <div className="grid h-full grid-cols-[18rem_minmax(0,1fr)_minmax(26rem,40%)] grid-rows-[3.5rem_minmax(0,1fr)]">
       <div className="flex items-center gap-2 border-r border-b border-zinc-800 px-4">
         <img src="/favicon.svg" alt="" className="size-6" />
         <span className="font-semibold tracking-tight">DevPod</span>

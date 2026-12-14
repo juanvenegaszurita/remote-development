@@ -116,6 +116,19 @@ interface MessageRow {
 
 const MISSING_CONVERSATION = /No conversation found with session ID/;
 
+/** What the CLI 2.1.332 says when CLAUDE_CODE_OAUTH_TOKEN is expired or invalid. */
+const AUTH_FAILURE = /Failed to authenticate|OAuth access token|authentication_failed/i;
+
+/** A failed turn whose cause was the OAuth token (seen in api_retry, result or stderr). */
+export function isAuthFailure(outcome: TurnOutcome, sawAuthRetry: boolean): boolean {
+  if (outcome.status !== 'failed') return false;
+  if (sawAuthRetry) return true;
+  return AUTH_FAILURE.test(outcome.result?.result ?? '') || AUTH_FAILURE.test(outcome.stderr);
+}
+
+export const AUTH_FAILED_MESSAGE =
+  'Claude rechazó el token de la suscripción (CLAUDE_CODE_OAUTH_TOKEN vencido o inválido). Genera uno nuevo con claude setup-token en tu computadora, actualízalo en las variables de Coolify y vuelve a desplegar.';
+
 const toSessionDto = (row: SessionRow): SessionDto => ({
   id: row.id,
   projectId: row.project_id,
@@ -343,13 +356,21 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
     q.setStatus.run('running', sessionId);
     emit(sessionId, { type: 'turn_started', turnId });
 
+    let sawAuthRetry = false;
     const attempt = (resumeSessionId: string | null): Promise<TurnOutcome> => {
       const record = recorder(sessionId, turnId);
+      sawAuthRetry = false;
       const handle = runner.runTurn({
         projectDir,
         prompt: text,
         resumeSessionId: resumeSessionId ?? undefined,
         onEvent: (event) => {
+          if (
+            event.type === 'api_retry' &&
+            (event.errorStatus === 401 || event.error === 'authentication_failed')
+          ) {
+            sawAuthRetry = true;
+          }
           record.onEvent(event);
           emit(sessionId, { type: 'stream', turnId, event });
         },
@@ -395,7 +416,16 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
         });
         outcome = await attempt(null);
       }
-      return await finish(sessionId, session.project_id, turnId, hooks, outcome);
+      const authFailed = isAuthFailure(outcome, sawAuthRetry);
+      if (authFailed) {
+        addMessage(sessionId, turnId, 'system', {
+          kind: 'notice',
+          level: 'error',
+          code: 'auth_failed',
+          message: AUTH_FAILED_MESSAGE,
+        });
+      }
+      return await finish(sessionId, session.project_id, turnId, hooks, outcome, authFailed);
     } finally {
       running.delete(sessionId);
     }
@@ -408,8 +438,10 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
     turnId: string,
     hooks: TurnHooks,
     outcome: TurnOutcome,
+    /** A more precise notice already explains the failure. */
+    explained = false,
   ): Promise<TurnOutcome> {
-    if (outcome.status === 'failed') {
+    if (outcome.status === 'failed' && !explained) {
       addMessage(sessionId, turnId, 'system', {
         kind: 'notice',
         level: 'error',

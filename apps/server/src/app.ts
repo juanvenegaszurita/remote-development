@@ -15,6 +15,7 @@ import { registerWorkflowRoutes } from './routes/workflows.js';
 import type { WorkflowEngine } from './workflows/engine.js';
 import type { PushService } from './push/service.js';
 import { registerPushRoutes } from './routes/push.js';
+import { registerStatusRoutes, type StatusOptions } from './routes/status.js';
 
 export interface AppDeps {
   /** Required: there is no way to build the app without an access layer. */
@@ -28,6 +29,8 @@ export interface AppDeps {
   deploy?: DeployService;
   workflows?: WorkflowEngine;
   push?: PushService;
+  /** Claude token expiry for GET /api/status. */
+  status?: StatusOptions;
   logger?: boolean;
   socket?: SessionSocketOptions;
   /** Folder of the built PWA; omitted, only the API is served. */
@@ -59,6 +62,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     reply.header('referrer-policy', 'no-referrer');
     reply.header('x-frame-options', 'DENY');
   });
+  registerStatusRoutes(app, deps.status ?? {});
   registerProjectRoutes(app, deps.projects);
   if (deps.changes) registerChangesRoutes(app, deps.changes);
   if (deps.deploy) registerDeployRoutes(app, deps.deploy);

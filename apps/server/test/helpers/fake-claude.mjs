@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /* global process, setTimeout, setInterval, URL */
 // Stand-in for `claude -p` in tests. Reads the prompt from stdin and acts on it:
-//   replay:<fixture>   prints a captured stream-json fixture line by line
+//   replay:<fixture>[ exit:<n>]  prints a captured stream-json fixture line by line, then
+//                      exits with <n> (default 0; the real CLI exits 1 on auth failures)
 //   hang               prints an init line and waits for a signal
 //   talk:<text>        like hang, but first streams <text> as one text delta
 //   hang-ignore-sigint same, but ignores SIGINT (tests the SIGTERM escalation)
@@ -47,15 +48,14 @@ if (process.argv.includes('json')) {
   );
   process.exit(0);
 } else if (prompt.startsWith('replay:')) {
-  const lines = readFileSync(join(here, '..', 'fixtures', prompt.slice(7).trim()), 'utf8').split(
-    '\n',
-  );
+  const [fixture, exitArg] = prompt.slice(7).trim().split(/\s+/);
+  const lines = readFileSync(join(here, '..', 'fixtures', fixture), 'utf8').split('\n');
   for (const line of lines) {
     if (line.trim() === '') continue;
     process.stdout.write(`${line}\n`);
     await new Promise((resolve) => setTimeout(resolve, 1));
   }
-  process.exit(0);
+  process.exit(exitArg?.startsWith('exit:') ? Number(exitArg.slice(5)) : 0);
 } else if (prompt.startsWith('hang') || prompt.startsWith('talk:')) {
   const ignore = prompt.startsWith('hang-ignore-sigint');
   for (const signal of ['SIGINT', 'SIGTERM']) {
