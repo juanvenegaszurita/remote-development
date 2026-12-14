@@ -46,7 +46,12 @@ beforeEach(() => {
     bootstrap: async (input) => {
       bootstrapCalls.push(input);
       await bootstrapResult();
-      return { initializedEmptyRepo: false, graphifyCommit: true, headCommit: 'a'.repeat(40) };
+      return {
+        initializedEmptyRepo: false,
+        graphifyCommit: true,
+        specKitCommit: false,
+        headCommit: 'a'.repeat(40),
+      };
     },
     author: { name: 'a', email: 'a@a' },
   });
@@ -250,7 +255,12 @@ describe('DELETE /api/projects/:id', () => {
       bootstrap: async (input) => {
         mkdirSync(join(input.dir, '.git'), { recursive: true });
         writeFileSync(join(input.dir, 'a.txt'), 'sin publicar');
-        return { initializedEmptyRepo: false, graphifyCommit: true, headCommit: 'a'.repeat(40) };
+        return {
+          initializedEmptyRepo: false,
+          graphifyCommit: true,
+          specKitCommit: false,
+          headCommit: 'a'.repeat(40),
+        };
       },
       author: { name: 'a', email: 'a@a' },
       queue: { isBusy: (id) => busy.has(id), waiting: () => [] },

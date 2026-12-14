@@ -73,7 +73,8 @@ Objetivo: ver los cambios y subirlos al repo del proyecto para que Coolify los d
 
 ## Fase 3: Spec-Driven
 
-- [ ] **F3-01** `specify init --here --force --non-interactive --integration claude --script sh` al elegir el modo Spec-Driven, con versión fijada; comprobar que crea `.claude/skills/speckit-*`.
+- [x] **F3-01** `specify init --here --force --non-interactive --integration claude --script sh` al elegir el modo Spec-Driven, con versión fijada; comprobar que crea `.claude/skills/speckit-*`.
+  - Notas: flags verificados con `specify init --help` de v1.5.0. `workflows/speckit.ts` lo corre con el entorno mínimo de git y graphify; el alta de un proyecto Spec-Driven lo hace después de Graphify y lo commitea aparte (`chore: set up Spec Kit for Claude Code`), así el diff parte limpio. Si no quedan `.specify/templates/spec-template.md` y `.claude/skills/speckit-specify/SKILL.md`, el alta falla. En v1.5.0 `/speckit-specify` no crea ramas: deja la carpeta de la feature (`specs/NNN-nombre`) en `.specify/feature.json`, que está en su `.gitignore`. Test con el `specify` real (activo con `DEVPOD_SPECIFY_BIN`): crea `speckit-specify`, `-plan`, `-tasks`, `-implement` y `-constitution`.
 - [ ] **F3-02** `workflows/engine.ts`: máquina de estados por feature (fase actual, aprobar, repetir) en `workflow_runs`.
 - [ ] **F3-03** `devpod.workflow.json` por proyecto con las fases y sus comandos; valores por defecto para Spec Kit.
 - [ ] **F3-04** Rutas de `/api/workflows/*` del documento de arquitectura.

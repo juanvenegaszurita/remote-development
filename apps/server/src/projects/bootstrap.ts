@@ -1,6 +1,12 @@
 import { appendFile, mkdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { baseEnv, run, runGit } from '../git/exec.js';
+import {
+  installSpecKit,
+  runSpecKit,
+  SPECKIT_COMMIT,
+  type SpecKitRunner,
+} from '../workflows/speckit.js';
 
 export interface GitAuthor {
   name: string;
@@ -17,12 +23,16 @@ export interface BootstrapInput {
   token: string;
   projectName: string;
   author: GitAuthor;
+  /** 'spec' also installs Spec Kit (specify init) and commits it. Default 'chat'. */
+  workflowMode?: 'chat' | 'spec';
 }
 
 export interface BootstrapResult {
   /** True when the remote had no commits and an initial commit was created. */
   initializedEmptyRepo: boolean;
   graphifyCommit: boolean;
+  /** Spec Kit was installed and committed (Spec-Driven projects). */
+  specKitCommit: boolean;
   /** HEAD when the folder is ready: the base of the first diff. */
   headCommit: string;
 }
@@ -39,11 +49,13 @@ const GRAPHIFY_COMMIT = 'chore: set up Graphify for Claude Code';
 /**
  * Leaves a project folder ready for Claude:
  * clone (an empty remote clones too) -> initial commit if there are no commits ->
- * Graphify skill installed and committed -> first graph built (graphify-out/ is excluded).
+ * Graphify skill installed and committed -> Spec Kit installed and committed (Spec-Driven
+ * projects) -> first graph built (graphify-out/ is excluded).
  */
 export async function bootstrapProject(
   input: BootstrapInput,
   graphify: GraphifyRunner = runGraphify,
+  specify: SpecKitRunner = runSpecKit,
 ): Promise<BootstrapResult> {
   const { dir, resolve, cloneUrl, token, projectName, author } = input;
   if (await exists(dir)) throw new Error('project folder already exists');
@@ -83,9 +95,19 @@ export async function bootstrapProject(
     graphifyCommit = true;
   }
 
+  let specKitCommit = false;
+  if (input.workflowMode === 'spec') {
+    await installSpecKit(dir, resolve, specify);
+    if ((await git(['status', '--porcelain'])).trim() !== '') {
+      await git(['add', '-A']);
+      await git(['commit', '-q', '-m', SPECKIT_COMMIT]);
+      specKitCommit = true;
+    }
+  }
+
   await graphify(['update', '.'], dir);
   const headCommit = (await git(['rev-parse', 'HEAD'])).trim();
-  return { initializedEmptyRepo, graphifyCommit, headCommit };
+  return { initializedEmptyRepo, graphifyCommit, specKitCommit, headCommit };
 }
 
 async function hasCommits(git: (args: readonly string[]) => Promise<string>): Promise<boolean> {

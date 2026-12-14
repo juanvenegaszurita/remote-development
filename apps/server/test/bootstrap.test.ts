@@ -21,6 +21,7 @@ import {
 import { runGit } from '../src/git/exec.js';
 import { createProjectPaths } from '../src/projects/paths.js';
 import { bootstrapProject, type GraphifyRunner } from '../src/projects/bootstrap.js';
+import { runSpecKit, SPECKIT_INIT_ARGS, type SpecKitRunner } from '../src/workflows/speckit.js';
 
 const TOKEN = 'github_pat_11BOOTSTRAPTESTTOKEN000000';
 const author = { name: 'DevPod Test', email: 'devpod@test' };
@@ -42,6 +43,17 @@ const fakeGraphify: GraphifyRunner = async (args, cwd) => {
     mkdirSync(join(cwd, 'graphify-out'), { recursive: true });
     writeFileSync(join(cwd, 'graphify-out', 'graph.json'), '{}');
   }
+};
+
+/** Stands in for `specify init`: writes the files Spec Kit v1.5.0 leaves. */
+const specifyCalls: { args: readonly string[]; cwd: string }[] = [];
+const fakeSpecify: SpecKitRunner = async (args, cwd) => {
+  specifyCalls.push({ args, cwd });
+  mkdirSync(join(cwd, '.specify', 'templates'), { recursive: true });
+  writeFileSync(join(cwd, '.specify', 'templates', 'spec-template.md'), '# Spec\n');
+  writeFileSync(join(cwd, '.specify', '.gitignore'), 'feature.json\n');
+  mkdirSync(join(cwd, '.claude', 'skills', 'speckit-specify'), { recursive: true });
+  writeFileSync(join(cwd, '.claude', 'skills', 'speckit-specify', 'SKILL.md'), '# specify\n');
 };
 
 beforeAll(() => {
@@ -92,6 +104,7 @@ describe('bootstrapProject', () => {
     expect(result).toEqual({
       initializedEmptyRepo: true,
       graphifyCommit: true,
+      specKitCommit: false,
       headCommit: git(dir, 'rev-parse', 'HEAD'),
     });
     expectReady(dir);
@@ -121,6 +134,7 @@ describe('bootstrapProject', () => {
     expect(result).toEqual({
       initializedEmptyRepo: false,
       graphifyCommit: true,
+      specKitCommit: false,
       headCommit: git(dir, 'rev-parse', 'HEAD'),
     });
     expectReady(dir);
@@ -133,6 +147,108 @@ describe('bootstrapProject', () => {
     ]);
     expect(existsSync(join(dir, 'README.md'))).toBe(false);
   });
+
+  it('installs Spec Kit and commits it in a Spec-Driven project', async () => {
+    const dir = join(base, 'projects', 'spec');
+    specifyCalls.length = 0;
+    const result = await bootstrapProject(
+      {
+        dir,
+        resolve: inProject(dir),
+        cloneUrl: join(base, 'code.git'),
+        token: TOKEN,
+        projectName: 'Spec',
+        author,
+        workflowMode: 'spec',
+      },
+      fakeGraphify,
+      fakeSpecify,
+    );
+    expect(specifyCalls).toEqual([{ args: SPECKIT_INIT_ARGS, cwd: dir }]);
+    expect(result.specKitCommit).toBe(true);
+    expectReady(dir);
+    expect(git(dir, 'log', '--format=%s')).toBe(
+      'chore: set up Spec Kit for Claude Code\nchore: set up Graphify for Claude Code\nfeat: code',
+    );
+    expect(result.headCommit).toBe(git(dir, 'rev-parse', 'HEAD'));
+  });
+
+  it('chat projects do not run specify', async () => {
+    const dir = join(base, 'projects', 'chat-mode');
+    specifyCalls.length = 0;
+    await bootstrapProject(
+      {
+        dir,
+        resolve: inProject(dir),
+        cloneUrl: join(base, 'code.git'),
+        token: TOKEN,
+        projectName: 'x',
+        author,
+        workflowMode: 'chat',
+      },
+      fakeGraphify,
+      fakeSpecify,
+    );
+    expect(specifyCalls).toEqual([]);
+  });
+
+  it('fails when specify does not leave the skills', async () => {
+    const dir = join(base, 'projects', 'spec-broken');
+    await expect(
+      bootstrapProject(
+        {
+          dir,
+          resolve: inProject(dir),
+          cloneUrl: join(base, 'code.git'),
+          token: TOKEN,
+          projectName: 'x',
+          author,
+          workflowMode: 'spec',
+        },
+        fakeGraphify,
+        async () => undefined,
+      ),
+    ).rejects.toThrow(/speckit/);
+  });
+
+  // The real Spec Kit, when installed (the pod image has it; locally set DEVPOD_SPECIFY_BIN).
+  const specifyBin = process.env['DEVPOD_SPECIFY_BIN'];
+  it.runIf(specifyBin !== undefined)(
+    'the real specify init creates the speckit skills',
+    async () => {
+      const dir = join(base, 'projects', 'spec-real');
+      const real: SpecKitRunner = async (args, cwd) => {
+        const binDir = dirname(specifyBin ?? '');
+        const previous = process.env['PATH'];
+        process.env['PATH'] = `${binDir}:${previous ?? ''}`;
+        try {
+          await runSpecKit(args, cwd);
+        } finally {
+          process.env['PATH'] = previous;
+        }
+      };
+      await bootstrapProject(
+        {
+          dir,
+          resolve: inProject(dir),
+          cloneUrl: join(base, 'empty.git'),
+          token: TOKEN,
+          projectName: 'Real',
+          author,
+          workflowMode: 'spec',
+        },
+        fakeGraphify,
+        real,
+      );
+      expectReady(dir);
+      for (const skill of ['specify', 'plan', 'tasks', 'implement', 'constitution']) {
+        expect(existsSync(join(dir, '.claude', 'skills', `speckit-${skill}`, 'SKILL.md'))).toBe(
+          true,
+        );
+      }
+      expect(git(dir, 'log', '-1', '--format=%s')).toBe('chore: set up Spec Kit for Claude Code');
+    },
+  );
 
   it('refuses an existing folder', async () => {
     const dir = join(base, 'projects', 'taken');

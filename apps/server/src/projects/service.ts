@@ -263,6 +263,7 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
         token,
         projectName: input.name,
         author,
+        workflowMode: input.workflowMode,
       }).then(
         (result) => {
           setBase.run(result.headCommit, id);
