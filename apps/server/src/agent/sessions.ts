@@ -16,7 +16,11 @@ import type { TurnQueue } from './queue.js';
 import { isClaudeSessionId, type Runner, type TurnHandle, type TurnOutcome } from './runner.js';
 
 export type SessionErrorCode =
-  'project_not_found' | 'project_not_ready' | 'session_not_found' | 'empty_message';
+  | 'project_not_found'
+  | 'project_not_ready'
+  | 'session_not_found'
+  | 'empty_message'
+  | 'session_busy';
 
 export class SessionError extends Error {
   override name = 'SessionError';
@@ -39,7 +43,9 @@ export type SessionEvent =
   | { type: 'deploy_status'; deploy: DeployStatus }
   | { type: 'workflow_updated'; workflow: WorkflowRunDto }
   /** The project was archived: the socket closes (it is not a wire frame). */
-  | { type: 'project_archived' };
+  | { type: 'project_archived' }
+  /** This conversation was deleted: its sockets close (it is not a wire frame). */
+  | { type: 'session_deleted' };
 
 /** Events of a whole project, sent to every session of it. */
 export type ProjectEvent = Extract<
@@ -68,7 +74,15 @@ export interface TurnHooks {
 export interface SessionService {
   create(projectId: string, title?: string): SessionDto;
   get(sessionId: string): SessionDto | undefined;
+  /** The project's conversations, the one with the latest activity first. */
   listForProject(projectId: string): SessionDto[];
+  /** Renames a conversation. */
+  rename(sessionId: string, title: string): SessionDto;
+  /**
+   * Deletes a conversation with its messages and images. Refused (session_busy) while one
+   * of its turns runs or waits in the queue.
+   */
+  remove(sessionId: string): void;
   messages(sessionId: string): MessageDto[];
   /** An image a tool returned (by its id), or undefined. */
   toolImage(imageId: string): { mediaType: string; data: Buffer } | undefined;
@@ -155,6 +169,13 @@ function toMessageDto(row: MessageRow): MessageDto {
   };
 }
 
+/** Title of a conversation from its first message: first line, at most 60 characters. */
+export function titleFrom(text: string): string {
+  const line = text.trim().split('\n')[0]?.replace(/\s+/g, ' ').trim() ?? '';
+  if (line === '') return 'Conversación';
+  return line.length > 60 ? `${line.slice(0, 59).trimEnd()}…` : line;
+}
+
 const NOW = `strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`;
 
 export function createSessionService(deps: SessionServiceDeps): SessionService {
@@ -162,6 +183,8 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
   const listeners = new Map<string, Set<(event: SessionEvent) => void>>();
   /** Running turn per session. */
   const running = new Map<string, { turnId: string; handle: TurnHandle }>();
+  /** Turns per session that are running or waiting in the project's queue. */
+  const pendingTurns = new Map<string, number>();
 
   const q = {
     project: db.prepare<[string], { slug: string; status: string }>(
@@ -174,7 +197,15 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
        WHERE s.id = ? AND p.status != 'archived'`,
     ),
     sessionsOf: db.prepare<[string], SessionRow>(
-      'SELECT * FROM sessions WHERE project_id = ? ORDER BY created_at DESC, rowid DESC',
+      `SELECT * FROM sessions WHERE project_id = ?
+       ORDER BY COALESCE(last_turn_at, created_at) DESC, created_at DESC, rowid DESC`,
+    ),
+    setTitle: db.prepare<[string, string]>(
+      `UPDATE sessions SET title = ?, updated_at = ${NOW} WHERE id = ?`,
+    ),
+    deleteSession: db.prepare<[string]>('DELETE FROM sessions WHERE id = ?'),
+    firstUserText: db.prepare<[string], { content: string }>(
+      "SELECT content FROM messages WHERE session_id = ? AND role = 'user' ORDER BY id LIMIT 1",
     ),
     setStatus: db.prepare(`UPDATE sessions SET status = ?, updated_at = ${NOW} WHERE id = ?`),
     finishTurn: db.prepare(
@@ -510,7 +541,33 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
       return row ? toSessionDto(row) : undefined;
     },
 
-    listForProject: (projectId) => q.sessionsOf.all(projectId).map(toSessionDto),
+    listForProject: (projectId) =>
+      q.sessionsOf.all(projectId).map((row) => {
+        if (row.title !== null) return toSessionDto(row);
+        // Conversations from before titles were set: their first message names them.
+        const first = q.firstUserText.get(row.id);
+        let title: string | null = null;
+        if (first) {
+          const content = messageContentSchema.safeParse(JSON.parse(first.content));
+          if (content.success && content.data.kind === 'text') title = titleFrom(content.data.text);
+        }
+        return toSessionDto({ ...row, title });
+      }),
+
+    rename(sessionId, title) {
+      mustSession(sessionId);
+      q.setTitle.run(title, sessionId);
+      return toSessionDto(mustSession(sessionId));
+    },
+
+    remove(sessionId) {
+      mustSession(sessionId);
+      if (running.has(sessionId) || (pendingTurns.get(sessionId) ?? 0) > 0) {
+        throw new SessionError('session_busy', 'the session has a turn running or queued');
+      }
+      q.deleteSession.run(sessionId);
+      emit(sessionId, { type: 'session_deleted' });
+    },
 
     messages(sessionId) {
       mustSession(sessionId);
@@ -531,12 +588,21 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
       if (project.status !== 'ready')
         throw new SessionError('project_not_ready', 'project is not ready');
       const turnId = randomUUID();
+      // A conversation without a title is named after its first message.
+      if (session.title === null) q.setTitle.run(titleFrom(text), sessionId);
       addMessage(sessionId, turnId, 'user', { kind: 'text', text });
       // Announce before enqueueing: an idle queue starts the job synchronously.
       const key = session.project_id;
       const position = (queue.isBusy(key) ? 1 : 0) + queue.waiting(key).length;
       emit(sessionId, { type: 'turn_queued', turnId, position });
+      pendingTurns.set(sessionId, (pendingTurns.get(sessionId) ?? 0) + 1);
       const job = queue.enqueue(key, () => runTurn(sessionId, turnId, text, hooks));
+      const settle = () => {
+        const left = (pendingTurns.get(sessionId) ?? 1) - 1;
+        if (left === 0) pendingTurns.delete(sessionId);
+        else pendingTurns.set(sessionId, left);
+      };
+      job.promise.then(settle, settle);
       return { turnId, position: job.position, done: job.promise };
     },
 

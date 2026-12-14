@@ -1,12 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ProjectDto } from '@devpod/shared';
 import { ApiError } from '../api.js';
 import { ChatStream } from '../chat/ChatStream.js';
 import { Composer } from '../chat/Composer.js';
 import { useProjectSession } from '../hooks/useProjectSession.js';
 import { useSession } from '../hooks/useSession.js';
+import { ConversationPicker } from './ConversationPicker.js';
 import { EmptyState } from './EmptyState.js';
-import { Icon } from './Icon.js';
 
 export function ChatPanel({
   project,
@@ -87,6 +87,12 @@ function Chat({ project }: { project: ProjectDto }) {
 
   const running = state.runningTurnId !== null;
   const queuedCount = Object.keys(state.queued).length;
+  const { reloadList } = conversation;
+
+  // A turn starting or ending changes the list: titles, activity, who is working.
+  useEffect(() => {
+    if (sessionId !== null) void reloadList();
+  }, [sessionId, state.runningTurnId, reloadList]);
 
   async function newSession(reuse = false): Promise<boolean> {
     setCreating(true);
@@ -123,14 +129,35 @@ function Chat({ project }: { project: ProjectDto }) {
 
   return (
     <section aria-label="Chat" className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center justify-between gap-2 border-b border-zinc-800 px-4 py-2">
-        <span className="flex items-center gap-2 text-xs text-zinc-500">
-          {sessionId === null ? (
-            'Conversación nueva'
-          ) : connection === 'open' ? (
+      <div className="flex items-center justify-between gap-2 border-b border-zinc-800 px-2 py-1.5 lg:px-3">
+        <ConversationPicker
+          sessions={conversation.sessions}
+          currentId={sessionId}
+          currentEmpty={sessionId === null || (empty && !running)}
+          onSelect={conversation.select}
+          onCreate={async () => {
+            await conversation.create();
+          }}
+          onRename={conversation.rename}
+          onRemove={conversation.remove}
+          onOpen={() => void reloadList()}
+        />
+        <span
+          className="flex shrink-0 items-center gap-1.5 px-2 text-xs text-zinc-500"
+          title={
+            sessionId === null
+              ? 'Conversación nueva'
+              : connection === 'open'
+                ? 'Conectado'
+                : connection === 'reconnecting'
+                  ? 'Reconectando…'
+                  : 'Conectando…'
+          }
+        >
+          {sessionId === null ? null : connection === 'open' ? (
             <>
               <span className="size-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
-              Conectado
+              <span className="hidden sm:inline">Conectado</span>
             </>
           ) : (
             <>
@@ -142,15 +169,6 @@ function Chat({ project }: { project: ProjectDto }) {
             </>
           )}
         </span>
-        <button
-          type="button"
-          onClick={() => void newSession()}
-          disabled={creating || running || sessionId === null || empty}
-          className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100 disabled:opacity-40 disabled:hover:bg-transparent"
-        >
-          <Icon name="plus" className="size-3.5" />
-          Nueva conversación
-        </button>
       </div>
 
       <div className="min-h-0 flex-1">

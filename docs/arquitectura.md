@@ -38,6 +38,8 @@ Cada proyecto tiene su carpeta, sus repos de GitHub (uno principal y, si quieres
 
 **Traer de GitHub:** si alguien sube commits a la rama de preview fuera del pod, Publicar se niega (solo fast-forward) y el botón Traer, en Cambios, los trae. Como en Publicar, la parte de red nunca corre en la carpeta del proyecto: un repo bare temporal hace el fetch desde la URL guardada en la base con el token por `GIT_ASKPASS`, la carpeta recibe los objetos de ese repo sin token y el servidor fija `origin/<rama>` al commit que trajo (comprobado). Si aquí no hay nada que falte en GitHub y no hay cambios sin commit, el servidor avanza la carpeta (fast-forward) y el diff parte de ese commit. Si los dos lados tienen commits, abre una conversación "Traer cambios de GitHub" donde Claude hace `git merge origin/<rama>` y resuelve los conflictos; el sandbox no sale a GitHub, así que Claude nunca hace `pull` ni `fetch`. Al terminar ese turno, si el commit de GitHub quedó en `HEAD`, el diff parte de él (lo fija el servidor con el commit que trajo, nunca con un ref que Claude pueda mover) y Publicar vuelve a ser fast-forward.
 
+**Varias conversaciones por proyecto:** cada proyecto puede tener varios chats, cada uno con su propia sesión de Claude (`--resume` con su id), y en la cabecera del chat se cambia de uno a otro, se crea, se renombra o se borra. Todos trabajan sobre la misma carpeta y comparten la cola del proyecto: si dos piden algo a la vez, el segundo turno espera al primero.
+
 **Aislamiento:** cada turno corre el CLI con la carpeta del proyecto como directorio de trabajo y reglas que bloquean leer fuera de ella. Para un aislamiento total, la fase 5 pasa a un contenedor por proyecto.
 
 ## Flujos de trabajo: chat libre o Spec-Driven
@@ -251,7 +253,9 @@ devpod/
 | `PATCH /api/projects/:id` | Edita un proyecto listo: nombre visible (el slug y la carpeta no cambian), rol del repo principal (`repoRole`), token (se valida contra GitHub antes de reemplazar el guardado), rama de preview, app de Coolify (`null` la desvincula) o modo de flujo. 409 si hay un turno o un trabajo de git en curso; el repo no se cambia |
 | `DELETE /api/projects/:id` | Si la creación falló, borra su fila, su token y el clon a medias, y libera el nombre. Si está listo, lo archiva: sale de la lista, se borra su token, sus chats se cierran y dejan de aceptar mensajes; la carpeta y el historial quedan en el servidor y el nombre sigue ocupado. 409 si se está creando o si hay un turno o un trabajo de git en curso o en cola |
 | `POST /api/projects/:id/sessions` | Crea una sesión de chat en el proyecto |
-| `GET /api/projects/:id/sessions` | Lista las sesiones del proyecto |
+| `GET /api/projects/:id/sessions` | Lista las conversaciones del proyecto, la de actividad más reciente primero. Una conversación sin título toma el de su primer mensaje (primera línea, 60 caracteres) |
+| `PATCH /api/sessions/:id` | Cambia el nombre de una conversación |
+| `DELETE /api/sessions/:id` | Borra una conversación con sus mensajes y capturas; 409 `session_busy` si tiene un turno en curso o en cola. Sus sockets se cierran con el código 4404 y la PWA abre otra. Los archivos del proyecto no cambian |
 | `GET /api/sessions/:id/messages` | Historial del chat |
 | `POST /api/sessions/:id/stop` | Detiene el turno en curso (SIGINT al CLI) |
 | `GET /api/tool-images/:id` | Una imagen que devolvió una herramienta (captura del navegador), con su tipo, `nosniff` y caché privada. 404 si no existe |

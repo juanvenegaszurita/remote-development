@@ -2,6 +2,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import {
   serverMessageSchema,
   SOCKET_CLOSE_GONE,
+  SOCKET_CLOSE_SESSION_GONE,
   SOCKET_CLOSE_UNAUTHORIZED,
   type ClientMessage,
 } from '@devpod/shared';
@@ -13,6 +14,7 @@ import {
   notifyDeploy,
   notifyDiff,
   notifyProjectsChanged,
+  notifySessionsChanged,
   notifyWorkflow,
 } from '../projectEvents.js';
 
@@ -33,9 +35,10 @@ export { SOCKET_CLOSE_UNAUTHORIZED as CLOSE_UNAUTHORIZED };
 export function afterClose(
   code: number,
   opened: boolean,
-): 'unauthorized' | 'gone' | 'check' | 'retry' {
+): 'unauthorized' | 'gone' | 'session_gone' | 'check' | 'retry' {
   if (code === SOCKET_CLOSE_UNAUTHORIZED) return 'unauthorized';
   if (code === SOCKET_CLOSE_GONE) return 'gone';
+  if (code === SOCKET_CLOSE_SESSION_GONE) return 'session_gone';
   return opened ? 'retry' : 'check';
 }
 
@@ -116,6 +119,10 @@ export function useSession(sessionId: string | null) {
           case 'gone':
             // The project was archived (here or on another device): the list drops it.
             notifyProjectsChanged();
+            return;
+          case 'session_gone':
+            // The conversation was deleted (maybe on another device): the chat opens another.
+            if (projectId.current !== null) notifySessionsChanged(projectId.current);
             return;
           case 'check':
             void accessEnded().then((ended) => (ended ? notifyUnauthorized() : retry()));

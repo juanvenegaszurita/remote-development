@@ -96,6 +96,11 @@ export function openSession(projectId: string, sessionId: string): void {
   window.dispatchEvent(new CustomEvent(OPEN_SESSION, { detail: { projectId, sessionId } }));
 }
 
+/** Forgets the conversations asked for (tests start clean). */
+export function resetOpenSessions(): void {
+  preferred.clear();
+}
+
 export function preferredSession(projectId: string): string | undefined {
   return preferred.get(projectId);
 }
@@ -107,4 +112,20 @@ export function onOpenSession(projectId: string, listener: (sessionId: string) =
   };
   window.addEventListener(OPEN_SESSION, handler);
   return () => window.removeEventListener(OPEN_SESSION, handler);
+}
+
+/** The project's conversations changed (one was deleted, renamed or created): reload them. */
+const SESSIONS = 'devpod:sessions';
+
+export function notifySessionsChanged(projectId: string): void {
+  window.dispatchEvent(new CustomEvent(SESSIONS, { detail: { projectId } }));
+}
+
+export function onSessionsChanged(projectId: string, listener: () => void): () => void {
+  const handler = (event: Event) => {
+    const { detail } = event as CustomEvent<{ projectId: string }>;
+    if (detail.projectId === projectId) listener();
+  };
+  window.addEventListener(SESSIONS, handler);
+  return () => window.removeEventListener(SESSIONS, handler);
 }

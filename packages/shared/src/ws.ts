@@ -71,3 +71,5 @@ export type ServerMessage = z.infer<typeof serverMessageSchema>;
 export const SOCKET_CLOSE_UNAUTHORIZED = 4401;
 /** The session's project was archived: do not reconnect. */
 export const SOCKET_CLOSE_GONE = 4410;
+/** The conversation was deleted (here or on another device): open another one. */
+export const SOCKET_CLOSE_SESSION_GONE = 4404;

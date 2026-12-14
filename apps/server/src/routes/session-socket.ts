@@ -6,6 +6,7 @@ import {
   clientMessageSchema,
   MAX_USER_MESSAGE_LENGTH,
   SOCKET_CLOSE_GONE,
+  SOCKET_CLOSE_SESSION_GONE,
   SOCKET_CLOSE_UNAUTHORIZED,
   type ServerMessage,
   type TurnSummary,
@@ -31,7 +32,10 @@ export { SOCKET_CLOSE_UNAUTHORIZED as CLOSE_UNAUTHORIZED };
 
 const SOCKET_PATH = /^\/api\/sessions\/([^/]+)\/ws$/;
 
-const errorMessages: Record<SessionErrorCode, string> = {
+/** Errors sending a message can give (session_busy is only for deleting). */
+type SendErrorCode = Exclude<SessionErrorCode, 'session_busy'>;
+
+const errorMessages: Record<SendErrorCode, string> = {
   project_not_found: 'No existe ese proyecto.',
   project_not_ready: 'El proyecto todavía no está listo (se está clonando o falló al crearse).',
   session_not_found: 'No existe esa sesión.',
@@ -47,7 +51,7 @@ export const toTurnSummary = (outcome: TurnOutcome): TurnSummary => ({
 
 /** Maps a service event to its wire form; stderr and parser warnings stay on the server. */
 export const toServerMessage = (
-  event: Exclude<SessionEvent, { type: 'project_archived' }>,
+  event: Exclude<SessionEvent, { type: 'project_archived' | 'session_deleted' }>,
 ): ServerMessage =>
   event.type === 'turn_finished'
     ? { type: 'turn_finished', turnId: event.turnId, outcome: toTurnSummary(event.outcome) }
@@ -133,7 +137,9 @@ export function registerSessionSocket(
     // Subscribe and snapshot in the same tick: no event can fall between them.
     const unsubscribe = sessions.subscribe(sessionId, (event) => {
       if (event.type === 'project_archived') ws.close(SOCKET_CLOSE_GONE, 'project archived');
-      else send(toServerMessage(event));
+      else if (event.type === 'session_deleted') {
+        ws.close(SOCKET_CLOSE_SESSION_GONE, 'session deleted');
+      } else send(toServerMessage(event));
     });
     const session = sessions.get(sessionId);
     if (!session) {
@@ -171,7 +177,7 @@ export function registerSessionSocket(
           sendError('turn_crashed', 'El turno terminó con un error interno del servidor.');
         });
       } catch (error) {
-        if (!(error instanceof SessionError)) throw error;
+        if (!(error instanceof SessionError) || error.code === 'session_busy') throw error;
         sendError(error.code, errorMessages[error.code]);
       }
     });

@@ -3,7 +3,12 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
-import { serverMessageSchema, SOCKET_CLOSE_GONE, type ServerMessage } from '@devpod/shared';
+import {
+  serverMessageSchema,
+  SOCKET_CLOSE_GONE,
+  SOCKET_CLOSE_SESSION_GONE,
+  type ServerMessage,
+} from '@devpod/shared';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
@@ -138,6 +143,19 @@ describe('session WebSocket', () => {
     expect(await upgradeStatus(`/api/sessions/${id}/ws`)).toBe(404);
     expect(sessions.get(id)).toBeUndefined();
     expect(() => sessions.send(id, 'hola')).toThrow(/session/);
+  });
+
+  it('closes the chats of a deleted conversation, and only those', async () => {
+    const gone = sessions.create('p1').id;
+    const kept = sessions.create('p1').id;
+    const a = new Client(gone);
+    const b = new Client(kept);
+    await Promise.all([a.waitFor('snapshot'), b.waitFor('snapshot')]);
+    const code = closed(a.ws);
+    sessions.remove(gone);
+    expect(await code).toBe(SOCKET_CLOSE_SESSION_GONE);
+    expect(b.ws.readyState).toBe(WebSocket.OPEN);
+    expect(await upgradeStatus(`/api/sessions/${gone}/ws`)).toBe(404);
   });
 
   it('sends a snapshot first, with the stored history', async () => {

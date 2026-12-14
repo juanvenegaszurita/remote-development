@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { createSessionInputSchema } from '@devpod/shared';
+import { createSessionInputSchema, renameSessionInputSchema } from '@devpod/shared';
 import { SessionError, type SessionErrorCode, type SessionService } from '../agent/sessions.js';
 
 const messages: Record<SessionErrorCode, [number, string]> = {
@@ -11,6 +11,10 @@ const messages: Record<SessionErrorCode, [number, string]> = {
   ],
   session_not_found: [404, 'No existe esa sesión.'],
   empty_message: [400, 'El mensaje está vacío.'],
+  session_busy: [
+    409,
+    'Esta conversación tiene un turno en curso o en cola. Espera a que termine (o detenlo).',
+  ],
 };
 
 export function registerSessionRoutes(app: FastifyInstance, sessions: SessionService): void {
@@ -39,6 +43,32 @@ export function registerSessionRoutes(app: FastifyInstance, sessions: SessionSer
   app.get<{ Params: { id: string } }>('/api/projects/:id/sessions', async (request) =>
     sessions.listForProject(request.params.id),
   );
+
+  app.patch<{ Params: { id: string } }>('/api/sessions/:id', async (request, reply) => {
+    const input = renameSessionInputSchema.safeParse(request.body ?? {});
+    if (!input.success) {
+      return reply.code(400).send({
+        error: 'invalid_input',
+        message: input.error.issues[0]?.message ?? 'Nombre inválido',
+        field: 'title',
+      });
+    }
+    const result = handle(() => sessions.rename(request.params.id, input.data.title));
+    if (!result.ok) {
+      const [status, message] = messages[result.code];
+      return reply.code(status).send({ error: result.code, message });
+    }
+    return result.value;
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/sessions/:id', async (request, reply) => {
+    const result = handle(() => sessions.remove(request.params.id));
+    if (!result.ok) {
+      const [status, message] = messages[result.code];
+      return reply.code(status).send({ error: result.code, message });
+    }
+    return reply.code(204).send();
+  });
 
   app.get<{ Params: { id: string } }>('/api/sessions/:id/messages', async (request, reply) => {
     const result = handle(() => sessions.messages(request.params.id));

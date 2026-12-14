@@ -464,4 +464,87 @@ describe('session routes', () => {
       (await app().inject({ method: 'POST', url: '/api/sessions/nope/stop' })).statusCode,
     ).toBe(404);
   });
+
+  it('PATCH and DELETE /api/sessions/:id: rename, refuse while busy, then delete', async () => {
+    const { id } = sessions.create('p1');
+    const renamed = await app().inject({
+      method: 'PATCH',
+      url: `/api/sessions/${id}`,
+      payload: { title: '  Login con Google  ' },
+    });
+    expect(renamed.statusCode).toBe(200);
+    expect(sessionDtoSchema.parse(renamed.json()).title).toBe('Login con Google');
+    const blank = await app().inject({
+      method: 'PATCH',
+      url: `/api/sessions/${id}`,
+      payload: { title: ' ' },
+    });
+    expect(blank.statusCode).toBe(400);
+    expect(blank.json()).toMatchObject({ error: 'invalid_input', field: 'title' });
+
+    // A turn running and one queued behind it: the conversation cannot go.
+    const first = sessions.send(id, 'memo:uno:200');
+    const second = sessions.send(id, 'memo:dos');
+    const busy = await app().inject({ method: 'DELETE', url: `/api/sessions/${id}` });
+    expect(busy.statusCode).toBe(409);
+    expect(busy.json()).toMatchObject({ error: 'session_busy' });
+    await first.done;
+    expect((await app().inject({ method: 'DELETE', url: `/api/sessions/${id}` })).statusCode).toBe(
+      409,
+    );
+    await second.done;
+
+    const events: string[] = [];
+    sessions.subscribe(id, (event) => events.push(event.type));
+    const deleted = await app().inject({ method: 'DELETE', url: `/api/sessions/${id}` });
+    expect(deleted.statusCode).toBe(204);
+    expect(events).toEqual(['session_deleted']);
+    expect(sessions.get(id)).toBeUndefined();
+    expect(db.prepare('SELECT COUNT(*) AS n FROM messages WHERE session_id = ?').get(id)).toEqual({
+      n: 0,
+    });
+    expect((await app().inject({ method: 'DELETE', url: `/api/sessions/${id}` })).statusCode).toBe(
+      404,
+    );
+    expect(
+      (await app().inject({ method: 'PATCH', url: '/api/sessions/nope', payload: { title: 'x' } }))
+        .statusCode,
+    ).toBe(404);
+  });
+});
+
+describe('several conversations per project', () => {
+  it('names a conversation after its first message and lists by latest activity', async () => {
+    const older = sessions.create('p1');
+    const newer = sessions.create('p1');
+    const named = sessions.create('p1', 'Spec: health');
+    await sessions.send(
+      older.id,
+      `memo:${'agrega un endpoint /health que '.repeat(4)}\nsegunda línea`,
+    ).done;
+    await sessions.send(named.id, 'memo:hola').done;
+    const list = sessions.listForProject('p1');
+    // Activity first: the last one used, then the other used one, then the unused one.
+    expect(list.map((s) => s.id)).toEqual([named.id, older.id, newer.id]);
+    expect(list[0]?.title).toBe('Spec: health');
+    expect(list[1]?.title).toMatch(/^memo:agrega un endpoint \/health .*…$/);
+    expect(list[1]?.title?.length).toBeLessThanOrEqual(60);
+    expect(list[2]?.title).toBeNull();
+  });
+
+  it('conversations from before titles take their first message as the title', async () => {
+    const { id } = sessions.create('p1');
+    await sessions.send(id, 'memo:revisa el login').done;
+    db.prepare('UPDATE sessions SET title = NULL WHERE id = ?').run(id);
+    expect(sessions.listForProject('p1')[0]?.title).toBe('memo:revisa el login');
+  });
+
+  it('turns of different conversations of a project wait for each other', async () => {
+    const a = sessions.create('p1');
+    const b = sessions.create('p1');
+    const first = sessions.send(a.id, 'memo:uno:200');
+    const second = sessions.send(b.id, 'memo:dos');
+    expect(second.position).toBe(1);
+    await Promise.all([first.done, second.done]);
+  });
 });

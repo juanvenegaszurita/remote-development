@@ -19,6 +19,10 @@ export const createSessionInputSchema = z.object({
   title: z.string().trim().min(1).max(120).optional(),
 });
 
+export const renameSessionInputSchema = z.object({
+  title: z.string().trim().min(1, 'Escribe un nombre').max(120, 'Máximo 120 caracteres'),
+});
+
 export const turnStatusSchema = z.enum(['completed', 'failed', 'stopped', 'sandbox_unavailable']);
 export type TurnStatus = z.infer<typeof turnStatusSchema>;
 
