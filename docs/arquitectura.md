@@ -132,6 +132,22 @@ Un proyecto puede agrupar varios repos que Claude trabaja juntos (por ejemplo la
 | Quitar un repo | Solo sin turnos ni trabajos de git en curso. Su token se borra y su carpeta pasa a `/workspace/projects/.trash/<slug>/`, fuera de la carpeta del proyecto, así Claude deja de verla (`.trash` nunca es un slug válido) |
 | Nombres reservados | La carpeta de un repo adicional no puede existir ya en el principal ni llamarse `.git`, `.claude`, `.specify`, `specs`, `graphify-out` o `node_modules` |
 
+## Probar en el navegador
+
+Claude puede levantar la app del proyecto y probarla en un navegador dentro del mismo turno, en cualquier lenguaje con app web. Lo hace con dos servidores MCP que el runner pasa en cada turno (`--mcp-config` con `--strict-mcp-config`, así un `.mcp.json` del repo no agrega servidores): `devpod` (levantar las apps) y `browser` (el servidor MCP de Playwright). Ninguno de los dos abre la red del sandbox.
+
+| Qué | Cómo |
+| --- | --- |
+| Declarar la app | `devpod.json` en la raíz del proyecto: `{"apps": [{"name": "web", "cwd": "web", "command": "npm run dev -- --host 127.0.0.1 --port $PORT", "ready": "/"}]}`. Hasta 10 apps; cada una recibe su puerto en `$PORT` (4500, 4501...) y las URL de todas en `DEVPOD_APP_<NOMBRE>_URL`. El archivo lo puede escribir Claude |
+| Levantar | Herramientas `app_start`, `app_status`, `app_logs`, `app_fetch` (una petición HTTP a la app, para probar una API) y `app_stop`. Las apps corren juntas en un sandbox de bubblewrap propio: sin red hacia fuera (`--unshare-all`), sin `/workspace/data` ni `/home/dev/.claude`, con la carpeta del proyecto, su propio `/proc` y un entorno limpio (sin `MASTER_KEY` ni tokens). Cada puerto sale del sandbox solo como socket unix en una carpeta del turno |
+| Navegador | Chromium y `@playwright/mcp` (versiones fijadas en la imagen) en otro sandbox de bubblewrap, también sin red: dentro, `socat` convierte los puertos 4500-4509 de `127.0.0.1` en los sockets unix de las apps. Así el navegador solo llega a las apps del proyecto, `file://` está bloqueado y la herramienta `browser_run_code_unsafe` además se niega en las reglas del pod. Cada proyecto usa los mismos puertos sin chocar: están en sandboxes distintos |
+| Vida | Todo vive lo que dura el turno: al terminar, el runner termina el grupo de procesos del CLI (sus MCP, sandboxes y apps) y borra la carpeta del turno |
+| Instrucción | El runner agrega con `--append-system-prompt` cuándo y cómo probar: tras un cambio de interfaz, levantar la app, abrirla, revisar la consola y sacar una captura |
+| Runtimes | `mise` en la imagen. `runtimes_install` (y `app_start` antes de levantar) instala las versiones que pide el proyecto en `mise.toml` o `.tool-versions` en `/workspace/tools/mise`: el servidor de DevPod llama a `mise install <herramienta>@<versión>` desde una carpeta neutra (no lee la configuración del proyecto, así no corre sus hooks), solo para herramientas con binarios listos (node, python, go, java, rust, bun, deno). Claude y las apps las usan por los shims de `mise` en el `PATH` |
+| Paquetes | El sandbox del CLI permite, además de npm y PyPI, los registros de Go, Maven/Gradle, crates.io, RubyGems y Packagist |
+| Capturas | Las imágenes que devuelve una herramienta (las capturas del navegador) se guardan en SQLite con la sesión (PNG, JPEG, WebP o GIF, hasta 5 MB) y la tarjeta de la herramienta las muestra; se piden con `GET /api/sessions/:id/images/:imageId` |
+| Pod | Montar el `/proc` propio de un sandbox dentro de Docker exige `security_opt: systempaths=unconfined` (verificado con Docker 27: sin eso bubblewrap falla con "Can't mount proc"). Si falta, las herramientas responden con ese aviso y no corren nada; no hay un modo sin `/proc` (Chromium lo necesita y montar el `/proc` del pod expondría el entorno del servidor) |
+
 ## Componentes
 
 Son dos servicios en Coolify: el pod de desarrollo (siempre encendido) y la app que despliega la rama de preview.
