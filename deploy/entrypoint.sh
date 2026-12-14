@@ -21,6 +21,10 @@ mkdir -p /workspace/projects /workspace/data /home/dev/.claude
 git config --global user.name "${GIT_AUTHOR_NAME:-DevPod}"
 git config --global user.email "${GIT_AUTHOR_EMAIL:-devpod@localhost}"
 git config --global init.defaultBranch main
+# `git pull` with diverged branches (GitHub has commits the pod lacks, and vice versa)
+# stops with "You have divergent branches" when no strategy is set. Merge: the local
+# commits keep their hashes and Publish's fast-forward push then succeeds.
+git config --global pull.rebase false
 git config --global --unset-all credential.helper 2>/dev/null || true
 
 # SQLite lives in /workspace/data, outside the projects folder (the CLI sandbox denies it).
