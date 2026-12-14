@@ -244,11 +244,11 @@ devpod/
 | `POST /api/workflows/:id/revise` | Repite la fase con tus comentarios: pide editar su archivo, sin empezar otra feature |
 | `GET /api/workflows/:id/artifacts/:phase` | Archivo de una fase (`current` o su id), por ejemplo `spec.md`, `plan.md` o `tasks.md`, recortado a 512 KB |
 | `DELETE /api/workflows/:id` | Descarta una feature que no está corriendo; sus archivos y commits quedan |
-| `GET /api/projects/:id/diff` | Archivos cambiados desde el último commit publicado (`base_commit`), con +/− por archivo |
-| `GET /api/projects/:id/diff/file?path=` | Diff unificado de un archivo de esa lista (recortado a 512 KB) |
-| `POST /api/projects/:id/discard` | Vuelve la carpeta al último commit publicado (también deshace commits de Claude). Recibe la `version` del diff revisado; 409 si cambió o si Claude está trabajando |
-| `POST /api/projects/:id/publish` | Commit de lo pendiente y push a la rama de preview. Recibe la `version` del diff revisado y el mensaje; 409 si el diff cambió, si Claude está trabajando o si la rama en GitHub tiene commits que no están aquí (nunca fuerza) |
-| `GET /api/projects/:id/publishes` | Historial de publicaciones (las 50 últimas): commit, mensaje, rama, resultado del push (con el motivo si falló) y último estado del deploy |
+| `GET /api/projects/:id/diff` | Archivos cambiados desde el último commit publicado (`base_commit`), con +/− por archivo. Con varios repos, cada uno se mide contra su propia base: los archivos llevan `repo` y su ruta empieza con la carpeta del repo, y `repos` trae el resumen y la `version` de cada uno |
+| `GET /api/projects/:id/diff/file?path=` | Diff unificado de un archivo de esa lista (recortado a 512 KB); la ruta es la de la lista, con la carpeta del repo si no es el principal |
+| `POST /api/projects/:id/discard` | Vuelve la carpeta al último commit publicado (también deshace commits de Claude). Recibe la `version` del diff revisado; 409 si cambió o si Claude está trabajando. Con `repo`, solo ese repo (y la `version` es la suya); las carpetas de los otros repos nunca se tocan |
+| `POST /api/projects/:id/publish` | Commit de lo pendiente y push a la rama de preview. Recibe la `version` del diff revisado y el mensaje; 409 si el diff cambió, si Claude está trabajando o si la rama en GitHub tiene commits que no están aquí (nunca fuerza). Con varios repos, hace commit con el mismo mensaje y push en cada repo con cambios (o solo en `repo`), cada uno con su token y a su rama, y responde `repos` con el resultado de cada uno: si uno falla, los demás quedan publicados. Si solo un repo tenía cambios, su error es la respuesta, como con un repo. Se niega (`nested_repo`) si el principal tiene agregada la carpeta de otro repo |
+| `GET /api/projects/:id/publishes` | Historial de publicaciones (las 50 últimas): repo y su carpeta, commit, mensaje, rama, resultado del push (con el motivo si falló) y último estado del deploy |
 | `POST /api/projects/:id/publish/suggestion` | Mensaje de commit sugerido por Claude (`claude -p` sin herramientas ni sesión) a partir del diff |
 | `GET /api/status` | Estado del pod para la PWA: fecha de vencimiento del token de Claude y días que faltan |
 | `GET /api/push/key` | Clave pública VAPID para suscribir el navegador a notificaciones |

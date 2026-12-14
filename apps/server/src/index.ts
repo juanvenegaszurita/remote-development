@@ -1,3 +1,4 @@
+import { MAIN_REPO_ID } from '@devpod/shared';
 import { mkdir } from 'node:fs/promises';
 import { TurnQueue } from './agent/queue.js';
 import { createRunner } from './agent/runner.js';
@@ -58,7 +59,9 @@ const changes = createProjectChanges({
   suggest: createCommitMessageSuggester(),
   onChanged: (projectId, diff) => sessions.broadcast(projectId, { type: 'diff_updated', diff }),
   // Coolify deploys the preview branch on GitHub's webhook: follow that deploy.
-  onPublished: (projectId, commit) => deploy.watch(projectId, commit),
+  onPublished: (projectId, commit, repo) => {
+    if (repo === MAIN_REPO_ID) deploy.watch(projectId, commit);
+  },
   rebuildGraph: createGraphRebuilder(),
   onError: (error, context) => app.log.error({ err: error, context }, 'changes job failed'),
 });

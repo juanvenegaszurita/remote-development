@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { api, ApiError } from '../api.js';
 import { onDeploy } from '../projectEvents.js';
 import { Icon } from './Icon.js';
+import { repoName } from './PublishButton.js';
 
 type HistoryState =
   | { status: 'loading' }
@@ -49,6 +50,9 @@ export function PublishHistory({ projectId }: { projectId: string }) {
   }, [projectId, tick]);
 
   useEffect(() => onDeploy(projectId, () => setTick((n) => n + 1)), [projectId]);
+  // A workspace (F5): each publish says which repo it pushed.
+  const severalRepos =
+    state.status === 'ready' && state.publishes.some((p) => (p.repoPath ?? '') !== '');
 
   return (
     <section aria-label="Publicaciones" className="flex flex-col gap-2">
@@ -78,6 +82,12 @@ export function PublishHistory({ projectId }: { projectId: string }) {
                 </span>
               </p>
               <p className="flex flex-wrap items-center gap-x-2 pl-4 font-mono text-xs text-zinc-500">
+                {severalRepos && (
+                  <span className="inline-flex items-center gap-1 text-zinc-300">
+                    <Icon name="folder" className="size-3" />
+                    {repoName(p.repoPath ?? '')}
+                  </span>
+                )}
                 {p.commit && <span>{p.commit.slice(0, 7)}</span>}
                 <span className="inline-flex items-center gap-1">
                   <Icon name="branch" className="size-3" />

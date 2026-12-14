@@ -1,14 +1,22 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
 import type { CommitMessageSuggester } from '../agent/suggest.js';
 import type { Vault } from '../credentials/vault.js';
 import { redact } from '../git/exec.js';
 import { PublishError, publishProject, type PublishErrorCode } from '../git/publish.js';
-import type { DiffSummary, FileDiff, PublishRecord } from '@devpod/shared';
+import {
+  MAIN_REPO_ID,
+  type DiffSummary,
+  type FileChange,
+  type FileDiff,
+  type PublishRecord,
+  type RepoPublishResult,
+} from '@devpod/shared';
 import type { TurnQueue } from '../agent/queue.js';
 import { DiffError, diffSummary, discardChanges, fileDiff } from '../git/diff.js';
 import { openProjectGit, UnsafeRepoError } from '../git/project.js';
 import type { ProjectPaths } from './paths.js';
+import { createRepoStore, type WorkspaceRepo } from './repos.js';
 
 export type ChangesErrorCode =
   | 'project_not_found'
@@ -19,6 +27,8 @@ export type ChangesErrorCode =
   | 'unsafe_repo'
   | 'changed_since_review'
   | 'publish_unavailable'
+  | 'repo_not_found'
+  | 'nested_repo'
   | 'suggest_failed';
 
 export class ChangesError extends Error {
@@ -41,16 +51,27 @@ export interface ProjectChanges {
   refreshInSlot(projectId: string): Promise<DiffSummary>;
   /** The patch of one file of the summary. */
   file(projectId: string, path: string): Promise<FileDiff>;
-  /** Drops every change since the last publish, if they are still the reviewed `version`. */
-  discard(projectId: string, version: string): Promise<DiffSummary>;
   /**
-   * Commits the reviewed changes (if still `version`) and pushes them to the preview branch.
-   * Throws PublishError for git outcomes (nothing to publish, diverged branch, rejected...).
+   * Drops every change since the last publish, if they are still the reviewed `version`.
+   * With `repo`, only that repo's (and `version` is the repo's).
+   */
+  discard(projectId: string, version: string, repo?: string): Promise<DiffSummary>;
+  /**
+   * Commits the reviewed changes (if still `version`) and pushes them to the preview branch,
+   * in every repo with changes (or only `repo`), each with its own token. Repos are not
+   * pushed atomically: each one's outcome is in `repos`. When only one repo had changes,
+   * its failure is thrown: PublishError for git outcomes (nothing to publish, diverged
+   * branch, rejected...).
    */
   publish(
     projectId: string,
-    input: { version: string; message: string },
-  ): Promise<{ commit: string; branch: string; diff: DiffSummary }>;
+    input: { version: string; message: string; repo?: string | undefined },
+  ): Promise<{
+    commit: string | null;
+    branch: string;
+    diff: DiffSummary;
+    repos?: RepoPublishResult[];
+  }>;
   /** A commit message Claude suggests for the current changes. */
   suggestMessage(projectId: string): Promise<string>;
   /** The project's publishes, newest first (failed ones too). */
@@ -64,6 +85,15 @@ const FAILURE_TEXT: Record<PublishErrorCode, string> = {
   preview_diverged: 'La rama en GitHub tiene commits que no están aquí (no se forzó)',
   push_rejected: 'GitHub rechazó el push',
   push_failed: 'No se pudo subir a GitHub',
+};
+
+/** History text of a failure that was not git's (no token, a repo inside the principal...). */
+const OTHER_FAILURE_TEXT: Partial<Record<ChangesErrorCode, string>> = {
+  publish_unavailable: 'El repo no tiene un token de GitHub guardado',
+  nested_repo:
+    'El repo principal tiene agregada la carpeta de otro repo; quítala con git rm --cached',
+  base_missing: 'No se encontró el último commit publicado del repo',
+  unsafe_repo: 'La configuración de git del repo tiene algo que el servidor no ejecuta',
 };
 
 /** Text of the changes sent to Claude for the commit message suggestion. */
@@ -80,8 +110,8 @@ export interface ProjectChangesDeps {
   vault?: Vault;
   author?: { name: string; email: string };
   suggest?: CommitMessageSuggester;
-  /** After a successful push. */
-  onPublished?: (projectId: string, commit: string) => void;
+  /** After each successful push, with the repo pushed (MAIN_REPO_ID for the principal). */
+  onPublished?: (projectId: string, commit: string, repo: string) => void;
   /**
    * After a successful push, in the project's queue slot: the graph Claude queries follows
    * what was published. Its errors go to onError; the publish already succeeded.
@@ -93,32 +123,75 @@ export interface ProjectChangesDeps {
 interface ProjectRow {
   slug: string;
   status: string;
-  base_commit: string | null;
-  repo_url: string;
-  preview_branch: string;
 }
 
-interface CredentialRow {
-  ciphertext: Buffer;
-  iv: Buffer;
-  auth_tag: Buffer;
-  key_version: number;
+/** One repo of the project with its changes (paths relative to the repo). */
+interface RepoChanges {
+  repo: WorkspaceRepo;
+  dir: string;
+  summary: DiffSummary;
+}
+
+/** The changes of every repo, and what the PWA sees of them together. */
+interface Measured {
+  combined: DiffSummary;
+  parts: RepoChanges[];
+}
+
+/** Path of a repo's file in the project: inside its folder (the principal's, as is). */
+const inProject = (repo: WorkspaceRepo, path: string) =>
+  repo.principal ? path : `${repo.path}/${path}`;
+
+function combine(parts: RepoChanges[]): DiffSummary {
+  const [first] = parts;
+  if (!first) throw new ChangesError('project_not_found', 'project has no repos');
+  // A single repo: exactly the summary it had before workspaces.
+  if (parts.length === 1) return first.summary;
+  const files: FileChange[] = parts.flatMap(({ repo, summary }) =>
+    summary.files.map((file) =>
+      repo.principal
+        ? file
+        : {
+            ...file,
+            path: inProject(repo, file.path),
+            oldPath: file.oldPath === null ? null : inProject(repo, file.oldPath),
+            repo: repo.id,
+          },
+    ),
+  );
+  const version = createHash('sha256')
+    .update(parts.map((p) => `${p.repo.id}:${p.summary.version}`).join('\n'))
+    .digest('hex')
+    .slice(0, 40);
+  return {
+    base: first.summary.base,
+    version,
+    files,
+    additions: parts.reduce((n, p) => n + p.summary.additions, 0),
+    deletions: parts.reduce((n, p) => n + p.summary.deletions, 0),
+    repos: parts.map(({ repo, summary }) => ({
+      repo: repo.id,
+      path: repo.path,
+      base: summary.base,
+      version: summary.version,
+      files: summary.files.length,
+      additions: summary.additions,
+      deletions: summary.deletions,
+    })),
+  };
 }
 
 export function createProjectChanges(deps: ProjectChangesDeps): ProjectChanges {
   const { db, paths, queue } = deps;
+  const store = createRepoStore(db, deps.vault);
   const project = db.prepare<[string], ProjectRow>(
-    'SELECT slug, status, base_commit, repo_url, preview_branch FROM projects WHERE id = ?',
+    'SELECT slug, status FROM projects WHERE id = ?',
   );
-  const credential = db.prepare<[string], CredentialRow>(
-    'SELECT ciphertext, iv, auth_tag, key_version FROM credentials WHERE project_id = ?',
-  );
-  const setBase = db.prepare<[string, string]>('UPDATE projects SET base_commit = ? WHERE id = ?');
   const recordPublish = db.prepare<
-    [string, string, string, string | null, string, string, string | null]
+    [string, string, string | null, string, string | null, string, string, string | null]
   >(
-    `INSERT INTO publishes (id, project_id, branch, commit_sha, message, status, error)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO publishes (id, project_id, repo_id, branch, commit_sha, message, status, error)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   // The feature a Spec-Driven project worked on last: Publish pushes its branch too.
   const featureBranch = db.prepare<[string], { branch: string }>(
@@ -136,12 +209,16 @@ export function createProjectChanges(deps: ProjectChangesDeps): ProjectChanges {
       error: string | null;
       deploy_status: PublishRecord['deployStatus'];
       created_at: string;
+      repo_id: string | null;
+      repo_slug: string | null;
     }
   >(
-    `SELECT id, branch, commit_sha, message, status, error, deploy_status, created_at
-     FROM publishes WHERE project_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?`,
+    `SELECT p.id, p.branch, p.commit_sha, p.message, p.status, p.error, p.deploy_status,
+            p.created_at, p.repo_id, r.slug AS repo_slug
+     FROM publishes p LEFT JOIN project_repos r ON r.id = p.repo_id
+     WHERE p.project_id = ? ORDER BY p.created_at DESC, p.rowid DESC LIMIT ?`,
   );
-  const cache = new Map<string, DiffSummary>();
+  const cache = new Map<string, Measured>();
 
   function mustReady(projectId: string) {
     const row = project.get(projectId);
@@ -153,8 +230,6 @@ export function createProjectChanges(deps: ProjectChangesDeps): ProjectChanges {
     return {
       row,
       dir: paths.projectDir(slug),
-      // Projects created before base_commit existed start from their HEAD.
-      base: row.base_commit ?? 'HEAD',
       resolve: (relativePath: string) => paths.resolveInProject(slug, relativePath),
     };
   }
@@ -176,11 +251,7 @@ export function createProjectChanges(deps: ProjectChangesDeps): ProjectChanges {
     try {
       return await queue.enqueue(projectId, work).promise;
     } catch (error) {
-      if (error instanceof DiffError) {
-        throw new ChangesError('base_missing', 'the base commit no longer exists');
-      }
-      if (error instanceof UnsafeRepoError) throw new ChangesError('unsafe_repo', error.message);
-      throw error;
+      throw translate(error);
     } finally {
       const left = (own.get(projectId) ?? 1) - 1;
       if (left === 0) own.delete(projectId);
@@ -188,18 +259,75 @@ export function createProjectChanges(deps: ProjectChangesDeps): ProjectChanges {
     }
   }
 
-  async function measure(projectId: string): Promise<DiffSummary> {
+  function translate(error: unknown): unknown {
+    if (error instanceof DiffError) {
+      return new ChangesError('base_missing', 'the base commit no longer exists');
+    }
+    if (error instanceof UnsafeRepoError) return new ChangesError('unsafe_repo', error.message);
+    return error;
+  }
+
+  /** Every ready repo of the project with its changes, each against its own base. */
+  async function measureAll(projectId: string): Promise<Measured> {
     const p = mustReady(projectId);
-    const summary = await diffSummary(p.dir, p.base, p.resolve);
-    cache.set(projectId, summary);
-    return summary;
+    const parts: RepoChanges[] = [];
+    for (const repo of store.list(projectId)) {
+      // A repo still cloning (or whose clone failed) has nothing to review yet.
+      if (!repo.principal && repo.status !== 'ready') continue;
+      const dir = repo.principal ? p.dir : await p.resolve(repo.path);
+      // Projects created before base_commit existed start from their HEAD.
+      const summary = await diffSummary(dir, repo.baseCommit ?? 'HEAD', (path) =>
+        p.resolve(inProject(repo, path)),
+      );
+      parts.push({ repo, dir, summary });
+    }
+    const measured = { combined: combine(parts), parts };
+    cache.set(projectId, measured);
+    return measured;
+  }
+
+  const measure = async (projectId: string) => (await measureAll(projectId)).combined;
+
+  function partOf(measured: Measured, repoId: string): RepoChanges {
+    const part = measured.parts.find((p) => p.repo.id === repoId);
+    if (!part) throw new ChangesError('repo_not_found', 'no such repo in the project');
+    return part;
+  }
+
+  /** The principal's git must not hold another repo's folder (a gitlink or its files). */
+  function checkNotNested(measured: Measured, part: RepoChanges): void {
+    if (!part.repo.principal) return;
+    const folders = measured.parts.filter((p) => !p.repo.principal).map((p) => p.repo.path);
+    const nested = part.summary.files.some((file) =>
+      [file.path, file.oldPath].some(
+        (path) => path !== null && folders.some((f) => path === f || path.startsWith(`${f}/`)),
+      ),
+    );
+    if (nested) throw new ChangesError('nested_repo', 'the principal tracks another repo folder');
+  }
+
+  /** Why a repo failed to publish, for the history and the PWA: Spanish, no token. */
+  function failureText(error: unknown, secrets: string[]): string {
+    const detail =
+      error instanceof PublishError
+        ? `${FAILURE_TEXT[error.code]}${
+            error.code === 'push_failed' || error.code === 'push_rejected'
+              ? `: ${redact(error.message, secrets)}`
+              : ''
+          }`
+        : error instanceof ChangesError
+          ? (OTHER_FAILURE_TEXT[error.code] ?? 'Error')
+          : error instanceof Error
+            ? redact(error.message, secrets)
+            : 'error';
+    return detail.slice(0, 1000);
   }
 
   return {
     async summary(projectId) {
       mustReady(projectId);
       const cached = cache.get(projectId);
-      if (busy(projectId) && cached) return cached;
+      if (busy(projectId) && cached) return cached.combined;
       return exclusive(projectId, () => measure(projectId));
     },
 
@@ -208,7 +336,7 @@ export function createProjectChanges(deps: ProjectChangesDeps): ProjectChanges {
         return await measure(projectId);
       } catch (error) {
         cache.delete(projectId);
-        throw error;
+        throw translate(error);
       }
     },
 
@@ -217,21 +345,26 @@ export function createProjectChanges(deps: ProjectChangesDeps): ProjectChanges {
       // The path from the request goes through paths.ts first; then it must be a change.
       await p.resolve(path);
       return exclusive(projectId, async () => {
-        const summary = await measure(projectId);
-        const change = summary.files.find((f) => f.path === path);
-        if (!change) throw new ChangesError('file_not_changed', 'file has no changes');
-        return fileDiff(p.dir, summary.base, change);
+        const measured = await measureAll(projectId);
+        for (const { repo, dir, summary } of measured.parts) {
+          const change = summary.files.find((f) => inProject(repo, f.path) === path);
+          if (change) return { ...(await fileDiff(dir, summary.base, change)), path };
+        }
+        throw new ChangesError('file_not_changed', 'file has no changes');
       });
     },
 
-    async discard(projectId, version) {
-      const p = mustReady(projectId);
+    async discard(projectId, version, repoId) {
       const after = await exclusive(projectId, async () => {
-        const current = await measure(projectId);
-        if (current.version !== version) {
+        const measured = await measureAll(projectId);
+        const targets = repoId === undefined ? measured.parts : [partOf(measured, repoId)];
+        const reviewed =
+          repoId === undefined ? measured.combined.version : targets[0]?.summary.version;
+        if (reviewed !== version) {
           throw new ChangesError('changed_since_review', 'changes differ from the reviewed ones');
         }
-        await discardChanges(p.dir, current.base);
+        // `git clean` without -x keeps ignored files: the other repos' folders stay.
+        for (const part of targets) await discardChanges(part.dir, part.summary.base);
         return measure(projectId);
       });
       deps.onChanged?.(projectId, after);
@@ -241,79 +374,106 @@ export function createProjectChanges(deps: ProjectChangesDeps): ProjectChanges {
     async publish(projectId, input) {
       const p = mustReady(projectId);
       const { vault, author } = deps;
-      const secret = credential.get(projectId);
-      if (!vault || !author || !secret) {
+      if (!vault || !author || !store.get(projectId, MAIN_REPO_ID)) {
         throw new ChangesError('publish_unavailable', 'publishing is not configured');
       }
-      const branch = p.row.preview_branch;
-      const result = await exclusive(projectId, async () => {
-        const current = await measure(projectId);
-        if (current.version !== input.version) {
+      const feature = featureBranch.get(projectId)?.branch;
+      const outcome = await exclusive(projectId, async () => {
+        const measured = await measureAll(projectId);
+        const chosen = input.repo === undefined ? measured.parts : [partOf(measured, input.repo)];
+        const reviewed =
+          input.repo === undefined ? measured.combined.version : chosen[0]?.summary.version;
+        if (reviewed !== input.version) {
           throw new ChangesError('changed_since_review', 'changes differ from the reviewed ones');
         }
-        if (current.files.length === 0) {
+        const targets = chosen.filter((part) => part.summary.files.length > 0);
+        if (targets.length === 0) {
           throw new PublishError('nothing_to_publish', 'nothing to publish');
         }
-        // Decrypted right before the push and dropped with this scope.
-        const token = vault.decrypt(
-          {
-            ciphertext: secret.ciphertext,
-            iv: secret.iv,
-            authTag: secret.auth_tag,
-            keyVersion: secret.key_version,
-          },
-          projectId,
-        );
-        try {
-          const pushed = await publishProject({
-            dir: p.dir,
-            base: current.base,
-            message: input.message,
-            author,
-            remoteUrl: p.row.repo_url,
-            branch,
-            featureBranch: featureBranch.get(projectId)?.branch,
-            token,
-          });
-          setBase.run(pushed.commit, projectId);
-          recordPublish.run(
-            randomUUID(),
-            projectId,
-            branch,
-            pushed.commit,
-            input.message,
-            'pushed',
-            null,
-          );
-          return { commit: pushed.commit, diff: await measure(projectId) };
-        } catch (error) {
-          // Shown in the history: in Spanish, never with the token.
-          const detail =
-            error instanceof PublishError
-              ? `${FAILURE_TEXT[error.code]}${
-                  error.code === 'push_failed' || error.code === 'push_rejected'
-                    ? `: ${redact(error.message, [token])}`
-                    : ''
-                }`
-              : error instanceof Error
-                ? redact(error.message, [token])
-                : 'error';
-          recordPublish.run(
-            randomUUID(),
-            projectId,
-            branch,
-            null,
-            input.message,
-            'failed',
-            detail.slice(0, 1000),
-          );
-          throw error;
+        const results: RepoPublishResult[] = [];
+        let lastError: unknown;
+        // One after the other, each from its own clean repo and with its own token. A repo
+        // that fails does not stop the others: what was pushed stays pushed.
+        for (const { repo, dir, summary } of targets) {
+          const branch = repo.previewBranch;
+          const secrets: string[] = [];
+          try {
+            checkNotNested(measured, { repo, dir, summary });
+            let token: string;
+            try {
+              // Decrypted right before the push and dropped with this scope.
+              token = store.token(projectId, repo.id);
+            } catch {
+              throw new ChangesError('publish_unavailable', 'the repo has no token');
+            }
+            secrets.push(token);
+            const pushed = await publishProject({
+              dir,
+              base: summary.base,
+              message: input.message,
+              author,
+              remoteUrl: repo.repoUrl,
+              branch,
+              featureBranch: feature,
+              token,
+            });
+            store.setBase(projectId, repo.id, pushed.commit);
+            recordPublish.run(
+              randomUUID(),
+              projectId,
+              repo.principal ? null : repo.id,
+              branch,
+              pushed.commit,
+              input.message,
+              'pushed',
+              null,
+            );
+            results.push({
+              repo: repo.id,
+              path: repo.path,
+              branch,
+              status: 'pushed',
+              commit: pushed.commit,
+              error: null,
+            });
+          } catch (error) {
+            lastError = translate(error);
+            const detail = failureText(lastError, secrets);
+            recordPublish.run(
+              randomUUID(),
+              projectId,
+              repo.principal ? null : repo.id,
+              branch,
+              null,
+              input.message,
+              'failed',
+              detail,
+            );
+            results.push({
+              repo: repo.id,
+              path: repo.path,
+              branch,
+              status: 'failed',
+              commit: null,
+              error: detail,
+            });
+          }
         }
+        const diff = await measure(projectId);
+        // A single repo to publish: its failure is the answer, as before workspaces.
+        if (targets.length === 1 && lastError !== undefined) {
+          deps.onChanged?.(projectId, diff);
+          throw lastError;
+        }
+        return { results, diff, several: measured.parts.length > 1 };
       });
-      deps.onChanged?.(projectId, result.diff);
-      deps.onPublished?.(projectId, result.commit);
+      const pushed = outcome.results.filter((r) => r.status === 'pushed');
+      deps.onChanged?.(projectId, outcome.diff);
+      for (const r of pushed) {
+        if (r.commit) deps.onPublished?.(projectId, r.commit, r.repo);
+      }
       const { rebuildGraph } = deps;
-      if (rebuildGraph) {
+      if (rebuildGraph && pushed.length > 0) {
         // Not awaited: the publish answers now; the graph is ready a bit later.
         // Behind whatever is queued (a turn sent meanwhile goes first), counted as ours so
         // the diff does not take it for a turn of Claude.
@@ -327,7 +487,13 @@ export function createProjectChanges(deps: ProjectChangesDeps): ProjectChanges {
             else own.set(projectId, left);
           });
       }
-      return { ...result, branch };
+      const main = pushed.find((r) => r.repo === MAIN_REPO_ID) ?? pushed[0] ?? outcome.results[0];
+      return {
+        commit: main?.commit ?? null,
+        branch: main?.branch ?? '',
+        diff: outcome.diff,
+        ...(outcome.several ? { repos: outcome.results } : {}),
+      };
     },
 
     history(projectId, limit = 50) {
@@ -344,6 +510,8 @@ export function createProjectChanges(deps: ProjectChangesDeps): ProjectChanges {
         error: p.error,
         deployStatus: p.deploy_status,
         createdAt: p.created_at,
+        repo: p.repo_id ?? MAIN_REPO_ID,
+        repoPath: p.repo_slug ?? '',
       }));
     },
 
@@ -353,20 +521,34 @@ export function createProjectChanges(deps: ProjectChangesDeps): ProjectChanges {
       if (!suggest) throw new ChangesError('suggest_failed', 'no suggester');
       // Git in the slot; the call to Claude outside it (it reads nothing from the folder).
       const context = await exclusive(projectId, async () => {
-        const summary = await measure(projectId);
-        const project = await openProjectGit(p.dir);
-        const recent = await project
-          .run(['log', '-5', '--format=%s', summary.base])
-          .catch(() => '');
-        let text = `Recent commits:\n${recent.trim() || '(none)'}\n\nChanged files:\n`;
-        text += summary.files
-          .map((f) => `${f.status} ${f.path} (+${f.additions ?? '?'} -${f.deletions ?? '?'})`)
-          .join('\n');
-        text += '\n\nDiff:\n';
-        for (const change of summary.files) {
-          if (Buffer.byteLength(text) >= SUGGEST_CONTEXT_BYTES) break;
-          const patch = await fileDiff(p.dir, summary.base, change, 8 * 1024);
-          text += patch.binary ? `(binary file ${change.path})\n` : patch.patch;
+        const measured = await measureAll(projectId);
+        let text = '';
+        for (const { repo, dir, summary } of measured.parts) {
+          if (summary.files.length === 0 && measured.parts.length > 1) continue;
+          const recent = await (
+            await openProjectGit(dir)
+          )
+            .run(['log', '-5', '--format=%s', summary.base])
+            .catch(() => '');
+          if (measured.parts.length > 1) {
+            text += `## Repo ${repo.principal ? '(principal)' : `${repo.path}/`}\n`;
+          }
+          text += `Recent commits:\n${recent.trim() || '(none)'}\n\nChanged files:\n`;
+          text += summary.files
+            .map(
+              (f) =>
+                `${f.status} ${inProject(repo, f.path)} (+${f.additions ?? '?'} -${f.deletions ?? '?'})`,
+            )
+            .join('\n');
+          text += '\n\n';
+        }
+        text += 'Diff:\n';
+        for (const { dir, summary } of measured.parts) {
+          for (const change of summary.files) {
+            if (Buffer.byteLength(text) >= SUGGEST_CONTEXT_BYTES) break;
+            const patch = await fileDiff(dir, summary.base, change, 8 * 1024);
+            text += patch.binary ? `(binary file ${change.path})\n` : patch.patch;
+          }
         }
         return text.slice(0, SUGGEST_CONTEXT_BYTES);
       });

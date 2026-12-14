@@ -58,11 +58,7 @@ export const repoFolderSchema = z
   );
 
 /** Folders an extra repo can never use: they belong to the principal or to the tools. */
-export const RESERVED_REPO_FOLDERS: readonly string[] = [
-  'specs',
-  'graphify-out',
-  'node_modules',
-];
+export const RESERVED_REPO_FOLDERS: readonly string[] = ['specs', 'graphify-out', 'node_modules'];
 
 /** An extra repo of the project (F5). Without a token, the principal's is reused. */
 export const addRepoInputSchema = z.object({

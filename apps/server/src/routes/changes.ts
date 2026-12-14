@@ -22,6 +22,11 @@ export const changesErrorMessages: Record<ChangesErrorCode, [number, string]> = 
     'Los cambios cambiaron desde que los revisaste. Revisa el diff de nuevo.',
   ],
   file_not_changed: [404, 'Ese archivo no tiene cambios.'],
+  repo_not_found: [404, 'Ese repo no está en el proyecto.'],
+  nested_repo: [
+    409,
+    'El repo principal tiene agregada la carpeta de otro repo del proyecto. Pídele a Claude que la quite del índice (git rm --cached) y vuelve a revisar.',
+  ],
   publish_unavailable: [409, 'Este proyecto no tiene un token de GitHub guardado para publicar.'],
   suggest_failed: [502, 'Claude no pudo sugerir un mensaje. Escríbelo tú.'],
   base_missing: [
@@ -64,7 +69,11 @@ export function sendChangesError(reply: FastifyReply, error: unknown): FastifyRe
 }
 
 const fileQuery = z.object({ path: z.string().min(1).max(4096) });
-const versionBody = z.object({ version: z.string().min(1).max(128) });
+const versionBody = z.object({
+  version: z.string().min(1).max(128),
+  /** Only this repo of the project (F5). */
+  repo: z.string().min(1).max(64).optional(),
+});
 
 export function registerChangesRoutes(app: FastifyInstance, changes: ProjectChanges): void {
   app.get<{ Params: { id: string } }>('/api/projects/:id/diff', async (request, reply) => {
@@ -95,7 +104,7 @@ export function registerChangesRoutes(app: FastifyInstance, changes: ProjectChan
         .send({ error: 'invalid_input', message: 'Falta la versión de los cambios revisados.' });
     }
     try {
-      return await changes.discard(request.params.id, body.data.version);
+      return await changes.discard(request.params.id, body.data.version, body.data.repo);
     } catch (error) {
       return sendChangesError(reply, error);
     }

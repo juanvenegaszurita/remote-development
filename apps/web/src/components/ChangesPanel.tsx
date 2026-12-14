@@ -1,11 +1,18 @@
 import { useState, type ReactNode } from 'react';
-import type { DiffSummary, FileChange, ProjectDto } from '@devpod/shared';
+import {
+  MAIN_REPO_ID,
+  type DiffSummary,
+  type FileChange,
+  type ProjectDto,
+  type RepoDiff,
+} from '@devpod/shared';
 import { ApiError } from '../api.js';
 import { useDiff, useFileDiff } from '../hooks/useDiff.js';
 import { ConfirmDialog } from './ConfirmDialog.js';
 import { DiffViewer } from './DiffViewer.js';
 import { EmptyState } from './EmptyState.js';
 import { Icon } from './Icon.js';
+import { repoName } from './PublishButton.js';
 
 const statusLabel: Record<FileChange['status'], [string, string]> = {
   added: ['A', 'text-emerald-400'],
@@ -60,15 +67,17 @@ function Frame({ children, header }: { children: ReactNode; header?: ReactNode }
 function Changes({ project, layout }: { project: ProjectDto; layout: 'split' | 'unified' }) {
   const { state, reload, discard } = useDiff(project.id);
   const diff = state.status === 'ready' ? state.diff : null;
-  const [confirming, setConfirming] = useState<DiffSummary | null>(null);
+  /** What Discard would drop: every repo, or only `repo`. */
+  const [confirming, setConfirming] = useState<{ diff: DiffSummary; repo?: RepoDiff } | null>(null);
   const [discarding, setDiscarding] = useState(false);
   const [discardError, setDiscardError] = useState<string | null>(null);
 
-  async function confirmDiscard(reviewed: DiffSummary) {
+  async function confirmDiscard(reviewed: { diff: DiffSummary; repo?: RepoDiff }) {
     setDiscarding(true);
     setDiscardError(null);
     try {
-      await discard(reviewed.version);
+      if (reviewed.repo) await discard(reviewed.repo.version, reviewed.repo.repo);
+      else await discard(reviewed.diff.version);
       setConfirming(null);
     } catch (error) {
       setDiscardError(error instanceof ApiError ? error.message : 'No se pudo descartar.');
@@ -79,9 +88,14 @@ function Changes({ project, layout }: { project: ProjectDto; layout: 'split' | '
     }
   }
 
+  const confirmingCount = confirming ? (confirming.repo?.files ?? confirming.diff.files.length) : 0;
   const dialog = confirming && (
     <ConfirmDialog
-      title="¿Descartar los cambios?"
+      title={
+        confirming.repo
+          ? `¿Descartar los cambios de ${repoName(confirming.repo.path)}?`
+          : '¿Descartar los cambios?'
+      }
       confirmLabel="Descartar"
       busyLabel="Descartando…"
       busy={discarding}
@@ -93,8 +107,13 @@ function Changes({ project, layout }: { project: ProjectDto; layout: 'split' | '
       }}
     >
       Se deshacen los cambios de{' '}
-      {confirming.files.length === 1 ? '1 archivo' : `${confirming.files.length} archivos`} y los
-      commits de Claude desde la última publicación: la carpeta vuelve al último estado publicado.
+      {confirmingCount === 1 ? '1 archivo' : `${confirmingCount} archivos`} y los commits de Claude
+      desde la última publicación:{' '}
+      {confirming.repo
+        ? 'la carpeta de ese repo vuelve a su último estado publicado; los otros repos no cambian.'
+        : confirming.diff.repos
+          ? 'cada repo vuelve a su último estado publicado.'
+          : 'la carpeta vuelve al último estado publicado.'}{' '}
       No se puede deshacer.
     </ConfirmDialog>
   );
@@ -111,7 +130,7 @@ function Changes({ project, layout }: { project: ProjectDto; layout: 'split' | '
       {diff && diff.files.length > 0 && (
         <button
           type="button"
-          onClick={() => setConfirming(diff)}
+          onClick={() => setConfirming({ diff })}
           className="ml-auto flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm text-zinc-400 hover:bg-zinc-900 hover:text-red-300"
         >
           <Icon name="undo" className="size-4" />
@@ -159,22 +178,52 @@ function Changes({ project, layout }: { project: ProjectDto; layout: 'split' | '
   const version = versionOf(summary);
   // A few files open by themselves; with many, the list comes first.
   const openAll = summary.files.length <= 3;
+  const list = (files: FileChange[]) => (
+    <ul className="divide-y divide-zinc-800">
+      {files.map((file) => (
+        <li key={file.path}>
+          <FileItem
+            projectId={project.id}
+            file={file}
+            version={version}
+            layout={layout}
+            open={openAll}
+          />
+        </li>
+      ))}
+    </ul>
+  );
+  // Several repos: the files of each one under its folder, each with its own Discard.
+  const groups = (summary.repos ?? []).filter((repo) => repo.files > 0);
   return (
     <Frame header={header}>
       {dialog}
-      <ul className="divide-y divide-zinc-800">
-        {summary.files.map((file) => (
-          <li key={file.path}>
-            <FileItem
-              projectId={project.id}
-              file={file}
-              version={version}
-              layout={layout}
-              open={openAll}
-            />
-          </li>
-        ))}
-      </ul>
+      {summary.repos
+        ? groups.map((repo) => (
+            <section key={repo.repo} aria-label={`Repo ${repoName(repo.path)}`}>
+              <h3 className="flex items-center gap-2 border-y border-zinc-800 bg-zinc-900/60 px-4 py-1.5 text-xs">
+                <Icon name="folder" className="size-3.5 text-zinc-500" />
+                <span className="min-w-0 truncate font-mono text-zinc-300">
+                  {repoName(repo.path)}
+                </span>
+                <span className="shrink-0 text-zinc-500 tabular-nums">
+                  {repo.files} · <span className="text-emerald-400">+{repo.additions}</span>{' '}
+                  <span className="text-red-400">−{repo.deletions}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setConfirming({ diff: summary, repo })}
+                  aria-label={`Descartar los cambios de ${repoName(repo.path)}`}
+                  className="ml-auto flex h-8 items-center gap-1 rounded-lg px-2 text-zinc-400 hover:bg-zinc-800 hover:text-red-300"
+                >
+                  <Icon name="undo" className="size-3.5" />
+                  Descartar
+                </button>
+              </h3>
+              {list(summary.files.filter((file) => (file.repo ?? MAIN_REPO_ID) === repo.repo))}
+            </section>
+          ))
+        : list(summary.files)}
     </Frame>
   );
 }

@@ -48,11 +48,12 @@ export function useDiff(projectId: string) {
 
   /** Discards exactly the reviewed changes (their version); the new, empty diff comes back. */
   const discard = useCallback(
-    async (version: string) => {
+    /** Every repo's changes, or only `repo`'s (then `version` is the repo's). */
+    async (version: string, repo?: string) => {
       const diff = await api(
         `/api/projects/${encodeURIComponent(projectId)}/discard`,
         diffSummarySchema,
-        { method: 'POST', body: { version } },
+        { method: 'POST', body: repo === undefined ? { version } : { version, repo } },
       );
       // Every view of this project (top bar, panel) follows.
       notifyDiff(projectId, diff);

@@ -12,7 +12,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import BetterSqlite3, { type Database } from 'better-sqlite3';
-import { MAIN_REPO_ID, projectDtoSchema } from '@devpod/shared';
+import {
+  diffSummarySchema,
+  MAIN_REPO_ID,
+  projectDtoSchema,
+  publishRecordSchema,
+  publishResultSchema,
+} from '@devpod/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { TurnQueue } from '../src/agent/queue.js';
 import { buildApp } from '../src/app.js';
@@ -20,6 +26,7 @@ import { GitHubError, type GitHubClient } from '../src/credentials/github.js';
 import { Vault } from '../src/credentials/vault.js';
 import { migrate } from '../src/db/migrate.js';
 import { bootstrapProject, cloneRepo, type GraphifyRunner } from '../src/projects/bootstrap.js';
+import { createProjectChanges } from '../src/projects/changes.js';
 import { createProjectPaths } from '../src/projects/paths.js';
 import { createRepoService, type RepoService } from '../src/projects/repoService.js';
 import { createProjectService, type ProjectService } from '../src/projects/service.js';
@@ -381,5 +388,189 @@ describe('repos of a ready project', () => {
     const id = await createApiWeb();
     const updated = await projects.update(id, { repoRole: 'other' });
     expect(updated.repos[0]?.role).toBe('other');
+  });
+});
+
+describe('changes and publish per repo (F5-04)', () => {
+  const MESSAGE = 'feat: price on both sides';
+
+  /** The project with its remotes pointing at the local bare repos, and its changes service. */
+  async function setup() {
+    const id = await createApiWeb();
+    db.prepare('UPDATE projects SET repo_url = ? WHERE id = ?').run(join(base, 'api.git'), id);
+    db.prepare('UPDATE project_repos SET repo_url = ? WHERE project_id = ?').run(
+      join(base, 'web.git'),
+      id,
+    );
+    const published: string[] = [];
+    const changes = createProjectChanges({
+      db,
+      vault,
+      author,
+      queue,
+      paths: createProjectPaths(join(base, 'projects')),
+      onPublished: (_projectId, commit, repo) => published.push(`${repo}:${commit}`),
+    });
+    const webId = repos.workspace.store.list(id)[1]?.id ?? '';
+    const dir = dirOf('tienda');
+    writeFileSync(join(dir, 'src', 'server.ts'), 'export const api = 2;\n');
+    writeFileSync(join(dir, 'web', 'src', 'price.ts'), 'export const price = 10;\n');
+    return { id, webId, dir, changes, published };
+  }
+
+  /** The preview branch of a bare remote, or null. */
+  const previewOf = (name: string): string | null => {
+    try {
+      return git(join(base, `${name}.git`), 'rev-parse', '--verify', '-q', 'refs/heads/preview');
+    } catch {
+      return null;
+    }
+  };
+
+  it('measures each repo against its base and shows them together', async () => {
+    const { id, webId, changes } = await setup();
+    const summary = diffSummarySchema.parse(await changes.summary(id));
+    expect(summary.files.map((f) => [f.path, f.repo, f.status])).toEqual([
+      ['src/server.ts', undefined, 'modified'],
+      ['web/src/price.ts', webId, 'added'],
+    ]);
+    expect(summary.repos?.map((r) => [r.repo, r.path, r.files])).toEqual([
+      [MAIN_REPO_ID, '', 1],
+      [webId, 'web', 1],
+    ]);
+    expect(summary.additions).toBe(2);
+    const patch = await changes.file(id, 'web/src/price.ts');
+    expect(patch.path).toBe('web/src/price.ts');
+    expect(patch.patch).toContain('+export const price = 10;');
+    await expect(changes.file(id, 'src/price.ts')).rejects.toMatchObject({
+      code: 'file_not_changed',
+    });
+  });
+
+  it('publishes both repos with the same message, each to its preview branch', async () => {
+    const { id, webId, dir, changes, published } = await setup();
+    const { version } = await changes.summary(id);
+    const result = publishResultSchema.parse(
+      await changes.publish(id, { version, message: MESSAGE }),
+    );
+    expect(result.repos?.map((r) => [r.repo, r.path, r.status, r.branch])).toEqual([
+      [MAIN_REPO_ID, '', 'pushed', 'preview'],
+      [webId, 'web', 'pushed', 'preview'],
+    ]);
+    expect(result.commit).toBe(previewOf('api'));
+    expect(previewOf('web')).toBe(git(join(dir, 'web'), 'rev-parse', 'HEAD'));
+    for (const name of ['api', 'web']) {
+      expect(git(join(base, `${name}.git`), 'log', '-1', '--format=%s', 'preview')).toBe(MESSAGE);
+    }
+    // The other repo never entered the principal's commit.
+    expect(git(dir, 'show', '--name-only', '--format=', 'HEAD')).toBe('src/server.ts');
+    expect(published).toEqual([
+      `${MAIN_REPO_ID}:${previewOf('api')}`,
+      `${webId}:${previewOf('web')}`,
+    ]);
+    expect(result.diff.files).toEqual([]);
+    const history = changes.history(id);
+    expect(history.map((h) => [h.repo, h.repoPath, h.status, h.message])).toEqual(
+      expect.arrayContaining([
+        [MAIN_REPO_ID, '', 'pushed', MESSAGE],
+        [webId, 'web', 'pushed', MESSAGE],
+      ]),
+    );
+    expect(history.every((h) => publishRecordSchema.safeParse(h).success)).toBe(true);
+  });
+
+  it('a repo that fails does not undo the other; the retry takes only what is left', async () => {
+    const { id, webId, dir, changes } = await setup();
+    // Someone else moved web's preview branch on GitHub: its push must not be forced.
+    const other = join(base, 'other-web');
+    execFileSync('git', ['clone', '-q', join(base, 'web.git'), other]);
+    writeFileSync(join(other, 'x.txt'), 'x\n');
+    git(other, 'add', '.');
+    git(other, 'commit', '-q', '-m', 'other');
+    git(join(base, 'web.git'), 'fetch', '-q', other, 'HEAD:refs/heads/preview');
+
+    const first = await changes.publish(id, {
+      version: (await changes.summary(id)).version,
+      message: MESSAGE,
+    });
+    expect(first.repos?.map((r) => [r.repo, r.status])).toEqual([
+      [MAIN_REPO_ID, 'pushed'],
+      [webId, 'failed'],
+    ]);
+    expect(first.repos?.[1]?.error).toContain('no se forzó');
+    expect(git(join(base, 'api.git'), 'log', '-1', '--format=%s', 'preview')).toBe(MESSAGE);
+    // Only web is left, with the commit already made in its folder.
+    expect(first.diff.files.map((f) => f.path)).toEqual(['web/src/price.ts']);
+    const webVersion = first.diff.repos?.[1]?.version ?? '';
+    // Retrying only web: a single repo's failure is the answer, as before workspaces.
+    await expect(
+      changes.publish(id, { version: webVersion, message: MESSAGE, repo: webId }),
+    ).rejects.toMatchObject({ code: 'preview_diverged' });
+    git(join(base, 'web.git'), 'update-ref', '-d', 'refs/heads/preview');
+    const retry = await changes.publish(id, {
+      version: webVersion,
+      message: MESSAGE,
+      repo: webId,
+    });
+    expect(retry.repos?.map((r) => [r.repo, r.status])).toEqual([[webId, 'pushed']]);
+    expect(previewOf('web')).toBe(git(join(dir, 'web'), 'rev-parse', 'HEAD'));
+    expect(
+      changes
+        .history(id)
+        .filter((h) => h.repo === webId)
+        .map((h) => h.status),
+    ).toEqual(['pushed', 'failed', 'failed']);
+  });
+
+  it('discards one repo only, if it is still what was reviewed', async () => {
+    const { id, webId, dir, changes } = await setup();
+    const before = await changes.summary(id);
+    const webVersion = before.repos?.[1]?.version ?? '';
+    await expect(changes.discard(id, before.version, webId)).rejects.toMatchObject({
+      code: 'changed_since_review',
+    });
+    await expect(changes.discard(id, webVersion, 'nope')).rejects.toMatchObject({
+      code: 'repo_not_found',
+    });
+    const after = await changes.discard(id, webVersion, webId);
+    expect(after.files.map((f) => f.path)).toEqual(['src/server.ts']);
+    expect(existsSync(join(dir, 'web', 'src', 'price.ts'))).toBe(false);
+    // Discarding the principal keeps the other repos' folders (they are ignored, not removed).
+    const all = await changes.discard(id, after.version);
+    expect(all.files).toEqual([]);
+    expect(readFileSync(join(dir, 'web', 'src', 'app.ts'), 'utf8')).toContain('web = 1');
+    expect(existsSync(join(dir, WORKSPACE_RULES_FILE))).toBe(true);
+  });
+
+  it('refuses to publish a principal that tracks another repo folder', async () => {
+    const { id, dir, changes } = await setup();
+    await changes.discard(id, (await changes.summary(id)).version);
+    // Claude forced the other repo into the principal's index: a gitlink.
+    git(dir, 'add', '-f', 'web');
+    const summary = await changes.summary(id);
+    expect(summary.files.map((f) => f.path)).toEqual(['web']);
+    await expect(
+      changes.publish(id, { version: summary.version, message: MESSAGE }),
+    ).rejects.toMatchObject({ code: 'nested_repo' });
+    expect(previewOf('api')).toBeNull();
+    expect(changes.history(id)[0]?.error).toContain('git rm --cached');
+  });
+
+  it('a project with one repo keeps the summary it had', async () => {
+    const { project, ready } = await projects.create({
+      name: 'Solo',
+      repoUrl: 'https://github.com/acme/api',
+      token: TOKEN,
+    });
+    await ready;
+    const changes = createProjectChanges({
+      db,
+      queue,
+      paths: createProjectPaths(join(base, 'projects')),
+    });
+    writeFileSync(join(dirOf('solo'), 'src', 'server.ts'), 'export const api = 3;\n');
+    const summary = await changes.summary(project.id);
+    expect(summary.repos).toBeUndefined();
+    expect(summary.files[0]).not.toHaveProperty('repo');
   });
 });

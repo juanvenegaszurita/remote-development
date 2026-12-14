@@ -21,8 +21,28 @@ export const fileChangeSchema = z.object({
   binary: z.boolean(),
   /** Not yet known to git (a new file Claude created). */
   untracked: z.boolean(),
+  /**
+   * Repo of the file in a project with several repos (F5): absent for the principal. The
+   * path (and oldPath) then start with the repo's folder.
+   */
+  repo: z.string().optional(),
 });
 export type FileChange = z.infer<typeof fileChangeSchema>;
+
+/** The changes of one repo of a workspace (F5): its files are in the summary's list. */
+export const repoDiffSchema = z.object({
+  /** MAIN_REPO_ID for the principal. */
+  repo: z.string(),
+  /** Folder of the repo in the project: '' for the principal. */
+  path: z.string(),
+  base: z.string(),
+  /** What Discard and Publish of only this repo send back. */
+  version: z.string(),
+  files: z.number().int(),
+  additions: z.number().int(),
+  deletions: z.number().int(),
+});
+export type RepoDiff = z.infer<typeof repoDiffSchema>;
 
 export const diffSummarySchema = z.object({
   /** Commit the changes are measured from: the last published one. */
@@ -35,6 +55,8 @@ export const diffSummarySchema = z.object({
   files: z.array(fileChangeSchema),
   additions: z.number().int(),
   deletions: z.number().int(),
+  /** Only in a project with several repos: each one, the principal first. */
+  repos: z.array(repoDiffSchema).optional(),
 });
 export type DiffSummary = z.infer<typeof diffSummarySchema>;
 
@@ -52,13 +74,30 @@ export const publishInputSchema = z.object({
   /** Version of the reviewed diff: nothing else gets published. */
   version: z.string().min(1).max(128),
   message: z.string().trim().min(1, 'Escribe un mensaje para el commit').max(5000),
+  /** Only this repo (then `version` is the repo's). Absent: every repo with changes. */
+  repo: z.string().min(1).max(64).optional(),
 });
 export type PublishInput = z.infer<typeof publishInputSchema>;
 
+/** What happened to one repo of a publish (F5): repos are not pushed atomically. */
+export const repoPublishResultSchema = z.object({
+  repo: z.string(),
+  path: z.string(),
+  branch: z.string(),
+  status: z.enum(['pushed', 'failed']),
+  commit: z.string().nullable(),
+  /** Why it failed, in Spanish and without the token. */
+  error: z.string().nullable(),
+});
+export type RepoPublishResult = z.infer<typeof repoPublishResultSchema>;
+
 export const publishResultSchema = z.object({
-  commit: z.string(),
+  /** The pushed commit: the principal's, or else the first repo pushed; null if none was. */
+  commit: z.string().nullable(),
   branch: z.string(),
   diff: diffSummarySchema,
+  /** Only in a project with several repos: one entry per repo that had changes. */
+  repos: z.array(repoPublishResultSchema).optional(),
 });
 export type PublishResult = z.infer<typeof publishResultSchema>;
 
@@ -75,6 +114,10 @@ export const publishRecordSchema = z.object({
   /** Last known deploy state in Coolify, while or after it was watched. */
   deployStatus: z.enum(['building', 'running', 'failed']).nullable(),
   createdAt: z.string(),
+  /** Repo pushed (F5): MAIN_REPO_ID for the principal. */
+  repo: z.string().optional(),
+  /** Its folder in the project: '' for the principal. */
+  repoPath: z.string().optional(),
 });
 export type PublishRecord = z.infer<typeof publishRecordSchema>;
 
