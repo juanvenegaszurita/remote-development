@@ -50,6 +50,10 @@ function Shell({ onLogout }: { onLogout: (() => void) | undefined }) {
       upsert(project);
       navigate({ name: 'project', projectId: project.id, tab: 'chat' });
     },
+    onProjectUpdated: (project: ProjectDto) => {
+      upsert(project);
+      navigate({ name: 'project', projectId: project.id, tab: 'chat' });
+    },
     removeFailedProject: async (id: string) => {
       await remove(id);
       navigate({ name: 'new' });

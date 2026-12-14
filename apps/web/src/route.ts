@@ -3,7 +3,11 @@ export const PROJECT_TABS = ['chat', 'changes', 'specs', 'preview'] as const;
 export type ProjectTab = (typeof PROJECT_TABS)[number];
 
 export type Route =
-  { name: 'projects' } | { name: 'new' } | { name: 'project'; projectId: string; tab: ProjectTab };
+  | { name: 'projects' }
+  | { name: 'new' }
+  | { name: 'project'; projectId: string; tab: ProjectTab }
+  /** #/p/<id>/edit: the project's settings form. */
+  | { name: 'edit'; projectId: string };
 
 const isTab = (value: string | undefined): value is ProjectTab =>
   (PROJECT_TABS as readonly string[]).includes(value ?? '');
@@ -18,6 +22,7 @@ export function parseRoute(hash: string): Route {
     } catch {
       return { name: 'projects' };
     }
+    if (parts[2] === 'edit' && parts.length === 3) return { name: 'edit', projectId };
     return { name: 'project', projectId, tab: isTab(parts[2]) ? parts[2] : 'chat' };
   }
   return { name: 'projects' };
@@ -26,5 +31,6 @@ export function parseRoute(hash: string): Route {
 export function routeHash(route: Route): string {
   if (route.name === 'projects') return '#/';
   if (route.name === 'new') return '#/new';
+  if (route.name === 'edit') return `#/p/${encodeURIComponent(route.projectId)}/edit`;
   return `#/p/${encodeURIComponent(route.projectId)}/${route.tab}`;
 }

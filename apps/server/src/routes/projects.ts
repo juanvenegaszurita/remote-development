@@ -31,8 +31,9 @@ const messages: Record<GitHubErrorCode | ProjectErrorCode, [number, string]> = {
   project_creating: [409, 'El proyecto todavía se está creando. Espera a que termine.'],
   project_busy: [
     409,
-    'Claude está trabajando en este proyecto (o se está publicando). Espera a que termine, o detén el turno, y vuelve a archivar.',
+    'Claude está trabajando en este proyecto (o se está publicando). Espera a que termine, o detén el turno, y vuelve a intentarlo.',
   ],
+  name_taken: [409, 'Ya existe un proyecto con ese nombre.'],
 };
 
 // The form field each error belongs to, so the PWA can show it next to that field.
@@ -45,6 +46,7 @@ const fields: Partial<Record<GitHubErrorCode | ProjectErrorCode, string>> = {
   slug_taken: 'name',
   slug_archived: 'name',
   folder_exists: 'name',
+  name_taken: 'name',
 };
 
 function sendError(reply: FastifyReply, code: GitHubErrorCode | ProjectErrorCode): FastifyReply {

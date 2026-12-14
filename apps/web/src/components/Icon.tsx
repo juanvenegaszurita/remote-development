@@ -20,6 +20,7 @@ const paths = {
   play: 'M7 5v14l11-7z',
   skip: 'M6 5l8 7-8 7zM17 5v14',
   bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0',
+  edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',
 } as const;
 
 export type IconName = keyof typeof paths;

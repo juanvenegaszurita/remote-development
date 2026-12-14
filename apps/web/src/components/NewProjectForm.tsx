@@ -12,10 +12,10 @@ import {
 
 const TOKEN_URL = 'https://github.com/settings/personal-access-tokens/new';
 
-const inputClass =
+export const inputClass =
   'w-full rounded-xl bg-zinc-900 px-3 py-3 text-base ring-1 ring-zinc-800 placeholder:text-zinc-600 focus:ring-2 focus:ring-emerald-500 focus:outline-none aria-invalid:ring-red-500/70 lg:py-2.5 lg:text-sm';
 
-function Field(props: {
+export function Field(props: {
   id: string;
   label: string;
   optional?: boolean;
@@ -45,7 +45,7 @@ function Field(props: {
   );
 }
 
-const modes: { id: WorkflowMode; title: string; text: string }[] = [
+export const modes: { id: WorkflowMode; title: string; text: string }[] = [
   { id: 'chat', title: 'Chat', text: 'Le pides cambios a Claude en una conversación.' },
   {
     id: 'spec',

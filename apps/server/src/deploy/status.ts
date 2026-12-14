@@ -30,6 +30,8 @@ export interface DeployService {
   get(projectId: string): Promise<DeployStatus>;
   /** After a publish: poll Coolify until the deploy of `commit` ends, announcing each change. */
   watch(projectId: string, commit: string): void;
+  /** The project's Coolify app changed: drop its watch and cached status. */
+  forget(projectId: string): void;
   close(): void;
 }
 
@@ -236,6 +238,11 @@ export function createDeployService(options: DeployServiceOptions): DeployServic
       watches.set(projectId, watch);
       cache.delete(projectId);
       void tick(projectId, watch);
+    },
+    forget(projectId) {
+      const watch = watches.get(projectId);
+      if (watch) stop(projectId, watch);
+      cache.delete(projectId);
     },
     close() {
       closed = true;

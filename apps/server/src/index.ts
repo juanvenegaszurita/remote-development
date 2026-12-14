@@ -121,6 +121,15 @@ const app = buildApp({
     author: config.gitAuthor,
     queue,
     onArchived: (projectId) => sessions.broadcast(projectId, { type: 'project_archived' }),
+    onUpdated: (before, after) => {
+      if (before.coolifyAppUuid === after.coolifyAppUuid) return;
+      deploy.forget(after.id);
+      deploy.get(after.id).then(
+        (status) => sessions.broadcast(after.id, { type: 'deploy_status', deploy: status }),
+        (error: unknown) =>
+          app.log.error({ projectId: after.id, err: error }, 'deploy status failed'),
+      );
+    },
     onBootstrapError: (projectId, error) =>
       app.log.error({ projectId, err: error }, 'project bootstrap failed'),
   }),

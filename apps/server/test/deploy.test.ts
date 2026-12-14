@@ -303,6 +303,18 @@ describe('deploy service', () => {
     expect(savedState()).toBe('running');
   });
 
+  it('forget() drops the watch and the cached status when the Coolify app changes', async () => {
+    service.watch('p1', COMMIT);
+    await vi.advanceTimersByTimeAsync(0);
+    await expect(service.get('p1')).resolves.toMatchObject({ state: 'building' });
+    db.prepare("UPDATE projects SET coolify_app_uuid = NULL WHERE id = 'p1'").run();
+    service.forget('p1');
+    const before = calls;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(calls).toBe(before);
+    await expect(service.get('p1')).resolves.toMatchObject({ state: 'unconfigured' });
+  });
+
   it('a new publish replaces the previous watch, and close stops everything', async () => {
     service.watch('p1', 'b'.repeat(40));
     service.watch('p1', COMMIT);

@@ -6,6 +6,8 @@ export interface LayoutProps {
   projects: ProjectsState;
   reloadProjects: () => void;
   onProjectCreated: (project: ProjectDto) => void;
+  /** After saving the edit form: refresh the list and go back to the project. */
+  onProjectUpdated: (project: ProjectDto) => void;
   /** Deletes a project whose creation failed, then opens the new-project form. */
   removeFailedProject: (id: string) => Promise<void>;
   /** Archives a ready project (after the user confirmed), then shows the list. */

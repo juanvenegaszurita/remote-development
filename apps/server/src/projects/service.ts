@@ -19,7 +19,8 @@ export type ProjectErrorCode =
   | 'project_not_found'
   | 'project_not_failed'
   | 'project_creating'
-  | 'project_busy';
+  | 'project_busy'
+  | 'name_taken';
 
 export class ProjectError extends Error {
   override name = 'ProjectError';
@@ -43,6 +44,8 @@ export interface ProjectServiceDeps {
   queue?: Pick<TurnQueue, 'isBusy' | 'waiting'>;
   /** After archiving: close the project's chats. */
   onArchived?: (projectId: string) => void;
+  /** After an edit (the server restarts the deploy status if the Coolify app changed). */
+  onUpdated?: (before: ProjectDto, after: ProjectDto) => void;
 }
 
 export interface CreatedProject {
@@ -130,9 +133,13 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
        updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE project_id = ?`,
   );
   const updateSettings = db.prepare(
-    `UPDATE projects SET coolify_app_uuid = @coolifyAppUuid, preview_branch = @previewBranch,
-       workflow_mode = @workflowMode, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+    `UPDATE projects SET name = @name, coolify_app_uuid = @coolifyAppUuid,
+       preview_branch = @previewBranch, workflow_mode = @workflowMode, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
      WHERE id = @id AND status = 'ready'`,
+  );
+  const nameOwner = db.prepare<[string, string], { id: string }>(
+    `SELECT id FROM projects
+     WHERE status != 'archived' AND id != ? AND lower(trim(name)) = lower(?) LIMIT 1`,
   );
   const insertProject = db.prepare(
     `INSERT INTO projects (id, slug, name, repo_url, preview_branch, coolify_app_uuid, workflow_mode)
@@ -162,6 +169,29 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
     return project;
   }
 
+  /** A turn or a git job (publish, diff, discard) of the project is running or queued. */
+  function assertIdle(id: string): void {
+    const queue = deps.queue;
+    if (queue && (queue.isBusy(id) || queue.waiting(id).length > 0)) {
+      throw new ProjectError('project_busy', 'a turn or a git job is running');
+    }
+  }
+
+  /** The project must be ready to be edited; returns its row. */
+  function editable(id: string): ProjectRow {
+    const project = selectOne.get(id);
+    if (!project || project.status === 'archived') {
+      throw new ProjectError('project_not_found', 'project not found');
+    }
+    if (project.status === 'creating') {
+      throw new ProjectError('project_creating', 'the project is still being created');
+    }
+    if (project.status !== 'ready') {
+      throw new ProjectError('project_not_found', 'only ready projects are edited');
+    }
+    return project;
+  }
+
   function archive(id: string): void {
     const project = selectOne.get(id);
     if (!project || project.status === 'archived') {
@@ -175,10 +205,7 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
     }
     // All synchronous from here: no turn can be enqueued between the check and the update
     // (sessions.send checks the status and enqueues in one go too).
-    const queue = deps.queue;
-    if (queue && (queue.isBusy(id) || queue.waiting(id).length > 0)) {
-      throw new ProjectError('project_busy', 'a turn or a git job is running');
-    }
+    assertIdle(id);
     db.transaction(() => {
       deleteCredentials.run(id);
       archiveProject.run(id);
@@ -199,29 +226,54 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
 
     async update(id, rawInput) {
       const input = updateProjectInputSchema.parse(rawInput);
-      const project = selectOne.get(id);
-      if (!project || project.status === 'archived') {
-        throw new ProjectError('project_not_found', 'project not found');
+      editable(id);
+      if (input.name !== undefined) {
+        try {
+          slugify(input.name);
+        } catch (error) {
+          if (error instanceof PathError) {
+            throw new ProjectError('invalid_name', 'name has no letters or digits');
+          }
+          throw error;
+        }
+        if (nameOwner.get(id, input.name)) {
+          throw new ProjectError('name_taken', 'another project has that name');
+        }
       }
-      if (project.status === 'creating') {
-        throw new ProjectError('project_creating', 'the project is still being created');
-      }
-      if (project.status !== 'ready') {
-        throw new ProjectError('project_not_found', 'only ready projects are edited');
-      }
+      // Fail fast before asking GitHub; checked again after it, when nothing awaits anymore.
+      assertIdle(id);
       if (input.token !== undefined) {
-        await github.verifyPushAccess(parseGitHubRepoUrl(project.repo_url), input.token);
-        const secret = vault.encrypt(input.token, id);
-        updateCredential.run(secret.ciphertext, secret.iv, secret.authTag, secret.keyVersion, id);
+        await github.verifyPushAccess(parseGitHubRepoUrl(editable(id).repo_url), input.token);
       }
-      updateSettings.run({
-        id,
-        coolifyAppUuid:
-          input.coolifyAppUuid === undefined ? project.coolify_app_uuid : input.coolifyAppUuid,
-        previewBranch: input.previewBranch ?? project.preview_branch,
-        workflowMode: input.workflowMode ?? project.workflow_mode,
-      });
-      return mustGet(id);
+      // Synchronous from here: no turn or publish can start between the checks and the write.
+      const project = editable(id);
+      assertIdle(id);
+      if (input.name !== undefined && nameOwner.get(id, input.name)) {
+        throw new ProjectError('name_taken', 'another project has that name');
+      }
+      const before = toDto(project);
+      const token = input.token;
+      db.transaction(() => {
+        if (token !== undefined) {
+          const secret = vault.encrypt(token, id);
+          updateCredential.run(secret.ciphertext, secret.iv, secret.authTag, secret.keyVersion, id);
+        }
+        updateSettings.run({
+          id,
+          name: input.name ?? project.name,
+          coolifyAppUuid:
+            input.coolifyAppUuid === undefined ? project.coolify_app_uuid : input.coolifyAppUuid,
+          previewBranch: input.previewBranch ?? project.preview_branch,
+          workflowMode: input.workflowMode ?? project.workflow_mode,
+        });
+      })();
+      const after = mustGet(id);
+      try {
+        deps.onUpdated?.(before, after);
+      } catch {
+        // The edit is saved; a failing listener must not turn it into an error.
+      }
+      return after;
     },
 
     async removeFailed(id) {

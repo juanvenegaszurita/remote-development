@@ -2,6 +2,7 @@ import { ArchiveButton } from '../components/ArchiveButton.js';
 import { ChangesPanel } from '../components/ChangesPanel.js';
 import { DeployChip } from '../components/DeployStatus.js';
 import { ChatPanel } from '../components/ChatPanel.js';
+import { EditProjectButton, EditProjectForm } from '../components/EditProjectForm.js';
 import { EmptyState } from '../components/EmptyState.js';
 import { Icon } from '../components/Icon.js';
 import { NewProjectButton } from '../components/NewProjectButton.js';
@@ -46,6 +47,10 @@ export function DesktopLayout(props: LayoutProps) {
             <>
               <DeployChip key={project.id} projectId={project.id} />
               <PublishButton key={project.id} project={project} className="text-sm" />
+              <EditProjectButton
+                project={project}
+                onClick={() => props.navigate({ name: 'edit', projectId: project.id })}
+              />
               <ArchiveButton
                 key={`a-${project.id}`}
                 project={project}
@@ -100,6 +105,20 @@ export function DesktopLayout(props: LayoutProps) {
               <NewProjectForm
                 onCreated={props.onProjectCreated}
                 onCancel={() => props.navigate({ name: 'projects' })}
+              />
+            </div>
+          </div>
+        ) : props.route.name === 'edit' && project?.status === 'ready' ? (
+          <div className="h-full overflow-y-auto">
+            <div className="mx-auto max-w-xl px-6 py-8">
+              <h2 className="mb-6 text-lg font-semibold">Editar proyecto</h2>
+              <EditProjectForm
+                key={project.id}
+                project={project}
+                onSaved={props.onProjectUpdated}
+                onCancel={() =>
+                  props.navigate({ name: 'project', projectId: project.id, tab: 'chat' })
+                }
               />
             </div>
           </div>

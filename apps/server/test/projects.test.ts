@@ -377,6 +377,71 @@ describe('PATCH /api/projects/:id', () => {
     expect(seen.at(-1)).toBe(`acme/tienda:${NEW}`);
   });
 
+  it('renames what the PWA shows; the slug and the folder stay', async () => {
+    db.prepare(
+      `INSERT INTO projects (id, slug, name, repo_url, status) VALUES
+       ('p2', 'blog', 'Blog', 'https://github.com/acme/blog.git', 'ready')`,
+    ).run();
+    const res = await patch({ name: '  Tienda Online  ' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ name: 'Tienda Online', slug: 'tienda' });
+    expect((await patch({ name: 'tienda online' })).statusCode).toBe(200);
+    expect((await patch({ name: 'BLOG' })).json()).toMatchObject({
+      error: 'name_taken',
+      field: 'name',
+    });
+    expect((await patch({ name: '¡¡!!' })).json()).toMatchObject({
+      error: 'invalid_name',
+      field: 'name',
+    });
+    expect((await patch({ name: '' })).json()).toMatchObject({ field: 'name' });
+    expect(service.get('p1')?.name).toBe('tienda online');
+  });
+
+  it('waits for turns and publishes, also one that starts while GitHub checks the token', async () => {
+    const busy = new Set<string>();
+    const updates: string[] = [];
+    let duringCheck = (): void => undefined;
+    const editing = createProjectService({
+      db,
+      vault,
+      paths: createProjectPaths(root),
+      github: {
+        verifyPushAccess: async () => {
+          duringCheck();
+          return { defaultBranch: 'main', private: true };
+        },
+      },
+      bootstrap: () => Promise.reject(new Error('not used')),
+      author: { name: 'a', email: 'a@a' },
+      queue: { isBusy: (id) => busy.has(id), waiting: () => [] },
+      onUpdated: (before, after) => updates.push(`${before.previewBranch}->${after.previewBranch}`),
+    });
+    const app = buildApp({ auth: openAccess, projects: editing });
+    const send = (payload: object) =>
+      app.inject({ method: 'PATCH', url: '/api/projects/p1', payload });
+
+    busy.add('p1');
+    const refused = await send({ previewBranch: 'staging' });
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json()).toMatchObject({ error: 'project_busy' });
+    busy.clear();
+
+    duringCheck = () => busy.add('p1');
+    const raced = await send({
+      previewBranch: 'staging',
+      token: 'github_pat_11RACETOKEN0000000000000',
+    });
+    expect(raced.json()).toMatchObject({ error: 'project_busy' });
+    expect(editing.get('p1')?.previewBranch).toBe('preview');
+    busy.clear();
+    duringCheck = () => undefined;
+
+    expect((await send({ previewBranch: 'staging' })).statusCode).toBe(200);
+    expect(updates).toEqual(['preview->staging']);
+    await app.close();
+  });
+
   it('refuses empty or invalid changes and projects that are not ready', async () => {
     expect((await patch({})).statusCode).toBe(400);
     expect((await patch({ workflowMode: 'otro' })).statusCode).toBe(400);

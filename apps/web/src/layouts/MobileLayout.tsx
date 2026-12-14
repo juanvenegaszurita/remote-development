@@ -1,6 +1,7 @@
 import { ArchiveButton } from '../components/ArchiveButton.js';
 import { ChangesPanel } from '../components/ChangesPanel.js';
 import { ChatPanel } from '../components/ChatPanel.js';
+import { EditProjectButton, EditProjectForm } from '../components/EditProjectForm.js';
 import { EmptyState } from '../components/EmptyState.js';
 import { Icon, type IconName } from '../components/Icon.js';
 import { NewProjectButton } from '../components/NewProjectButton.js';
@@ -94,6 +95,44 @@ export function MobileLayout(props: LayoutProps) {
 
   const project = selectedProject(props.projects, route);
 
+  if (route.name === 'edit') {
+    const toProject = () =>
+      props.navigate({ name: 'project', projectId: route.projectId, tab: 'chat' });
+    return (
+      <div className="flex h-full flex-col">
+        <header className="pt-safe flex items-center gap-1 border-b border-zinc-800 pr-4 pl-1">
+          <button
+            type="button"
+            onClick={toProject}
+            aria-label="Volver al proyecto"
+            className="grid size-11 shrink-0 place-items-center rounded-xl text-zinc-300 active:bg-zinc-900"
+          >
+            <Icon name="back" />
+          </button>
+          <h1 className="flex h-14 min-w-0 items-center truncate font-semibold">Editar proyecto</h1>
+        </header>
+        <main className="pb-safe min-h-0 flex-1 overflow-y-auto">
+          <div className="px-4 pt-4 pb-8">
+            {project?.status === 'ready' ? (
+              <EditProjectForm
+                key={project.id}
+                project={project}
+                onSaved={props.onProjectUpdated}
+                onCancel={toProject}
+              />
+            ) : props.projects.status === 'loading' ? null : (
+              <EmptyState icon="folder" title="Este proyecto no se puede editar ahora">
+                <button type="button" onClick={toProject} className="mt-2 text-emerald-400">
+                  Volver al proyecto
+                </button>
+              </EmptyState>
+            )}
+          </div>
+        </main>
+      </div>
+    );
+  }
+
   return (
     <div className="flex h-full flex-col">
       <header className="pt-safe flex items-center gap-1 border-b border-zinc-800 pr-4 pl-1">
@@ -111,6 +150,13 @@ export function MobileLayout(props: LayoutProps) {
           </h1>
           {project && <ProjectStatus status={project.status} />}
         </div>
+        {project && (
+          <EditProjectButton
+            project={project}
+            onClick={() => props.navigate({ name: 'edit', projectId: project.id })}
+            className="grid size-11 shrink-0 place-items-center rounded-xl text-zinc-400 active:bg-zinc-900"
+          />
+        )}
         {project && (
           <ArchiveButton
             key={project.id}

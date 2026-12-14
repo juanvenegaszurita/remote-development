@@ -29,9 +29,13 @@ export const createProjectInputSchema = z.object({
 });
 export type CreateProjectInput = z.input<typeof createProjectInputSchema>;
 
-/** PATCH /api/projects/:id: only what changes. A null Coolify UUID unlinks the app. */
+/**
+ * PATCH /api/projects/:id: only what changes. A null Coolify UUID unlinks the app. The name
+ * is only what the PWA shows: the slug and the folder stay.
+ */
 export const updateProjectInputSchema = z
   .object({
+    name: createProjectInputSchema.shape.name.optional(),
     token: createProjectInputSchema.shape.token.optional(),
     coolifyAppUuid: z.string().trim().min(1).max(64).nullable().optional(),
     previewBranch: z
