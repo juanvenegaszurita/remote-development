@@ -1,0 +1,391 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import BetterSqlite3 from 'better-sqlite3';
+import { workflowRunDtoSchema, type WorkflowRunDto } from '@devpod/shared';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { TurnQueue } from '../src/agent/queue.js';
+import type { Runner, TurnOutcome } from '../src/agent/runner.js';
+import { createSessionService, type SessionService } from '../src/agent/sessions.js';
+import type { Database } from '../src/db/index.js';
+import { migrate } from '../src/db/migrate.js';
+import { createProjectPaths } from '../src/projects/paths.js';
+import {
+  createWorkflowEngine,
+  featureNameOf,
+  parseTasks,
+  WorkflowError,
+  type WorkflowEngine,
+} from '../src/workflows/engine.js';
+import type { SpecKitRunner } from '../src/workflows/speckit.js';
+
+const author = { name: 'DevPod Test', email: 'devpod@test' };
+
+let root: string;
+let db: Database;
+let sessions: SessionService;
+let engine: WorkflowEngine;
+let prompts: string[];
+let specifyRuns: number;
+let updates: WorkflowRunDto[];
+/** What "Claude" does with each prompt; returns the turn status. */
+let behave: (prompt: string, dir: string) => TurnOutcome['status'];
+
+const git = (cwd: string, ...args: string[]): string =>
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], {
+    cwd,
+    encoding: 'utf8',
+  }).trim();
+
+const write = (dir: string, path: string, content: string): void => {
+  mkdirSync(join(dir, path, '..'), { recursive: true });
+  writeFileSync(join(dir, path), content);
+};
+
+const TASKS = `# Tasks
+
+## Phase 1
+- [ ] T001 Create the model in src/model.ts
+- [ ] T002 [P] Add the endpoint in src/api.ts
+- [ ] T003 Write tests
+`;
+
+/** Spec Kit's skills as a test double: the files each phase leaves. */
+function speckitClaude(prompt: string, dir: string): TurnOutcome['status'] {
+  const feature = 'specs/001-health-endpoint';
+  if (prompt.startsWith('/speckit-constitution')) {
+    write(dir, '.specify/memory/constitution.md', '# Constitution\n');
+  } else if (prompt.startsWith('/speckit-specify')) {
+    write(dir, `${feature}/spec.md`, `# Spec\n\n${prompt}\n`);
+    write(dir, '.specify/feature.json', JSON.stringify({ feature_directory: feature }));
+  } else if (prompt.startsWith('/speckit-plan')) {
+    write(dir, `${feature}/plan.md`, '# Plan\n');
+  } else if (prompt.startsWith('/speckit-tasks')) {
+    write(dir, `${feature}/tasks.md`, TASKS);
+  } else if (prompt.startsWith('/speckit-implement')) {
+    const task = /task (T\d+)/.exec(prompt)?.[1];
+    if (task) {
+      const path = join(dir, feature, 'tasks.md');
+      writeFileSync(path, readFileSync(path, 'utf8').replace(`- [ ] ${task}`, `- [x] ${task}`));
+      write(dir, `src/${task}.ts`, `export const ${task} = 1;\n`);
+    }
+  } else if (prompt.startsWith('Revise ')) {
+    write(dir, `${feature}/spec.md`, '# Spec revisada\n');
+  }
+  return 'completed';
+}
+
+function fakeRunner(): Runner {
+  return {
+    runTurn({ projectDir, prompt }) {
+      prompts.push(prompt);
+      const done = new Promise<TurnOutcome>((resolve) => {
+        setTimeout(() => {
+          const status = behave(prompt, projectDir);
+          resolve({
+            status,
+            exitCode: status === 'completed' ? 0 : 1,
+            signal: null,
+            claudeSessionId: null,
+            result: null,
+            stderr: '',
+            warnings: [],
+            ...(status === 'failed' ? { error: 'se cayó' } : {}),
+          });
+        }, 5);
+      });
+      return { done, stop: () => undefined };
+    },
+  };
+}
+
+const fakeSpecify: SpecKitRunner = async (_args, cwd) => {
+  specifyRuns += 1;
+  write(cwd, '.specify/templates/spec-template.md', '# Spec\n');
+  write(cwd, '.specify/.gitignore', 'feature.json\n');
+  write(cwd, '.claude/skills/speckit-specify/SKILL.md', '# specify\n');
+};
+
+function addProject(id: string, slug: string, mode: 'chat' | 'spec' = 'spec'): string {
+  const dir = join(root, slug);
+  mkdirSync(dir, { recursive: true });
+  git(dir, 'init', '-q', '-b', 'main');
+  write(dir, 'README.md', '# x\n');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'init');
+  db.prepare(
+    `INSERT INTO projects (id, slug, name, repo_url, status, workflow_mode)
+     VALUES (?, ?, ?, 'u', 'ready', ?)`,
+  ).run(id, slug, slug, mode);
+  return dir;
+}
+
+function makeEngine(): WorkflowEngine {
+  return createWorkflowEngine({
+    db,
+    paths: createProjectPaths(root),
+    sessions,
+    author,
+    specify: fakeSpecify,
+    onUpdate: (_projectId, run) => updates.push(run),
+  });
+}
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'devpod-workflows-'));
+  db = new BetterSqlite3(':memory:');
+  db.pragma('foreign_keys = ON');
+  migrate(db);
+  prompts = [];
+  specifyRuns = 0;
+  updates = [];
+  behave = speckitClaude;
+  sessions = createSessionService({
+    db,
+    paths: createProjectPaths(root),
+    runner: fakeRunner(),
+    queue: new TurnQueue(),
+  });
+  engine = makeEngine();
+});
+
+afterEach(() => {
+  db.close();
+  rmSync(root, { recursive: true, force: true });
+});
+
+/** Waits until the run leaves `running`. */
+async function settled(id: string): Promise<WorkflowRunDto> {
+  for (let i = 0; i < 400; i++) {
+    const run = await engine.get(id);
+    if (run && run.status !== 'running') return workflowRunDtoSchema.parse(run);
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  throw new Error('still running');
+}
+
+const DESCRIPTION = 'Agregar un endpoint /health\ncon el estado de la base';
+
+describe('parseTasks', () => {
+  it('reads Spec Kit task lines, done or not', () => {
+    expect(parseTasks(`${TASKS}- [X] T004: Done one\n* [ ] T005 star\n- [ ] no id\n`)).toEqual([
+      { id: 'T001', done: false, text: 'Create the model in src/model.ts' },
+      { id: 'T002', done: false, text: '[P] Add the endpoint in src/api.ts' },
+      { id: 'T003', done: false, text: 'Write tests' },
+      { id: 'T004', done: true, text: 'Done one' },
+      { id: 'T005', done: false, text: 'star' },
+    ]);
+  });
+
+  it('names the feature after the first line', () => {
+    expect(featureNameOf(DESCRIPTION)).toBe('Agregar un endpoint /health');
+    expect(featureNameOf('x'.repeat(100))).toHaveLength(80);
+  });
+});
+
+describe('workflow engine', () => {
+  it('only starts in Spec-Driven projects', async () => {
+    addProject('chat', 'chatty', 'chat');
+    await expect(engine.start('chat', DESCRIPTION)).rejects.toMatchObject({
+      code: 'not_spec_project',
+    });
+    await expect(engine.start('nope', DESCRIPTION)).rejects.toMatchObject({
+      code: 'project_not_found',
+    });
+  });
+
+  it('walks a feature from the constitution to the last task with approval gates', async () => {
+    const dir = addProject('p1', 'alpha');
+    let run = await engine.start('p1', DESCRIPTION);
+    expect(run).toMatchObject({ phase: 'constitution', status: 'running' });
+    expect(run.sessionId).not.toBeNull();
+
+    // Spec Kit is installed (and committed) before the first phase.
+    run = await settled(run.id);
+    expect(specifyRuns).toBe(1);
+    expect(git(dir, 'log', '--format=%s')).toContain('chore: set up Spec Kit for Claude Code');
+    expect(run).toMatchObject({ phase: 'constitution', status: 'awaiting_approval' });
+    expect((await engine.artifact(run.id)).content).toBe('# Constitution\n');
+
+    // Nothing runs until approval.
+    await expect(engine.run(run.id)).rejects.toMatchObject({ code: 'invalid_state' });
+    run = await engine.approve(run.id);
+    expect(run).toMatchObject({ phase: 'specify', status: 'running', passed: ['constitution'] });
+    run = await settled(run.id);
+    expect(prompts.at(-1)).toBe(`/speckit-specify ${DESCRIPTION}`);
+    expect(run).toMatchObject({
+      status: 'awaiting_approval',
+      featureDir: 'specs/001-health-endpoint',
+      branch: '001-health-endpoint',
+    });
+    expect(await engine.artifact(run.id)).toMatchObject({
+      path: 'specs/001-health-endpoint/spec.md',
+      truncated: false,
+    });
+
+    // Revise edits the file, never runs /speckit-specify again.
+    run = await engine.revise(run.id, 'Que responda en JSON');
+    run = await settled(run.id);
+    expect(prompts.at(-1)).toMatch(/^Revise specs\/001-health-endpoint\/spec\.md/);
+    expect(prompts.at(-1)).toContain('Que responda en JSON');
+    expect((await engine.artifact(run.id)).content).toBe('# Spec revisada\n');
+
+    // Clarify is optional: it waits; skipping it launches the plan.
+    run = await engine.approve(run.id);
+    expect(run).toMatchObject({ phase: 'clarify', status: 'pending' });
+    run = await settled((await engine.approve(run.id, { skip: true })).id);
+    expect(run).toMatchObject({ phase: 'plan', status: 'awaiting_approval' });
+    run = await settled((await engine.approve(run.id)).id);
+    expect(run).toMatchObject({ phase: 'tasks', status: 'awaiting_approval' });
+    run = await engine.approve(run.id);
+    expect(run).toMatchObject({ phase: 'analyze', status: 'pending' });
+    run = await engine.approve(run.id, { skip: true });
+    expect(run).toMatchObject({ phase: 'implement', status: 'pending' });
+    expect(run.tasks?.map((t) => t.id)).toEqual(['T001', 'T002', 'T003']);
+
+    // One task alone, then the rest one by one: a commit per task.
+    run = await settled((await engine.run(run.id, { taskId: 'T002' })).id);
+    expect(run.status).toBe('awaiting_approval');
+    expect(run.tasks?.find((t) => t.id === 'T002')?.done).toBe(true);
+    run = await engine.run(run.id);
+    expect(run).toMatchObject({ currentTask: 'T001', runAll: true });
+    run = await settled(run.id);
+    expect(run.tasks?.every((t) => t.done)).toBe(true);
+    expect(prompts.filter((p) => p.startsWith('/speckit-implement'))).toHaveLength(3);
+    expect(git(dir, 'log', '-3', '--format=%s').split('\n')).toEqual([
+      'feat(001-health-endpoint): T003 Write tests',
+      'feat(001-health-endpoint): T001 Create the model in src/model.ts',
+      'feat(001-health-endpoint): T002 [P] Add the endpoint in src/api.ts',
+    ]);
+    expect(git(dir, 'status', '--porcelain')).toBe('');
+    await expect(engine.run(run.id)).rejects.toMatchObject({ code: 'no_pending_tasks' });
+
+    run = await engine.approve(run.id);
+    expect(run).toMatchObject({ phase: 'converge', status: 'pending' });
+    run = await engine.approve(run.id, { skip: true });
+    expect(run.status).toBe('approved');
+    expect(run.passed).toEqual([
+      'constitution',
+      'specify',
+      'clarify',
+      'plan',
+      'tasks',
+      'analyze',
+      'implement',
+      'converge',
+    ]);
+    expect(updates.length).toBeGreaterThan(10);
+
+    // The next feature skips the constitution (once per project).
+    const second = await engine.start('p1', 'Otra feature con su descripción');
+    expect(second.phase).toBe('specify');
+    await settled(second.id);
+    expect(specifyRuns).toBe(1);
+  });
+
+  it('one feature at a time per project; removing frees it', async () => {
+    addProject('p1', 'alpha');
+    const first = await settled((await engine.start('p1', DESCRIPTION)).id);
+    await expect(engine.start('p1', DESCRIPTION)).rejects.toMatchObject({
+      code: 'workflow_active',
+    });
+    engine.remove(first.id);
+    expect(await engine.get(first.id)).toBeUndefined();
+    const again = await engine.start('p1', DESCRIPTION);
+    expect(again.status).toBe('running');
+    await settled(again.id);
+  });
+
+  it('a failed phase can run again', async () => {
+    addProject('p1', 'alpha');
+    behave = () => 'failed';
+    let run = await settled((await engine.start('p1', DESCRIPTION)).id);
+    expect(run).toMatchObject({ status: 'failed', error: 'se cayó' });
+    await expect(engine.approve(run.id)).rejects.toMatchObject({ code: 'invalid_state' });
+    await expect(engine.approve(run.id, { skip: true })).rejects.toMatchObject({
+      code: 'phase_not_optional',
+    });
+    behave = speckitClaude;
+    run = await settled((await engine.run(run.id)).id);
+    expect(run).toMatchObject({ status: 'awaiting_approval', error: null });
+  });
+
+  it('fails the specification when Spec Kit leaves no feature folder', async () => {
+    addProject('p1', 'alpha');
+    let run = await settled((await engine.start('p1', DESCRIPTION)).id);
+    behave = () => 'completed';
+    run = await settled((await engine.approve(run.id)).id);
+    expect(run).toMatchObject({ phase: 'specify', status: 'failed' });
+    expect(run.error).toMatch(/carpeta de la feature/);
+  });
+
+  it('refuses a feature folder outside specs/', async () => {
+    addProject('p1', 'alpha');
+    let run = await settled((await engine.start('p1', DESCRIPTION)).id);
+    behave = (_prompt, dir) => {
+      write(dir, '.specify/feature.json', JSON.stringify({ feature_directory: '../beta' }));
+      return 'completed';
+    };
+    run = await settled((await engine.approve(run.id)).id);
+    expect(run).toMatchObject({ status: 'failed', featureDir: null });
+  });
+
+  it('points Spec Kit at the run’s feature before each phase', async () => {
+    const dir = addProject('p1', 'alpha');
+    let run = await settled((await engine.start('p1', DESCRIPTION)).id);
+    run = await settled((await engine.approve(run.id)).id);
+    // Another feature moved the pointer meanwhile.
+    write(dir, '.specify/feature.json', JSON.stringify({ feature_directory: 'specs/002-other' }));
+    let seen = '';
+    behave = (prompt, d) => {
+      seen = readFileSync(join(d, '.specify/feature.json'), 'utf8');
+      return speckitClaude(prompt, d);
+    };
+    await settled((await engine.approve(run.id, {})).id);
+    run = (await engine.get(run.id)) as WorkflowRunDto;
+    await settled((await engine.approve(run.id, { skip: true })).id);
+    expect(JSON.parse(seen)).toEqual({ feature_directory: 'specs/001-health-endpoint' });
+  });
+
+  it('a phase left running by a restart is marked failed', async () => {
+    addProject('p1', 'alpha');
+    const run = await engine.start('p1', DESCRIPTION);
+    await settled(run.id);
+    db.prepare("UPDATE workflow_runs SET status = 'running' WHERE id = ?").run(run.id);
+    engine = makeEngine();
+    expect(await engine.get(run.id)).toMatchObject({ status: 'failed' });
+  });
+
+  it('a Spec Kit install failure fails the phase without running Claude', async () => {
+    addProject('p1', 'alpha');
+    engine = createWorkflowEngine({
+      db,
+      paths: createProjectPaths(root),
+      sessions,
+      author,
+      specify: async () => {
+        throw new Error('specify: not found');
+      },
+    });
+    const run = await settled((await engine.start('p1', DESCRIPTION)).id);
+    expect(run.status).toBe('failed');
+    expect(run.error).toMatch(/Spec Kit/);
+    expect(prompts).toEqual([]);
+  });
+
+  it('artifacts are read only inside the project', async () => {
+    const dir = addProject('p1', 'alpha');
+    let run = await settled((await engine.start('p1', DESCRIPTION)).id);
+    run = await settled((await engine.approve(run.id)).id);
+    // A symlink planted as the spec points outside: paths.ts refuses it.
+    rmSync(join(dir, 'specs/001-health-endpoint/spec.md'));
+    execFileSync('ln', ['-s', '/etc/hostname', join(dir, 'specs/001-health-endpoint/spec.md')]);
+    await expect(engine.artifact(run.id)).rejects.toThrow();
+    await expect(engine.artifact(run.id, 'analyze')).rejects.toMatchObject({
+      code: 'no_artifact',
+    });
+    expect(existsSync(join(dir, '.specify'))).toBe(true);
+    expect(WorkflowError).toBeDefined();
+  });
+});

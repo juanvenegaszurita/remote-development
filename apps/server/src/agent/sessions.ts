@@ -52,12 +52,23 @@ export interface SendResult {
   done: Promise<TurnOutcome>;
 }
 
+/** Work of one turn that must run in the project's queue slot, around the CLI. */
+export interface TurnHooks {
+  /**
+   * Before the CLI starts. If it throws, the CLI does not run and the turn fails with its
+   * message (it should be in Spanish).
+   */
+  beforeTurn?: () => Promise<void>;
+  /** After the CLI (and before the project's afterTurn). Errors go to onError. */
+  afterTurn?: (outcome: TurnOutcome) => Promise<void>;
+}
+
 export interface SessionService {
   create(projectId: string, title?: string): SessionDto;
   get(sessionId: string): SessionDto | undefined;
   listForProject(projectId: string): SessionDto[];
   messages(sessionId: string): MessageDto[];
-  send(sessionId: string, text: string): SendResult;
+  send(sessionId: string, text: string, hooks?: TurnHooks): SendResult;
   /** Stops the running turn of this session. Returns false if it has none. */
   stop(sessionId: string): boolean;
   /** The turn of this session the CLI is running now, or null. */
@@ -314,7 +325,12 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
     };
   }
 
-  async function runTurn(sessionId: string, turnId: string, text: string): Promise<TurnOutcome> {
+  async function runTurn(
+    sessionId: string,
+    turnId: string,
+    text: string,
+    hooks: TurnHooks,
+  ): Promise<TurnOutcome> {
     const session = mustSession(sessionId);
     const project = q.project.get(session.project_id);
     if (!project) throw new SessionError('project_not_found', 'project not found');
@@ -339,6 +355,23 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
     };
 
     try {
+      if (hooks.beforeTurn) {
+        try {
+          await hooks.beforeTurn();
+        } catch (error) {
+          deps.onError?.(error, 'beforeTurn');
+          return finish(sessionId, session.project_id, turnId, hooks, {
+            status: 'failed',
+            exitCode: null,
+            signal: null,
+            claudeSessionId: null,
+            result: null,
+            stderr: '',
+            warnings: [],
+            error: error instanceof Error ? error.message : 'no se pudo preparar el turno',
+          });
+        }
+      }
       // Read at run time: a message queued during the first turn resumes the id it produced.
       const stored = session.claude_session_id;
       const resumed = stored !== null && isClaudeSessionId(stored) ? stored : null;
@@ -358,37 +391,52 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
         });
         outcome = await attempt(null);
       }
-
-      if (outcome.status === 'failed') {
-        addMessage(sessionId, turnId, 'system', {
-          kind: 'notice',
-          level: 'error',
-          code: 'turn_failed',
-          message: `El turno falló${outcome.error ? `: ${outcome.error}` : outcome.stderr ? `: ${outcome.stderr.trim().split('\n').at(-1) ?? ''}` : '.'}`,
-        });
-      }
-      addMessage(sessionId, turnId, 'system', {
-        kind: 'turn_end',
-        status: outcome.status,
-        durationMs: outcome.result?.durationMs ?? null,
-        numTurns: outcome.result?.numTurns ?? null,
-        costUsd: outcome.result?.costUsd ?? null,
-      });
-      q.finishTurn.run(
-        outcome.status === 'failed' || outcome.status === 'sandbox_unavailable' ? 'error' : 'idle',
-        outcome.claudeSessionId,
-        sessionId,
-      );
-      emit(sessionId, { type: 'turn_finished', turnId, outcome });
-      if (deps.afterTurn) {
-        await deps.afterTurn(session.project_id).catch((error: unknown) => {
-          deps.onError?.(error, 'afterTurn');
-        });
-      }
-      return outcome;
+      return await finish(sessionId, session.project_id, turnId, hooks, outcome);
     } finally {
       running.delete(sessionId);
     }
+  }
+
+  /** Records how the turn ended, tells the subscribers and runs the after-turn work. */
+  async function finish(
+    sessionId: string,
+    projectId: string,
+    turnId: string,
+    hooks: TurnHooks,
+    outcome: TurnOutcome,
+  ): Promise<TurnOutcome> {
+    if (outcome.status === 'failed') {
+      addMessage(sessionId, turnId, 'system', {
+        kind: 'notice',
+        level: 'error',
+        code: 'turn_failed',
+        message: `El turno falló${outcome.error ? `: ${outcome.error}` : outcome.stderr ? `: ${outcome.stderr.trim().split('\n').at(-1) ?? ''}` : '.'}`,
+      });
+    }
+    addMessage(sessionId, turnId, 'system', {
+      kind: 'turn_end',
+      status: outcome.status,
+      durationMs: outcome.result?.durationMs ?? null,
+      numTurns: outcome.result?.numTurns ?? null,
+      costUsd: outcome.result?.costUsd ?? null,
+    });
+    q.finishTurn.run(
+      outcome.status === 'failed' || outcome.status === 'sandbox_unavailable' ? 'error' : 'idle',
+      outcome.claudeSessionId,
+      sessionId,
+    );
+    emit(sessionId, { type: 'turn_finished', turnId, outcome });
+    if (hooks.afterTurn) {
+      await hooks.afterTurn(outcome).catch((error: unknown) => {
+        deps.onError?.(error, 'turn hook');
+      });
+    }
+    if (deps.afterTurn) {
+      await deps.afterTurn(projectId).catch((error: unknown) => {
+        deps.onError?.(error, 'afterTurn');
+      });
+    }
+    return outcome;
   }
 
   return {
@@ -414,7 +462,7 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
       return q.messages.all(sessionId).map(toMessageDto);
     },
 
-    send(sessionId, text) {
+    send(sessionId, text, hooks = {}) {
       const session = mustSession(sessionId);
       if (text.trim() === '') throw new SessionError('empty_message', 'message is empty');
       // A project being re-created or that failed has no folder to run in.
@@ -428,7 +476,7 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
       const key = session.project_id;
       const position = (queue.isBusy(key) ? 1 : 0) + queue.waiting(key).length;
       emit(sessionId, { type: 'turn_queued', turnId, position });
-      const job = queue.enqueue(key, () => runTurn(sessionId, turnId, text));
+      const job = queue.enqueue(key, () => runTurn(sessionId, turnId, text, hooks));
       return { turnId, position: job.position, done: job.promise };
     },
 

@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { GitError, runGit } from './exec.js';
-import { openProjectGit } from './project.js';
+import { openProjectGit, type ProjectGit } from './project.js';
 
 export type PublishErrorCode =
   | 'nothing_to_publish'
@@ -63,6 +63,33 @@ export function validateMessage(message: string): string {
 }
 
 /**
+ * Commits everything pending in the project folder (hooks off, fixed author).
+ * Returns false when there was nothing to commit. Only inside the project's queue slot.
+ */
+export async function commitPending(
+  project: ProjectGit,
+  author: { name: string; email: string },
+  message: string,
+): Promise<boolean> {
+  const clean = validateMessage(message);
+  const pending = await project.run(['status', '--porcelain', '-z', '--untracked-files=all']);
+  if (pending === '') return false;
+  await project.run(['add', '-A']);
+  await project.run([
+    '-c',
+    `user.name=${author.name}`,
+    '-c',
+    `user.email=${author.email}`,
+    'commit',
+    '-q',
+    '--no-verify',
+    '-m',
+    clean,
+  ]);
+  return true;
+}
+
+/**
  * Commits what is pending in the folder and pushes it to the preview branch.
  *
  * The push never runs in the project folder: its .git/config (url.*.insteadOf, http.proxy,
@@ -76,23 +103,7 @@ export async function publishProject(input: PublishInput): Promise<PublishResult
   if (input.remoteUrl.startsWith('-')) throw new PublishError('push_failed', 'invalid remote');
 
   const project = await openProjectGit(input.dir);
-  let committed = false;
-  const pending = await project.run(['status', '--porcelain', '-z', '--untracked-files=all']);
-  if (pending !== '') {
-    await project.run(['add', '-A']);
-    await project.run([
-      '-c',
-      `user.name=${input.author.name}`,
-      '-c',
-      `user.email=${input.author.email}`,
-      'commit',
-      '-q',
-      '--no-verify',
-      '-m',
-      message,
-    ]);
-    committed = true;
-  }
+  const committed = await commitPending(project, input.author, message);
   const head = (await project.run(['rev-parse', '--verify', 'HEAD^{commit}'])).trim();
   if (head === input.base) throw new PublishError('nothing_to_publish', 'nothing to publish');
   await project.run(['update-ref', PUBLISH_REF, head]);

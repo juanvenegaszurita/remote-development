@@ -1,4 +1,5 @@
 import { stat } from 'node:fs/promises';
+import type { WorkflowPhase } from '@devpod/shared';
 import { baseEnv, run } from '../git/exec.js';
 
 /**
@@ -57,3 +58,86 @@ export async function installSpecKit(
     throw new Error('specify init did not create .specify/ and .claude/skills/speckit-*');
   }
 }
+
+/**
+ * The Spec Kit flow of docs/arquitectura.md, with the skill names of v1.5.0. A project can
+ * replace it with its own devpod.workflow.json (workflows/config.ts).
+ */
+export const SPECKIT_PHASES: readonly WorkflowPhase[] = [
+  {
+    id: 'constitution',
+    name: 'Constitución',
+    prompt: '/speckit-constitution',
+    artifact: '.specify/memory/constitution.md',
+    optional: false,
+    once: true,
+    tasks: null,
+  },
+  {
+    id: 'specify',
+    name: 'Especificación',
+    prompt: '/speckit-specify {description}',
+    artifact: '{feature}/spec.md',
+    optional: false,
+    once: false,
+    tasks: null,
+  },
+  {
+    id: 'clarify',
+    name: 'Aclaraciones',
+    prompt: '/speckit-clarify',
+    artifact: '{feature}/spec.md',
+    optional: true,
+    once: false,
+    tasks: null,
+  },
+  {
+    id: 'plan',
+    name: 'Plan',
+    prompt: '/speckit-plan',
+    artifact: '{feature}/plan.md',
+    optional: false,
+    once: false,
+    tasks: null,
+  },
+  {
+    id: 'tasks',
+    name: 'Tareas',
+    prompt: '/speckit-tasks',
+    artifact: '{feature}/tasks.md',
+    optional: false,
+    once: false,
+    tasks: null,
+  },
+  {
+    id: 'analyze',
+    name: 'Análisis',
+    prompt: '/speckit-analyze',
+    artifact: null,
+    optional: true,
+    once: false,
+    tasks: null,
+  },
+  {
+    id: 'implement',
+    name: 'Implementación',
+    prompt: '/speckit-implement',
+    artifact: '{feature}/tasks.md',
+    optional: false,
+    once: false,
+    tasks: {
+      prompt:
+        '/speckit-implement Implement only task {task} of tasks.md, mark it as done there and stop. Do not commit: DevPod commits each task.',
+      file: '{feature}/tasks.md',
+    },
+  },
+  {
+    id: 'converge',
+    name: 'Convergencia',
+    prompt: '/speckit-converge',
+    artifact: '{feature}/tasks.md',
+    optional: true,
+    once: false,
+    tasks: null,
+  },
+];

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
@@ -257,6 +257,36 @@ describe('sessions', () => {
     const { id } = service.create('p1');
     expect((await service.send(id, 'hola').done).status).toBe('completed');
     expect(errors).toEqual(['afterTurn:git roto']);
+  });
+
+  it('per-turn hooks run in the slot around the CLI; a failing beforeTurn skips the CLI', async () => {
+    const order: string[] = [];
+    const { id } = sessions.create('p1');
+    const ok = await sessions.send(id, 'hola', {
+      beforeTurn: async () => {
+        order.push('before');
+      },
+      afterTurn: async (outcome) => {
+        order.push(`after:${outcome.status}`);
+      },
+    }).done;
+    expect(ok.status).toBe('completed');
+    expect(order).toEqual(['before', 'after:completed']);
+
+    rmSync(join(root, 'alpha', '.fake-claude.json'), { force: true });
+    const failed = await sessions.send(id, 'otra', {
+      beforeTurn: () => Promise.reject(new Error('no se pudo instalar Spec Kit')),
+      afterTurn: async (outcome) => {
+        order.push(`after:${outcome.status}`);
+      },
+    }).done;
+    expect(failed).toMatchObject({ status: 'failed', error: 'no se pudo instalar Spec Kit' });
+    // The CLI never ran.
+    expect(existsSync(join(root, 'alpha', '.fake-claude.json'))).toBe(false);
+    expect(order.at(-1)).toBe('after:failed');
+    const last = sessions.messages(id).slice(-2);
+    expect(kinds(last)).toEqual(['system:notice:turn_failed', 'system:turn_end']);
+    expect(sessions.get(id)?.status).toBe('error');
   });
 
   it('refuses messages while the project is not ready', () => {

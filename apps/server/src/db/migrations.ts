@@ -119,4 +119,17 @@ export const migrations: readonly Migration[] = [
     // Last published commit (or the one bootstrap left): the diff and Discard start here.
     sql: `ALTER TABLE projects ADD COLUMN base_commit TEXT;`,
   },
+  {
+    id: 5,
+    name: 'workflow_run_details',
+    // Spec-Driven features: what was asked, where Spec Kit put it and how the last run went.
+    // artifacts keeps {"passed": [phase ids], "phases": [the phases the run started with]}.
+    sql: `
+      ALTER TABLE workflow_runs ADD COLUMN description TEXT NOT NULL DEFAULT '';
+      ALTER TABLE workflow_runs ADD COLUMN feature_dir TEXT;
+      ALTER TABLE workflow_runs ADD COLUMN current_task TEXT;
+      ALTER TABLE workflow_runs ADD COLUMN run_all INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE workflow_runs ADD COLUMN error TEXT;
+    `,
+  },
 ];
