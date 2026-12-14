@@ -37,6 +37,7 @@ const projects: ProjectService = {
   create: () => Promise.reject(new Error('not used')),
   removeFailed: () => Promise.reject(new Error('not used')),
   remove: () => Promise.reject(new Error('not used')),
+  update: () => Promise.reject(new Error('not used')),
   archive: () => {
     throw new Error('not used');
   },
@@ -172,6 +173,32 @@ describe('POST /api/projects/:id/publish', () => {
     const second = await publish((await summary()).version, 'feat: tres');
     expect(second.statusCode).toBe(200);
     expect(git(remote, 'log', '-1', '--format=%s', 'preview')).toBe('feat: tres');
+  });
+
+  it('pushes the branch of the Spec-Driven feature too, atomically', async () => {
+    db.prepare(
+      `INSERT INTO workflow_runs (id, project_id, feature_name, phase, status, branch)
+       VALUES ('w1', 'p1', 'Health', 'implement', 'awaiting_approval', '001-health')`,
+    ).run();
+    writeFileSync(join(dir, 'a.txt'), 'uno\ndos\n');
+    const res = await publish((await summary()).version);
+    expect(res.statusCode).toBe(200);
+    const { commit } = publishResultSchema.parse(res.json());
+    expect(git(remote, 'rev-parse', 'refs/heads/preview')).toBe(commit);
+    expect(git(remote, 'rev-parse', 'refs/heads/001-health')).toBe(commit);
+
+    // The feature branch moved on GitHub: neither branch moves (atomic), nothing forced.
+    const other = join(root, 'other');
+    git(root, 'clone', '-q', '-b', '001-health', remote, other);
+    writeFileSync(join(other, 'x.txt'), 'x\n');
+    git(other, 'add', '-A');
+    git(other, 'commit', '-q', '-m', 'ajeno');
+    git(other, 'push', '-q', 'origin', 'HEAD:001-health');
+    writeFileSync(join(dir, 'a.txt'), 'uno\ndos\ntres\n');
+    const refused = await publish((await summary()).version);
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json()).toMatchObject({ error: 'preview_diverged' });
+    expect(git(remote, 'rev-parse', 'refs/heads/preview')).toBe(commit);
   });
 
   it('ignores insteadOf, pushurl, proxies and hooks planted in the project git config', async () => {

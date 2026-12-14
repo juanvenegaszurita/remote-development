@@ -103,6 +103,11 @@ export function createProjectChanges(deps: ProjectChangesDeps): ProjectChanges {
     `INSERT INTO publishes (id, project_id, branch, commit_sha, message, status, error)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
   );
+  // The feature a Spec-Driven project worked on last: Publish pushes its branch too.
+  const featureBranch = db.prepare<[string], { branch: string }>(
+    `SELECT branch FROM workflow_runs WHERE project_id = ? AND branch IS NOT NULL
+     ORDER BY updated_at DESC, rowid DESC LIMIT 1`,
+  );
   const cache = new Map<string, DiffSummary>();
 
   function mustReady(projectId: string) {
@@ -234,6 +239,7 @@ export function createProjectChanges(deps: ProjectChangesDeps): ProjectChanges {
             author,
             remoteUrl: p.row.repo_url,
             branch,
+            featureBranch: featureBranch.get(projectId)?.branch,
             token,
           });
           setBase.run(pushed.commit, projectId);

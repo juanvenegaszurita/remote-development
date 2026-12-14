@@ -301,3 +301,90 @@ describe('DELETE /api/projects/:id', () => {
     await app.close();
   });
 });
+
+describe('PATCH /api/projects/:id', () => {
+  const patch = (payload: unknown, id = 'p1') =>
+    buildApp({ auth: openAccess, projects: service }).inject({
+      method: 'PATCH',
+      url: `/api/projects/${id}`,
+      payload: payload as object,
+    });
+
+  beforeEach(() => {
+    db.prepare(
+      `INSERT INTO projects (id, slug, name, repo_url, status) VALUES
+       ('p1', 'tienda', 'Tienda', 'https://github.com/acme/tienda.git', 'ready')`,
+    ).run();
+    const secret = vault.encrypt(TOKEN, 'p1');
+    db.prepare(
+      'INSERT INTO credentials (id, project_id, ciphertext, iv, auth_tag, key_version) VALUES (?, ?, ?, ?, ?, ?)',
+    ).run('c1', 'p1', secret.ciphertext, secret.iv, secret.authTag, secret.keyVersion);
+  });
+
+  it('changes the mode, the preview branch and the Coolify app', async () => {
+    const res = await patch({
+      workflowMode: 'spec',
+      previewBranch: 'staging',
+      coolifyAppUuid: 'abc',
+    });
+    expect(res.statusCode).toBe(200);
+    expect(projectDtoSchema.parse(res.json())).toMatchObject({
+      workflowMode: 'spec',
+      previewBranch: 'staging',
+      coolifyAppUuid: 'abc',
+    });
+    const unlinked = await patch({ coolifyAppUuid: null });
+    expect(unlinked.json()).toMatchObject({ coolifyAppUuid: null, workflowMode: 'spec' });
+  });
+
+  it('checks a new token against GitHub before replacing the stored one', async () => {
+    const NEW = 'github_pat_11NEWTOKEN00000000000000000';
+    const seen: string[] = [];
+    github = {
+      verifyPushAccess: async (repo, token) => {
+        seen.push(`${repo.owner}/${repo.name}:${token}`);
+        if (token !== NEW) throw new GitHubError('invalid_token', 'bad');
+        return { defaultBranch: 'main', private: true };
+      },
+    };
+    const bad = await patch({ token: 'github_pat_11WRONGTOKEN000000000000000' });
+    expect(bad.statusCode).toBe(422);
+    expect(bad.json()).toMatchObject({ error: 'invalid_token', field: 'token' });
+    const stored = () =>
+      db.prepare('SELECT ciphertext, iv, auth_tag, key_version FROM credentials').get() as {
+        ciphertext: Buffer;
+        iv: Buffer;
+        auth_tag: Buffer;
+        key_version: number;
+      };
+    const decrypt = () => {
+      const row = stored();
+      return vault.decrypt(
+        {
+          ciphertext: row.ciphertext,
+          iv: row.iv,
+          authTag: row.auth_tag,
+          keyVersion: row.key_version,
+        },
+        'p1',
+      );
+    };
+    expect(decrypt()).toBe(TOKEN);
+    const ok = await patch({ token: NEW });
+    expect(ok.statusCode).toBe(200);
+    expect(JSON.stringify(ok.json())).not.toContain(NEW);
+    expect(decrypt()).toBe(NEW);
+    expect(seen.at(-1)).toBe(`acme/tienda:${NEW}`);
+  });
+
+  it('refuses empty or invalid changes and projects that are not ready', async () => {
+    expect((await patch({})).statusCode).toBe(400);
+    expect((await patch({ workflowMode: 'otro' })).statusCode).toBe(400);
+    expect((await patch({ previewBranch: 'a b' })).json()).toMatchObject({
+      field: 'previewBranch',
+    });
+    expect((await patch({ workflowMode: 'spec' }, 'nope')).statusCode).toBe(404);
+    db.prepare("UPDATE projects SET status = 'archived' WHERE id = 'p1'").run();
+    expect((await patch({ workflowMode: 'spec' })).statusCode).toBe(404);
+  });
+});

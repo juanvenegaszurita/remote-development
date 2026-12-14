@@ -3,6 +3,7 @@ import { diffSummarySchema } from './changes.js';
 import { deployStatusSchema } from './deploy.js';
 import { streamEventSchema } from './events.js';
 import { messageDtoSchema, sessionDtoSchema, turnStatusSchema } from './sessions.js';
+import { workflowRunDtoSchema } from './workflows.js';
 
 /** Longest message the PWA may send in one turn (characters). */
 export const MAX_USER_MESSAGE_LENGTH = 100_000;
@@ -55,6 +56,8 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('diff_updated'), diff: diffSummarySchema }),
   /** While a publish deploys in Coolify: every change of its state. */
   z.object({ type: z.literal('deploy_status'), deploy: deployStatusSchema }),
+  /** A Spec-Driven feature of the project changed (phase, status, tasks). */
+  z.object({ type: z.literal('workflow_updated'), workflow: workflowRunDtoSchema }),
   z.object({
     type: z.literal('error'),
     code: socketErrorCodeSchema,

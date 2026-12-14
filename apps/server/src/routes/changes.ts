@@ -36,7 +36,7 @@ const publishMessages: Record<PublishErrorCode, [number, string]> = {
   invalid_message: [400, 'El mensaje del commit está vacío o es demasiado largo.'],
   preview_diverged: [
     409,
-    'La rama de preview en GitHub tiene commits que no están aquí. No se forzó el push: revisa la rama en GitHub.',
+    'La rama de preview (o la de la feature) en GitHub tiene commits que no están aquí. No se forzó el push: revisa la rama en GitHub.',
   ],
   push_rejected: [
     422,

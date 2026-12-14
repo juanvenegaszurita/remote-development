@@ -8,6 +8,7 @@ import {
   type MessageDto,
   type SessionDto,
   type StreamEvent,
+  type WorkflowRunDto,
 } from '@devpod/shared';
 import type { ProjectPaths } from '../projects/paths.js';
 import { clipToolInput } from './parser.js';
@@ -36,13 +37,14 @@ export type SessionEvent =
   | { type: 'turn_finished'; turnId: string; outcome: TurnOutcome }
   | { type: 'diff_updated'; diff: DiffSummary }
   | { type: 'deploy_status'; deploy: DeployStatus }
+  | { type: 'workflow_updated'; workflow: WorkflowRunDto }
   /** The project was archived: the socket closes (it is not a wire frame). */
   | { type: 'project_archived' };
 
 /** Events of a whole project, sent to every session of it. */
 export type ProjectEvent = Extract<
   SessionEvent,
-  { type: 'diff_updated' | 'deploy_status' | 'project_archived' }
+  { type: 'diff_updated' | 'deploy_status' | 'workflow_updated' | 'project_archived' }
 >;
 
 export interface SendResult {

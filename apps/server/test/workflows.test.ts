@@ -3,7 +3,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
-import { workflowRunDtoSchema, type WorkflowRunDto } from '@devpod/shared';
+import { serverMessageSchema, workflowRunDtoSchema, type WorkflowRunDto } from '@devpod/shared';
+import { buildApp } from '../src/app.js';
+import type { ProjectService } from '../src/projects/service.js';
+import { openAccess } from './helpers/auth.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { TurnQueue } from '../src/agent/queue.js';
 import type { Runner, TurnOutcome } from '../src/agent/runner.js';
@@ -485,5 +488,130 @@ describe('devpod.workflow.json', () => {
       code: 'invalid_config',
       message: 'No se pudo leer devpod.workflow.json',
     });
+  });
+});
+
+describe('workflow routes', () => {
+  const projects = {} as ProjectService;
+  const api = () => buildApp({ auth: openAccess, projects, workflows: engine });
+
+  it('start, read, approve, revise and the artifact of a phase', async () => {
+    addProject('p1', 'alpha');
+    const app = api();
+    const bad = await app.inject({
+      method: 'POST',
+      url: '/api/projects/p1/workflows',
+      payload: { description: 'corta' },
+    });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json().message).toMatch(/10 caracteres/);
+
+    const started = await app.inject({
+      method: 'POST',
+      url: '/api/projects/p1/workflows',
+      payload: { description: DESCRIPTION },
+    });
+    expect(started.statusCode).toBe(201);
+    const run = workflowRunDtoSchema.parse(started.json());
+    const again = await app.inject({
+      method: 'POST',
+      url: '/api/projects/p1/workflows',
+      payload: { description: DESCRIPTION },
+    });
+    expect(again.statusCode).toBe(409);
+    expect(again.json()).toMatchObject({ error: 'workflow_active' });
+
+    await settled(run.id);
+    const list = await app.inject({ method: 'GET', url: '/api/projects/p1/workflows' });
+    expect(list.json()).toHaveLength(1);
+    const current = await app.inject({
+      method: 'GET',
+      url: `/api/workflows/${run.id}/artifacts/current`,
+    });
+    expect(current.json()).toMatchObject({ phase: 'constitution', content: '# Constitution\n' });
+    expect(
+      (await app.inject({ method: 'GET', url: `/api/workflows/${run.id}/artifacts/..%2Fx` }))
+        .statusCode,
+    ).toBe(400);
+    expect(
+      (await app.inject({ method: 'GET', url: `/api/workflows/${run.id}/artifacts/plan` })).json(),
+    ).toMatchObject({
+      error: 'artifact_missing',
+    });
+
+    const approved = await app.inject({
+      method: 'POST',
+      url: `/api/workflows/${run.id}/approve`,
+      payload: {},
+    });
+    expect(approved.json()).toMatchObject({ phase: 'specify', status: 'running' });
+    const busy = await app.inject({
+      method: 'POST',
+      url: `/api/workflows/${run.id}/revise`,
+      payload: { comments: 'x' },
+    });
+    expect(busy.json()).toMatchObject({ error: 'workflow_running' });
+    expect(
+      (await app.inject({ method: 'DELETE', url: `/api/workflows/${run.id}` })).statusCode,
+    ).toBe(409);
+    await settled(run.id);
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: `/api/workflows/${run.id}/revise`,
+          payload: { comments: '' },
+        })
+      ).statusCode,
+    ).toBe(400);
+    const skip = await app.inject({
+      method: 'POST',
+      url: `/api/workflows/${run.id}/approve`,
+      payload: { skip: true },
+    });
+    expect(skip.json()).toMatchObject({ error: 'phase_not_optional' });
+    const task = await app.inject({
+      method: 'POST',
+      url: `/api/workflows/${run.id}/run`,
+      payload: { taskId: 'nope' },
+    });
+    expect(task.statusCode).toBe(400);
+
+    expect((await app.inject({ method: 'GET', url: '/api/workflows/nope' })).statusCode).toBe(404);
+    expect(
+      (await app.inject({ method: 'DELETE', url: `/api/workflows/${run.id}` })).statusCode,
+    ).toBe(204);
+    expect((await app.inject({ method: 'GET', url: `/api/workflows/${run.id}` })).statusCode).toBe(
+      404,
+    );
+  });
+
+  it('says why a workflow file is invalid, and when the project is chat-only', async () => {
+    const dir = addProject('p1', 'alpha');
+    addProject('p2', 'beta', 'chat');
+    write(dir, WORKFLOW_FILE, '{');
+    const app = api();
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/projects/p1/workflows',
+      payload: { description: DESCRIPTION },
+    });
+    expect(res.statusCode).toBe(422);
+    expect(res.json().message).toMatch(/devpod\.workflow\.json no es JSON/);
+    const chat = await app.inject({
+      method: 'POST',
+      url: '/api/projects/p2/workflows',
+      payload: { description: DESCRIPTION },
+    });
+    expect(chat.json()).toMatchObject({ error: 'not_spec_project' });
+  });
+
+  it('workflow updates are valid socket frames', async () => {
+    addProject('p1', 'alpha');
+    await settled((await engine.start('p1', DESCRIPTION)).id);
+    const last = updates.at(-1);
+    expect(
+      serverMessageSchema.safeParse({ type: 'workflow_updated', workflow: last }).success,
+    ).toBe(true);
   });
 });

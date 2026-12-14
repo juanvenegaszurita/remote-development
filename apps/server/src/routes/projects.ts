@@ -76,6 +76,25 @@ export function registerProjectRoutes(app: FastifyInstance, projects: ProjectSer
     }
   });
 
+  app.patch<{ Params: { id: string } }>('/api/projects/:id', async (request, reply) => {
+    try {
+      return await projects.update(request.params.id, request.body as never);
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        const first = error.issues[0];
+        return reply.code(400).send({
+          error: 'invalid_input',
+          message: first?.message ?? 'Datos inválidos',
+          ...(first && first.path.length > 0 ? { field: first.path.join('.') } : {}),
+        });
+      }
+      if (error instanceof GitHubError || error instanceof ProjectError) {
+        return sendError(reply, error.code);
+      }
+      throw error;
+    }
+  });
+
   app.delete<{ Params: { id: string } }>('/api/projects/:id', async (request, reply) => {
     try {
       await projects.remove(request.params.id);

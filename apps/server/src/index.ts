@@ -18,6 +18,7 @@ import { bootstrapProject } from './projects/bootstrap.js';
 import { createProjectChanges } from './projects/changes.js';
 import { createProjectPaths } from './projects/paths.js';
 import { createProjectService } from './projects/service.js';
+import { createWorkflowEngine } from './workflows/engine.js';
 
 const config = loadConfig();
 await mkdir(config.projectsRoot, { recursive: true });
@@ -69,6 +70,15 @@ const sessions: SessionService = createSessionService({
   },
   onError: (error, context) => app.log.error({ err: error, context }, 'session hook failed'),
 });
+const workflows = createWorkflowEngine({
+  db,
+  paths,
+  sessions,
+  author: config.gitAuthor,
+  onUpdate: (projectId, workflow) =>
+    sessions.broadcast(projectId, { type: 'workflow_updated', workflow }),
+  onError: (error, context) => app.log.error({ err: error, context }, 'workflow hook failed'),
+});
 const app = buildApp({
   trustProxyHops: config.trustProxyHops,
   logger: true,
@@ -77,6 +87,7 @@ const app = buildApp({
   sessions,
   changes,
   deploy,
+  workflows,
   projects: createProjectService({
     db,
     vault,

@@ -29,6 +29,21 @@ export const createProjectInputSchema = z.object({
 });
 export type CreateProjectInput = z.input<typeof createProjectInputSchema>;
 
+/** PATCH /api/projects/:id: only what changes. A null Coolify UUID unlinks the app. */
+export const updateProjectInputSchema = z
+  .object({
+    token: createProjectInputSchema.shape.token.optional(),
+    coolifyAppUuid: z.string().trim().min(1).max(64).nullable().optional(),
+    previewBranch: z
+      .string()
+      .trim()
+      .regex(/^[A-Za-z0-9._/-]{1,100}$/, 'Nombre de rama inválido')
+      .optional(),
+    workflowMode: workflowModeSchema.optional(),
+  })
+  .refine((input) => Object.values(input).some((v) => v !== undefined), 'No hay nada que cambiar');
+export type UpdateProjectInput = z.input<typeof updateProjectInputSchema>;
+
 /** What the API returns for a project. Never includes the token. */
 export const projectDtoSchema = z.object({
   id: z.string(),

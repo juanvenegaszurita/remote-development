@@ -62,7 +62,7 @@ Los nombres de comandos y rutas cambian entre versiones de Spec Kit (hasta la 1.
 - **Puertas de aprobación:** el backend no lanza la fase siguiente hasta que pulsas Aprobar. El estado vive en la tabla `workflow_runs`.
 - **Pedir cambios:** escribes comentarios sobre el artefacto y el backend repite la misma fase con ellos.
 - **Preguntas de Claude:** en `-p` no hay diálogo interactivo, así que las dudas de `/speckit-clarify` llegan como texto y las respondes en el chat.
-- **Una rama por feature:** cada especificación trabaja en su propia rama; Publicar la empuja y actualiza `preview`.
+- **Una rama por feature:** cada especificación tiene su rama, con el nombre de la carpeta que crea Spec Kit (`001-nombre`). El trabajo sigue en la carpeta del proyecto (no se cambia de rama local) y Publicar empuja el mismo commit a `preview` y a la rama de la feature en un solo push atómico, solo fast-forward.
 - **Implementación por tarea:** puedes ejecutar todo `tasks.md` o una tarea a la vez, con un commit por tarea y su diff.
 - **Flujos propios:** un archivo `devpod.workflow.json` en el proyecto define las fases y el comando de cada una, para usar comandos tuyos de `.claude/commands/` en vez de Spec Kit.
 
@@ -195,18 +195,20 @@ devpod/
 | `GET /api/auth/me` | 200 con sesión; 401 con las capas de acceso activas (`modes`) |
 | `GET /api/projects` | Lista los proyectos |
 | `POST /api/projects` | Crea un proyecto: nombre, link de GitHub, token, UUID de Coolify, modo de flujo. Los errores traen `field` cuando se deben a un campo del formulario |
-| `PATCH /api/projects/:id` | Cambia token, rama de preview, app de Coolify o modo de flujo |
+| `PATCH /api/projects/:id` | Cambia token (se valida contra GitHub antes de reemplazar el guardado), rama de preview, app de Coolify (`null` la desvincula) o modo de flujo |
 | `DELETE /api/projects/:id` | Si la creación falló, borra su fila, su token y el clon a medias, y libera el nombre. Si está listo, lo archiva: sale de la lista, se borra su token, sus chats se cierran y dejan de aceptar mensajes; la carpeta y el historial quedan en el servidor y el nombre sigue ocupado. 409 si se está creando o si hay un turno o un trabajo de git en curso o en cola |
 | `POST /api/projects/:id/sessions` | Crea una sesión de chat en el proyecto |
 | `GET /api/projects/:id/sessions` | Lista las sesiones del proyecto |
 | `GET /api/sessions/:id/messages` | Historial del chat |
 | `POST /api/sessions/:id/stop` | Detiene el turno en curso (SIGINT al CLI) |
-| `POST /api/projects/:id/workflows` | Inicia una feature Spec-Driven con su descripción |
-| `GET /api/workflows/:id` | Fase actual, estado y artefactos |
-| `POST /api/workflows/:id/run` | Ejecuta la fase actual, o una tarea concreta en Implementación |
-| `POST /api/workflows/:id/approve` | Aprueba la fase y habilita la siguiente |
-| `POST /api/workflows/:id/revise` | Repite la fase con tus comentarios |
-| `GET /api/workflows/:id/artifacts/:name` | Contenido de `spec.md`, `plan.md` o `tasks.md` |
+| `POST /api/projects/:id/workflows` | Inicia una feature Spec-Driven con su descripción y lanza su primera fase. 409 si ya hay una en curso en el proyecto o si el proyecto es de chat libre; 422 si `devpod.workflow.json` no es válido |
+| `GET /api/projects/:id/workflows` | Features del proyecto, la más reciente primero |
+| `GET /api/workflows/:id` | Fases, fase actual, estado, fases aprobadas y, en Implementación, las tareas de `tasks.md` |
+| `POST /api/workflows/:id/run` | Ejecuta la fase actual; en Implementación, una tarea (`taskId`) o todas las pendientes una tras otra, con un commit por tarea |
+| `POST /api/workflows/:id/approve` | Aprueba la fase y lanza la siguiente (si es opcional o de tareas, espera); con `skip` omite una fase opcional |
+| `POST /api/workflows/:id/revise` | Repite la fase con tus comentarios: pide editar su archivo, sin empezar otra feature |
+| `GET /api/workflows/:id/artifacts/:phase` | Archivo de una fase (`current` o su id), por ejemplo `spec.md`, `plan.md` o `tasks.md`, recortado a 512 KB |
+| `DELETE /api/workflows/:id` | Descarta una feature que no está corriendo; sus archivos y commits quedan |
 | `GET /api/projects/:id/diff` | Archivos cambiados desde el último commit publicado (`base_commit`), con +/− por archivo |
 | `GET /api/projects/:id/diff/file?path=` | Diff unificado de un archivo de esa lista (recortado a 512 KB) |
 | `POST /api/projects/:id/discard` | Vuelve la carpeta al último commit publicado (también deshace commits de Claude). Recibe la `version` del diff revisado; 409 si cambió o si Claude está trabajando |
@@ -238,6 +240,7 @@ Un WebSocket por chat abierto: `GET /api/sessions/:id/ws`. Cada frame es un obje
 | `turn_result` | Servidor → PWA | Fin del turno, costo estimado, session\_id |
 | `diff_updated` | Servidor → PWA | Resumen de archivos cambiados (+/− por archivo) |
 | `deploy_status` | Servidor → PWA | Cada cambio del deploy de una publicación (building, running o failed) con la URL, a todas las sesiones del proyecto |
+| `workflow_updated` | Servidor → PWA | Cada cambio de una feature Spec-Driven (fase, estado, tareas), a todas las sesiones del proyecto |
 
 ### Decisiones de diseño
 

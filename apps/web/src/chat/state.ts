@@ -93,6 +93,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     }
     case 'diff_updated':
     case 'deploy_status':
+    case 'workflow_updated':
       // Not chat state: useSession hands them to the changes and preview panels.
       return state;
     case 'error':

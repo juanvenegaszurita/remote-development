@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import type { Database } from 'better-sqlite3';
-import type { CreateProjectInput, ProjectDto } from '@devpod/shared';
-import { createProjectInputSchema } from '@devpod/shared';
+import type { CreateProjectInput, ProjectDto, UpdateProjectInput } from '@devpod/shared';
+import { createProjectInputSchema, updateProjectInputSchema } from '@devpod/shared';
 import { parseGitHubRepoUrl, type GitHubClient } from '../credentials/github.js';
 import type { Vault } from '../credentials/vault.js';
 import { redact } from '../git/exec.js';
@@ -68,6 +68,11 @@ export interface ProjectService {
   archive(id: string): void;
   /** DELETE /api/projects/:id: removeFailed for a failed project, archive for a ready one. */
   remove(id: string): Promise<void>;
+  /**
+   * PATCH /api/projects/:id on a ready project. A new token is checked against GitHub
+   * (push permission on the same repo) before it replaces the stored one.
+   */
+  update(id: string, input: UpdateProjectInput): Promise<ProjectDto>;
 }
 
 interface ProjectRow {
@@ -120,6 +125,15 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
      WHERE id = ? AND status = 'ready'`,
   );
   const deleteCredentials = db.prepare<[string]>('DELETE FROM credentials WHERE project_id = ?');
+  const updateCredential = db.prepare(
+    `UPDATE credentials SET ciphertext = ?, iv = ?, auth_tag = ?, key_version = ?,
+       updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE project_id = ?`,
+  );
+  const updateSettings = db.prepare(
+    `UPDATE projects SET coolify_app_uuid = @coolifyAppUuid, preview_branch = @previewBranch,
+       workflow_mode = @workflowMode, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+     WHERE id = @id AND status = 'ready'`,
+  );
   const insertProject = db.prepare(
     `INSERT INTO projects (id, slug, name, repo_url, preview_branch, coolify_app_uuid, workflow_mode)
      VALUES (@id, @slug, @name, @repoUrl, @previewBranch, @coolifyAppUuid, @workflowMode)`,
@@ -181,6 +195,33 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
       const project = selectOne.get(id);
       if (project?.status === 'error') await this.removeFailed(id);
       else archive(id);
+    },
+
+    async update(id, rawInput) {
+      const input = updateProjectInputSchema.parse(rawInput);
+      const project = selectOne.get(id);
+      if (!project || project.status === 'archived') {
+        throw new ProjectError('project_not_found', 'project not found');
+      }
+      if (project.status === 'creating') {
+        throw new ProjectError('project_creating', 'the project is still being created');
+      }
+      if (project.status !== 'ready') {
+        throw new ProjectError('project_not_found', 'only ready projects are edited');
+      }
+      if (input.token !== undefined) {
+        await github.verifyPushAccess(parseGitHubRepoUrl(project.repo_url), input.token);
+        const secret = vault.encrypt(input.token, id);
+        updateCredential.run(secret.ciphertext, secret.iv, secret.authTag, secret.keyVersion, id);
+      }
+      updateSettings.run({
+        id,
+        coolifyAppUuid:
+          input.coolifyAppUuid === undefined ? project.coolify_app_uuid : input.coolifyAppUuid,
+        previewBranch: input.previewBranch ?? project.preview_branch,
+        workflowMode: input.workflowMode ?? project.workflow_mode,
+      });
+      return mustGet(id);
     },
 
     async removeFailed(id) {

@@ -32,6 +32,11 @@ export interface PublishInput {
   /** Credential-free remote URL from the database (never the folder's own config). */
   remoteUrl: string;
   branch: string;
+  /**
+   * Branch of the Spec-Driven feature in progress: pushed too, in the same atomic push
+   * (both move or neither does). Fast-forward only as well.
+   */
+  featureBranch?: string | undefined;
   token: string;
 }
 
@@ -100,6 +105,11 @@ export async function commitPending(
 export async function publishProject(input: PublishInput): Promise<PublishResult> {
   const message = validateMessage(input.message);
   await validateBranch(input.branch);
+  const featureBranch =
+    input.featureBranch !== undefined && input.featureBranch !== input.branch
+      ? input.featureBranch
+      : undefined;
+  if (featureBranch !== undefined) await validateBranch(featureBranch);
   if (input.remoteUrl.startsWith('-')) throw new PublishError('push_failed', 'invalid remote');
 
   const project = await openProjectGit(input.dir);
@@ -128,7 +138,11 @@ export async function publishProject(input: PublishInput): Promise<PublishResult
     const fetched = (await runGit(['rev-parse', 'refs/heads/publish'], { cwd: clean, env })).trim();
     if (fetched !== head) throw new PublishError('push_failed', 'fetched commit differs');
     try {
-      await runGit(['push', input.remoteUrl, `refs/heads/publish:refs/heads/${input.branch}`], {
+      const refspecs = [`refs/heads/publish:refs/heads/${input.branch}`];
+      if (featureBranch !== undefined)
+        refspecs.push(`refs/heads/publish:refs/heads/${featureBranch}`);
+      const atomic = refspecs.length > 1 ? ['--atomic'] : [];
+      await runGit(['push', ...atomic, input.remoteUrl, ...refspecs], {
         cwd: clean,
         env,
         token: input.token,
