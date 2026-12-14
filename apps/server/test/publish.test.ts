@@ -14,8 +14,9 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
-import { diffSummarySchema, publishResultSchema } from '@devpod/shared';
+import { diffSummarySchema, publishResultSchema, publishRecordSchema } from '@devpod/shared';
 import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { TurnQueue } from '../src/agent/queue.js';
 import { createCommitMessageSuggester } from '../src/agent/suggest.js';
@@ -199,6 +200,37 @@ describe('POST /api/projects/:id/publish', () => {
     expect(refused.statusCode).toBe(409);
     expect(refused.json()).toMatchObject({ error: 'preview_diverged' });
     expect(git(remote, 'rev-parse', 'refs/heads/preview')).toBe(commit);
+  });
+
+  it('keeps a history of publishes, failed ones too, without the token', async () => {
+    writeFileSync(join(dir, 'a.txt'), 'uno\ndos\n');
+    const ok = publishResultSchema.parse((await publish((await summary()).version)).json());
+    // The remote moves on its own: the next push is refused.
+    const other = join(root, 'other');
+    git(root, 'clone', '-q', '-b', 'preview', remote, other);
+    writeFileSync(join(other, 'x.txt'), 'x\n');
+    git(other, 'add', '-A');
+    git(other, 'commit', '-q', '-m', 'ajeno');
+    git(other, 'push', '-q', 'origin', 'HEAD:preview');
+    writeFileSync(join(dir, 'a.txt'), 'uno\ndos\ntres\n');
+    expect((await publish((await summary()).version, 'feat: tres')).statusCode).toBe(409);
+    db.prepare("UPDATE publishes SET deploy_status = 'running' WHERE status = 'pushed'").run();
+
+    const res = await app.inject({ method: 'GET', url: '/api/projects/p1/publishes' });
+    expect(res.statusCode).toBe(200);
+    const history = z.array(publishRecordSchema).parse(res.json());
+    expect(history.map((p) => [p.message, p.status, p.deployStatus])).toEqual([
+      ['feat: tres', 'failed', null],
+      ['feat: tienda con dos líneas', 'pushed', 'running'],
+    ]);
+    expect(history[1]?.commit).toBe(ok.commit);
+    expect(history[0]?.error).toBe(
+      'La rama en GitHub tiene commits que no están aquí (no se forzó)',
+    );
+    expect(res.body).not.toContain(TOKEN);
+    expect(
+      (await app.inject({ method: 'GET', url: '/api/projects/nope/publishes' })).statusCode,
+    ).toBe(404);
   });
 
   it('ignores insteadOf, pushurl, proxies and hooks planted in the project git config', async () => {

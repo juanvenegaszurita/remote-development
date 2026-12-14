@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import type { ProjectDto, WorkflowRunDto } from '@devpod/shared';
+import type { ProjectDto, PublishRecord, WorkflowRunDto } from '@devpod/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChangesPanel } from './components/ChangesPanel.js';
+import { PublishHistory } from './components/PublishHistory.js';
 import { SpecPanel } from './components/SpecPanel.js';
-import { notifyWorkflow, onOpenSession, preferredSession } from './projectEvents.js';
+import { notifyDeploy, notifyWorkflow, onOpenSession, preferredSession } from './projectEvents.js';
 
 afterEach(() => {
   cleanup();
@@ -258,5 +259,43 @@ describe('changes after a phase', () => {
     notifyWorkflow('p1', run({ status: 'running' }));
     notifyWorkflow('p1', run({ status: 'awaiting_approval', updatedAt: 'u5' }));
     await screen.findByText('specs/001-health/spec.md');
+  });
+});
+
+describe('PublishHistory', () => {
+  it('lists publishes with their state and reloads after a publish', async () => {
+    let publishes: PublishRecord[] = [
+      {
+        id: '2',
+        branch: 'preview',
+        commit: null,
+        message: 'feat: tres\n\ncuerpo',
+        status: 'failed',
+        error: 'the remote branch has other commits',
+        deployStatus: null,
+        createdAt: '2026-12-13T10:00:00.000Z',
+      },
+      {
+        id: '1',
+        branch: 'preview',
+        commit: 'abcdef1234567',
+        message: 'feat: dos',
+        status: 'pushed',
+        error: null,
+        deployStatus: 'running',
+        createdAt: '2026-12-13T09:00:00.000Z',
+      },
+    ];
+    serve(() => publishes);
+    render(<PublishHistory projectId="p1" />);
+    await screen.findByText('feat: tres');
+    expect(screen.getByText('push falló')).toBeTruthy();
+    expect(screen.getByText('en línea')).toBeTruthy();
+    expect(screen.getByText('abcdef1')).toBeTruthy();
+    const [, last] = publishes;
+    if (!last) throw new Error('missing');
+    publishes = [{ ...last, id: '3', message: 'feat: cuatro', deployStatus: 'building' }];
+    notifyDeploy('p1', null);
+    await screen.findByText('feat: cuatro');
   });
 });

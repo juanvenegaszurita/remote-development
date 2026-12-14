@@ -3,8 +3,8 @@ import type { Database } from 'better-sqlite3';
 import type { CommitMessageSuggester } from '../agent/suggest.js';
 import type { Vault } from '../credentials/vault.js';
 import { redact } from '../git/exec.js';
-import { PublishError, publishProject } from '../git/publish.js';
-import type { DiffSummary, FileDiff } from '@devpod/shared';
+import { PublishError, publishProject, type PublishErrorCode } from '../git/publish.js';
+import type { DiffSummary, FileDiff, PublishRecord } from '@devpod/shared';
 import type { TurnQueue } from '../agent/queue.js';
 import { DiffError, diffSummary, discardChanges, fileDiff } from '../git/diff.js';
 import { openProjectGit, UnsafeRepoError } from '../git/project.js';
@@ -53,7 +53,18 @@ export interface ProjectChanges {
   ): Promise<{ commit: string; branch: string; diff: DiffSummary }>;
   /** A commit message Claude suggests for the current changes. */
   suggestMessage(projectId: string): Promise<string>;
+  /** The project's publishes, newest first (failed ones too). */
+  history(projectId: string, limit?: number): PublishRecord[];
 }
+
+const FAILURE_TEXT: Record<PublishErrorCode, string> = {
+  nothing_to_publish: 'No había cambios para publicar',
+  invalid_branch: 'La rama de preview no es un nombre válido',
+  invalid_message: 'El mensaje del commit no es válido',
+  preview_diverged: 'La rama en GitHub tiene commits que no están aquí (no se forzó)',
+  push_rejected: 'GitHub rechazó el push',
+  push_failed: 'No se pudo subir a GitHub',
+};
 
 /** Text of the changes sent to Claude for the commit message suggestion. */
 const SUGGEST_CONTEXT_BYTES = 24 * 1024;
@@ -107,6 +118,22 @@ export function createProjectChanges(deps: ProjectChangesDeps): ProjectChanges {
   const featureBranch = db.prepare<[string], { branch: string }>(
     `SELECT branch FROM workflow_runs WHERE project_id = ? AND branch IS NOT NULL
      ORDER BY updated_at DESC, rowid DESC LIMIT 1`,
+  );
+  const publishes = db.prepare<
+    [string, number],
+    {
+      id: string;
+      branch: string;
+      commit_sha: string | null;
+      message: string;
+      status: PublishRecord['status'];
+      error: string | null;
+      deploy_status: PublishRecord['deployStatus'];
+      created_at: string;
+    }
+  >(
+    `SELECT id, branch, commit_sha, message, status, error, deploy_status, created_at
+     FROM publishes WHERE project_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?`,
   );
   const cache = new Map<string, DiffSummary>();
 
@@ -254,7 +281,17 @@ export function createProjectChanges(deps: ProjectChangesDeps): ProjectChanges {
           );
           return { commit: pushed.commit, diff: await measure(projectId) };
         } catch (error) {
-          const detail = error instanceof Error ? redact(error.message, [token]) : 'error';
+          // Shown in the history: in Spanish, never with the token.
+          const detail =
+            error instanceof PublishError
+              ? `${FAILURE_TEXT[error.code]}${
+                  error.code === 'push_failed' || error.code === 'push_rejected'
+                    ? `: ${redact(error.message, [token])}`
+                    : ''
+                }`
+              : error instanceof Error
+                ? redact(error.message, [token])
+                : 'error';
           recordPublish.run(
             randomUUID(),
             projectId,
@@ -270,6 +307,23 @@ export function createProjectChanges(deps: ProjectChangesDeps): ProjectChanges {
       deps.onChanged?.(projectId, result.diff);
       deps.onPublished?.(projectId, result.commit);
       return { ...result, branch };
+    },
+
+    history(projectId, limit = 50) {
+      const row = project.get(projectId);
+      if (!row || row.status === 'archived') {
+        throw new ChangesError('project_not_found', 'project not found');
+      }
+      return publishes.all(projectId, Math.min(Math.max(limit, 1), 200)).map((p) => ({
+        id: p.id,
+        branch: p.branch,
+        commit: p.commit_sha,
+        message: p.message,
+        status: p.status,
+        error: p.error,
+        deployStatus: p.deploy_status,
+        createdAt: p.created_at,
+      }));
     },
 
     async suggestMessage(projectId) {

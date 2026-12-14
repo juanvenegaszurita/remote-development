@@ -118,6 +118,14 @@ export function registerChangesRoutes(app: FastifyInstance, changes: ProjectChan
     }
   });
 
+  app.get<{ Params: { id: string } }>('/api/projects/:id/publishes', async (request, reply) => {
+    try {
+      return changes.history(request.params.id);
+    } catch (error) {
+      return sendChangesError(reply, error);
+    }
+  });
+
   app.post<{ Params: { id: string } }>(
     '/api/projects/:id/publish/suggestion',
     async (request, reply) => {

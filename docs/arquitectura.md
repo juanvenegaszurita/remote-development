@@ -213,6 +213,7 @@ devpod/
 | `GET /api/projects/:id/diff/file?path=` | Diff unificado de un archivo de esa lista (recortado a 512 KB) |
 | `POST /api/projects/:id/discard` | Vuelve la carpeta al último commit publicado (también deshace commits de Claude). Recibe la `version` del diff revisado; 409 si cambió o si Claude está trabajando |
 | `POST /api/projects/:id/publish` | Commit de lo pendiente y push a la rama de preview. Recibe la `version` del diff revisado y el mensaje; 409 si el diff cambió, si Claude está trabajando o si la rama en GitHub tiene commits que no están aquí (nunca fuerza) |
+| `GET /api/projects/:id/publishes` | Historial de publicaciones (las 50 últimas): commit, mensaje, rama, resultado del push (con el motivo si falló) y último estado del deploy |
 | `POST /api/projects/:id/publish/suggestion` | Mensaje de commit sugerido por Claude (`claude -p` sin herramientas ni sesión) a partir del diff |
 | `GET /api/projects/:id/deploy` | Estado del último deploy en Coolify y URL: `unconfigured`, `none`, `building`, `running`, `failed` o `unknown` (Coolify no respondió; trae el motivo) |
 

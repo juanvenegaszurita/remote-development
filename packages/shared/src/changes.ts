@@ -62,4 +62,20 @@ export const publishResultSchema = z.object({
 });
 export type PublishResult = z.infer<typeof publishResultSchema>;
 
+/** One publish of a project (GET /api/projects/:id/publishes), newest first. */
+export const publishRecordSchema = z.object({
+  id: z.string(),
+  branch: z.string(),
+  /** The pushed commit; null when the push failed before it. */
+  commit: z.string().nullable(),
+  message: z.string(),
+  status: z.enum(['pending', 'pushed', 'failed']),
+  /** Why the push failed, without the token. */
+  error: z.string().nullable(),
+  /** Last known deploy state in Coolify, while or after it was watched. */
+  deployStatus: z.enum(['building', 'running', 'failed']).nullable(),
+  createdAt: z.string(),
+});
+export type PublishRecord = z.infer<typeof publishRecordSchema>;
+
 export const commitSuggestionSchema = z.object({ message: z.string() });

@@ -9,6 +9,7 @@ import { NewProjectForm } from '../components/NewProjectForm.js';
 import { ProjectList, repoLabel } from '../components/ProjectList.js';
 import { ProjectStatus } from '../components/ProjectStatus.js';
 import { PublishButton } from '../components/PublishButton.js';
+import { PreviewPanel } from '../components/PreviewPanel.js';
 import { SpecPanel } from '../components/SpecPanel.js';
 import type { ProjectDto } from '@devpod/shared';
 import type { Route } from '../route.js';
@@ -131,7 +132,7 @@ export function DesktopLayout(props: LayoutProps) {
   );
 }
 
-/** Right column: the diff, or the Spec-Driven panel (its tab lives in the URL). */
+/** Right column: the diff, the Spec-Driven panel or the preview (its tab lives in the URL). */
 function RightColumn({
   project,
   route,
@@ -141,8 +142,11 @@ function RightColumn({
   route: Route;
   navigate: (route: Route) => void;
 }) {
-  const tab = route.name === 'project' && route.tab === 'specs' ? 'specs' : 'changes';
-  const go = (next: 'changes' | 'specs') =>
+  const tab =
+    route.name === 'project' && (route.tab === 'specs' || route.tab === 'preview')
+      ? route.tab
+      : 'changes';
+  const go = (next: 'changes' | 'specs' | 'preview') =>
     navigate({ name: 'project', projectId: project.id, tab: next });
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -155,6 +159,7 @@ function RightColumn({
           [
             ['changes', 'Cambios'],
             ['specs', 'Specs'],
+            ['preview', 'Preview'],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -176,6 +181,8 @@ function RightColumn({
       <div className="min-h-0 flex-1">
         {tab === 'specs' ? (
           <SpecPanel project={project} />
+        ) : tab === 'preview' ? (
+          <PreviewPanel project={project} />
         ) : (
           <ChangesPanel project={project} layout="split" />
         )}

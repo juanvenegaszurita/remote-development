@@ -3,6 +3,7 @@ import { useDeploy } from '../hooks/useDeploy.js';
 import { deployStyles } from './DeployStatus.js';
 import { EmptyState } from './EmptyState.js';
 import { Icon } from './Icon.js';
+import { PublishHistory } from './PublishHistory.js';
 
 const hints: Record<string, string> = {
   building: 'Coolify está construyendo la rama de preview.',
@@ -35,15 +36,19 @@ export function PreviewPanel({ project }: { project: ProjectDto }) {
           </p>
         )}
         {state.status === 'error' && (
-          <EmptyState icon="globe" title="No se pudo leer el deploy">
-            {state.message}
-          </EmptyState>
+          <div className="h-64">
+            <EmptyState icon="globe" title="No se pudo leer el deploy">
+              {state.message}
+            </EmptyState>
+          </div>
         )}
         {state.status === 'ready' &&
           (state.deploy.state === 'unconfigured' ? (
-            <EmptyState icon="globe" title="Sin app de Coolify">
-              {state.deploy.message}
-            </EmptyState>
+            <div className="h-64">
+              <EmptyState icon="globe" title="Sin app de Coolify">
+                {state.deploy.message}
+              </EmptyState>
+            </div>
           ) : (
             <div className="flex flex-col gap-4 p-4">
               <div className="rounded-xl p-4 ring-1 ring-zinc-800">
@@ -85,6 +90,9 @@ export function PreviewPanel({ project }: { project: ProjectDto }) {
               )}
             </div>
           ))}
+        <div className="p-4 pt-0">
+          <PublishHistory projectId={project.id} />
+        </div>
       </div>
     </section>
   );
