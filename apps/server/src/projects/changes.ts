@@ -82,6 +82,12 @@ export interface ProjectChangesDeps {
   suggest?: CommitMessageSuggester;
   /** After a successful push. */
   onPublished?: (projectId: string, commit: string) => void;
+  /**
+   * After a successful push, in the project's queue slot: the graph Claude queries follows
+   * what was published. Its errors go to onError; the publish already succeeded.
+   */
+  rebuildGraph?: (projectDir: string) => Promise<void>;
+  onError?: (error: unknown, context: string) => void;
 }
 
 interface ProjectRow {
@@ -306,6 +312,21 @@ export function createProjectChanges(deps: ProjectChangesDeps): ProjectChanges {
       });
       deps.onChanged?.(projectId, result.diff);
       deps.onPublished?.(projectId, result.commit);
+      const { rebuildGraph } = deps;
+      if (rebuildGraph) {
+        // Not awaited: the publish answers now; the graph is ready a bit later.
+        // Behind whatever is queued (a turn sent meanwhile goes first), counted as ours so
+        // the diff does not take it for a turn of Claude.
+        own.set(projectId, (own.get(projectId) ?? 0) + 1);
+        queue
+          .enqueue(projectId, () => rebuildGraph(p.dir))
+          .promise.catch((error: unknown) => deps.onError?.(error, 'graphify rebuild'))
+          .finally(() => {
+            const left = (own.get(projectId) ?? 1) - 1;
+            if (left === 0) own.delete(projectId);
+            else own.set(projectId, left);
+          });
+      }
       return { ...result, branch };
     },
 

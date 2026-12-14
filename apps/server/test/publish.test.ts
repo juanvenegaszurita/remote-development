@@ -17,7 +17,7 @@ import BetterSqlite3 from 'better-sqlite3';
 import { diffSummarySchema, publishResultSchema, publishRecordSchema } from '@devpod/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TurnQueue } from '../src/agent/queue.js';
 import { createCommitMessageSuggester } from '../src/agent/suggest.js';
 import { buildApp } from '../src/app.js';
@@ -51,6 +51,9 @@ let db: Database;
 let app: FastifyInstance;
 let queue: TurnQueue;
 let published: string[];
+let rebuilt: string[];
+let errors: string[];
+let failRebuild: boolean;
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', args, {
@@ -93,6 +96,9 @@ beforeEach(() => {
 
   queue = new TurnQueue();
   published = [];
+  rebuilt = [];
+  errors = [];
+  failRebuild = false;
   app = buildApp({
     auth: openAccess,
     projects,
@@ -107,6 +113,11 @@ beforeEach(() => {
         env: { PATH: process.env['PATH'] },
       }),
       onPublished: (projectId, commit) => published.push(`${projectId}:${commit}`),
+      rebuildGraph: async (projectDir) => {
+        rebuilt.push(projectDir);
+        if (failRebuild) throw new Error('graphify roto');
+      },
+      onError: (error) => errors.push((error as Error).message),
     }),
   });
 });
@@ -231,6 +242,24 @@ describe('POST /api/projects/:id/publish', () => {
     expect(
       (await app.inject({ method: 'GET', url: '/api/projects/nope/publishes' })).statusCode,
     ).toBe(404);
+  });
+
+  it('rebuilds the graph after a push, in the queue; a failure does not undo the publish', async () => {
+    writeFileSync(join(dir, 'a.txt'), 'uno\ndos\n');
+    failRebuild = true;
+    const res = await publish((await summary()).version);
+    expect(res.statusCode).toBe(200);
+    await vi.waitFor(() => expect(errors).toEqual(['graphify roto']));
+    expect(rebuilt).toEqual([dir]);
+    expect(queue.isBusy('p1')).toBe(false);
+    // The diff is not refused as if Claude were working.
+    expect((await app.inject({ method: 'GET', url: '/api/projects/p1/diff' })).statusCode).toBe(
+      200,
+    );
+    // Nothing published, nothing rebuilt.
+    const refused = await publish((await summary()).version);
+    expect(refused.statusCode).toBe(409);
+    expect(rebuilt).toHaveLength(1);
   });
 
   it('ignores insteadOf, pushurl, proxies and hooks planted in the project git config', async () => {

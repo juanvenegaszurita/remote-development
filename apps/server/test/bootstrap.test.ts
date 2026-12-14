@@ -21,6 +21,7 @@ import {
 import { runGit } from '../src/git/exec.js';
 import { createProjectPaths } from '../src/projects/paths.js';
 import { bootstrapProject, type GraphifyRunner } from '../src/projects/bootstrap.js';
+import { createGraphRebuilder } from '../src/graphify/rebuild.js';
 import { runSpecKit, SPECKIT_INIT_ARGS, type SpecKitRunner } from '../src/workflows/speckit.js';
 
 const TOKEN = 'github_pat_11BOOTSTRAPTESTTOKEN000000';
@@ -408,5 +409,15 @@ describe('askpass location', () => {
       'utf8',
     );
     expect(shipped).toBe(ASKPASS_SCRIPT);
+  });
+});
+
+describe('graph rebuild', () => {
+  it('runs graphify update in the project folder', async () => {
+    const calls: { args: readonly string[]; cwd: string }[] = [];
+    await createGraphRebuilder(async (args, cwd) => {
+      calls.push({ args, cwd });
+    })('/workspace/projects/tienda');
+    expect(calls).toEqual([{ args: ['update', '.'], cwd: '/workspace/projects/tienda' }]);
   });
 });

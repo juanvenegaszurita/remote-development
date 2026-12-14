@@ -19,6 +19,7 @@ import { createProjectChanges } from './projects/changes.js';
 import { createProjectPaths } from './projects/paths.js';
 import { createProjectService } from './projects/service.js';
 import { createWorkflowEngine } from './workflows/engine.js';
+import { createGraphRebuilder } from './graphify/rebuild.js';
 
 const config = loadConfig();
 await mkdir(config.projectsRoot, { recursive: true });
@@ -55,6 +56,8 @@ const changes = createProjectChanges({
   onChanged: (projectId, diff) => sessions.broadcast(projectId, { type: 'diff_updated', diff }),
   // Coolify deploys the preview branch on GitHub's webhook: follow that deploy.
   onPublished: (projectId, commit) => deploy.watch(projectId, commit),
+  rebuildGraph: createGraphRebuilder(),
+  onError: (error, context) => app.log.error({ err: error, context }, 'changes job failed'),
 });
 const sessions: SessionService = createSessionService({
   db,
