@@ -225,7 +225,7 @@ devpod/
 | `POST /api/auth/login` | Inicia sesión con `APP_PASSWORD` y deja la cookie `devpod_session` |
 | `POST /api/auth/logout` | Cierra la sesión |
 | `GET /api/auth/me` | 200 con sesión; 401 con las capas de acceso activas (`modes`) |
-| `GET /api/projects` | Lista los proyectos |
+| `GET /api/projects` | Lista los proyectos, cada uno con `repos` (el principal primero; sin tokens) |
 | `POST /api/projects` | Crea un proyecto: nombre, link de GitHub, token, UUID de Coolify, modo de flujo. Los errores traen `field` cuando se deben a un campo del formulario |
 | `PATCH /api/projects/:id` | Edita un proyecto listo: nombre visible (el slug y la carpeta no cambian), token (se valida contra GitHub antes de reemplazar el guardado), rama de preview, app de Coolify (`null` la desvincula) o modo de flujo. 409 si hay un turno o un trabajo de git en curso; el repo no se cambia |
 | `DELETE /api/projects/:id` | Si la creación falló, borra su fila, su token y el clon a medias, y libera el nombre. Si está listo, lo archiva: sale de la lista, se borra su token, sus chats se cierran y dejan de aceptar mensajes; la carpeta y el historial quedan en el servidor y el nombre sigue ocupado. 409 si se está creando o si hay un turno o un trabajo de git en curso o en cola |

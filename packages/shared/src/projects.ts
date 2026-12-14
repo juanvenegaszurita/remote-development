@@ -3,6 +3,32 @@ import { z } from 'zod';
 export const workflowModeSchema = z.enum(['chat', 'spec']);
 export type WorkflowMode = z.infer<typeof workflowModeSchema>;
 
+/** What a repo is for inside a project; only a label for Claude and the PWA. */
+export const repoRoleSchema = z.enum(['frontend', 'backend', 'other']);
+export type RepoRole = z.infer<typeof repoRoleSchema>;
+
+/** Id of the principal repo (the one at the project folder) in repo lists. */
+export const MAIN_REPO_ID = 'main';
+
+export const repoStatusSchema = z.enum(['creating', 'ready', 'error']);
+export type RepoStatus = z.infer<typeof repoStatusSchema>;
+
+/** One repo of a project. Never includes its token. */
+export const projectRepoDtoSchema = z.object({
+  /** MAIN_REPO_ID for the principal. */
+  id: z.string(),
+  principal: z.boolean(),
+  /** Folder inside the project folder: '' for the principal. */
+  path: z.string(),
+  repoUrl: z.string(),
+  role: repoRoleSchema,
+  previewBranch: z.string(),
+  coolifyAppUuid: z.string().nullable(),
+  status: repoStatusSchema,
+  statusDetail: z.string().nullable(),
+});
+export type ProjectRepoDto = z.infer<typeof projectRepoDtoSchema>;
+
 export const projectStatusSchema = z.enum(['creating', 'ready', 'error', 'archived']);
 export type ProjectStatus = z.infer<typeof projectStatusSchema>;
 
@@ -60,6 +86,8 @@ export const projectDtoSchema = z.object({
   status: projectStatusSchema,
   statusDetail: z.string().nullable(),
   createdAt: z.string(),
+  /** The principal first, then the others in the order they were added. */
+  repos: z.array(projectRepoDtoSchema),
 });
 export type ProjectDto = z.infer<typeof projectDtoSchema>;
 

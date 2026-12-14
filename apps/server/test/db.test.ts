@@ -12,6 +12,7 @@ const TABLES = [
   'auth_sessions',
   'credentials',
   'messages',
+  'project_repos',
   'projects',
   'publishes',
   'push_subscriptions',
@@ -100,6 +101,29 @@ describe('migrate', () => {
     expect(() => migrate(db, [...migrations, broken])).toThrow();
     expect(tableNames(db)).not.toContain('half');
     expect(migrate(db).current).toBe(migrations.at(-1)?.id);
+  });
+
+  it('workspace repos: an existing project keeps its repo as the principal', () => {
+    const db = memory();
+    migrate(db, migrations.slice(0, 6));
+    db.prepare(
+      "INSERT INTO projects (id, slug, name, repo_url, status) VALUES ('p1', 'demo', 'Demo', 'https://github.com/x/y', 'ready')",
+    ).run();
+    expect(migrate(db).applied).toEqual([7]);
+    expect(db.prepare("SELECT repo_role FROM projects WHERE id = 'p1'").get()).toEqual({
+      repo_role: 'other',
+    });
+    const add = (id: string, slug: string, status = 'ready') =>
+      db
+        .prepare(
+          "INSERT INTO project_repos (id, project_id, slug, repo_url, status) VALUES (?, 'p1', ?, 'https://github.com/x/w', ?)",
+        )
+        .run(id, slug, status);
+    add('r1', 'web');
+    expect(() => add('r2', 'web')).toThrow(/UNIQUE/);
+    db.prepare("UPDATE project_repos SET status = 'removed' WHERE id = 'r1'").run();
+    add('r2', 'web');
+    expect(() => add('r3', 'api', 'otro')).toThrow(/CHECK/);
   });
 
   it('rejects unordered migration lists', () => {

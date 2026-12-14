@@ -150,4 +150,40 @@ export const migrations: readonly Migration[] = [
       );
     `,
   },
+  {
+    id: 7,
+    name: 'workspace_repos',
+    // Projects with several repos (F5). The principal repo stays in projects/credentials;
+    // project_repos holds the others, cloned in <project folder>/<slug>/, each with its own
+    // encrypted token (AAD "<project id>:<repo id>"). A removed repo keeps its row.
+    sql: `
+      ALTER TABLE projects ADD COLUMN repo_role TEXT NOT NULL DEFAULT 'other'
+        CHECK (repo_role IN ('frontend', 'backend', 'other'));
+      CREATE TABLE project_repos (
+        id                TEXT PRIMARY KEY,
+        project_id        TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        slug              TEXT NOT NULL,
+        role              TEXT NOT NULL DEFAULT 'other' CHECK (role IN ('frontend', 'backend', 'other')),
+        repo_url          TEXT NOT NULL,
+        preview_branch    TEXT NOT NULL DEFAULT 'preview',
+        coolify_app_uuid  TEXT,
+        base_commit       TEXT,
+        status            TEXT NOT NULL DEFAULT 'creating'
+                            CHECK (status IN ('creating', 'ready', 'error', 'removed')),
+        status_detail     TEXT,
+        token_ciphertext  BLOB,
+        token_iv          BLOB,
+        token_auth_tag    BLOB,
+        token_key_version INTEGER,
+        created_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        updated_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        removed_at        TEXT
+      );
+      CREATE UNIQUE INDEX project_repos_slug_idx ON project_repos (project_id, slug)
+        WHERE status != 'removed';
+      CREATE INDEX project_repos_project_idx ON project_repos (project_id, created_at);
+      -- NULL: the principal repo.
+      ALTER TABLE publishes ADD COLUMN repo_id TEXT;
+    `,
+  },
 ];

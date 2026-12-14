@@ -25,6 +25,7 @@ const project: ProjectDto = {
   status: 'ready',
   statusDetail: null,
   createdAt: '',
+  repos: [],
 };
 
 const phase = (id: string, name: string, extra: Record<string, unknown> = {}) => ({

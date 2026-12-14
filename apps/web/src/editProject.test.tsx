@@ -22,6 +22,7 @@ const project: ProjectDto = {
   status: 'ready',
   statusDetail: null,
   createdAt: '',
+  repos: [],
 };
 
 describe('edit route', () => {

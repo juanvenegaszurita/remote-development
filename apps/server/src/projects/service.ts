@@ -10,6 +10,7 @@ import { redact } from '../git/exec.js';
 import type { TurnQueue } from '../agent/queue.js';
 import type { BootstrapInput, BootstrapResult, GitAuthor } from './bootstrap.js';
 import { PathError, slugify, type ProjectPaths } from './paths.js';
+import { createRepoStore, repoDto, type WorkspaceRepo } from './repos.js';
 
 export type ProjectErrorCode =
   | 'invalid_name'
@@ -94,7 +95,7 @@ interface ProjectRow {
 const COLUMNS = `id, slug, name, repo_url, preview_branch, coolify_app_uuid, workflow_mode,
                  status, status_detail, created_at`;
 
-function toDto(row: ProjectRow): ProjectDto {
+function toDto(row: ProjectRow, repos: WorkspaceRepo[]): ProjectDto {
   return {
     id: row.id,
     slug: row.slug,
@@ -106,11 +107,14 @@ function toDto(row: ProjectRow): ProjectDto {
     status: row.status,
     statusDetail: row.status_detail,
     createdAt: row.created_at,
+    repos: repos.map(repoDto),
   };
 }
 
 export function createProjectService(deps: ProjectServiceDeps): ProjectService {
   const { db, vault, paths, github, bootstrap, author } = deps;
+  const repoStore = createRepoStore(db, vault);
+  const dtoOf = (row: ProjectRow): ProjectDto => toDto(row, repoStore.list(row.id));
 
   const selectAll = db.prepare<[], ProjectRow>(
     `SELECT ${COLUMNS} FROM projects WHERE status != 'archived' ORDER BY created_at, rowid`,
@@ -160,7 +164,7 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
 
   function get(id: string): ProjectDto | undefined {
     const row = selectOne.get(id);
-    return row ? toDto(row) : undefined;
+    return row ? dtoOf(row) : undefined;
   }
 
   function mustGet(id: string): ProjectDto {
@@ -208,13 +212,14 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
     assertIdle(id);
     db.transaction(() => {
       deleteCredentials.run(id);
+      repoStore.forgetTokens(id);
       archiveProject.run(id);
     })();
     deps.onArchived?.(id);
   }
 
   return {
-    list: () => selectAll.all().map(toDto),
+    list: () => selectAll.all().map(dtoOf),
     get,
     archive,
 
@@ -251,7 +256,7 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
       if (input.name !== undefined && nameOwner.get(id, input.name)) {
         throw new ProjectError('name_taken', 'another project has that name');
       }
-      const before = toDto(project);
+      const before = dtoOf(project);
       const token = input.token;
       db.transaction(() => {
         if (token !== undefined) {

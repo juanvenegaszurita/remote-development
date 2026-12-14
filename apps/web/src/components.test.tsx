@@ -155,6 +155,7 @@ describe('ChatPanel of a failed project', () => {
     status: 'error',
     statusDetail: 'git clone falló: repo vacío',
     createdAt: '',
+    repos: [],
   };
 
   it('shows the error and deletes the project on request', async () => {
@@ -189,6 +190,7 @@ describe('ChangesPanel', () => {
     status: 'ready',
     statusDetail: null,
     createdAt: '',
+    repos: [],
   };
   const summary = {
     base: 'a'.repeat(40),
@@ -303,6 +305,7 @@ describe('PublishButton', () => {
     status: 'ready',
     statusDetail: null,
     createdAt: '',
+    repos: [],
   };
   const diff = {
     base: 'a'.repeat(40),
@@ -414,6 +417,7 @@ describe('Preview', () => {
     status: 'ready',
     statusDetail: null,
     createdAt: '',
+    repos: [],
   };
   const deploy = (state: string, extra: Record<string, unknown> = {}) => ({
     state,
@@ -505,6 +509,7 @@ describe('ArchiveButton', () => {
     status: 'ready',
     statusDetail: null,
     createdAt: '',
+    repos: [],
   };
   const diff = (files: number) => ({
     base: 'a'.repeat(40),
