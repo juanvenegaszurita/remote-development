@@ -66,6 +66,9 @@ export function ProjectList(props: {
               </span>
               <span className="truncate font-mono text-xs text-zinc-500">
                 {repoLabel(project.repoUrl)}
+                {project.repos.length > 1 && (
+                  <span className="text-zinc-400"> +{project.repos.length - 1}</span>
+                )}
               </span>
               {project.status === 'error' && project.statusDetail && (
                 <span className="line-clamp-2 text-xs break-words text-red-400/90">

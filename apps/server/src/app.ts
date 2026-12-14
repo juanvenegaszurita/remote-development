@@ -7,7 +7,8 @@ import type { ProjectChanges } from './projects/changes.js';
 import type { DeployService } from './deploy/status.js';
 import { registerDeployRoutes } from './routes/deploy.js';
 import { registerChangesRoutes } from './routes/changes.js';
-import { registerProjectRoutes } from './routes/projects.js';
+import { registerProjectRoutes, registerRepoRoutes } from './routes/projects.js';
+import type { RepoService } from './projects/repoService.js';
 import { registerSessionSocket, type SessionSocketOptions } from './routes/session-socket.js';
 import { registerSessionRoutes } from './routes/sessions.js';
 import { registerWebApp } from './web/static.js';
@@ -24,6 +25,8 @@ export interface AppDeps {
   /** Proxies in front (request.ip is read past them, for the login limiter). Default 0. */
   trustProxyHops?: number;
   projects: ProjectService;
+  /** Extra repos of a project (F5). */
+  repos?: RepoService;
   sessions?: SessionService;
   changes?: ProjectChanges;
   deploy?: DeployService;
@@ -64,6 +67,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   });
   registerStatusRoutes(app, deps.status ?? {});
   registerProjectRoutes(app, deps.projects);
+  if (deps.repos) registerRepoRoutes(app, deps.repos);
   if (deps.changes) registerChangesRoutes(app, deps.changes);
   if (deps.deploy) registerDeployRoutes(app, deps.deploy);
   if (deps.workflows) registerWorkflowRoutes(app, deps.workflows);

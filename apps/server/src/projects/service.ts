@@ -4,13 +4,15 @@ import { rm } from 'node:fs/promises';
 import type { Database } from 'better-sqlite3';
 import type { CreateProjectInput, ProjectDto, UpdateProjectInput } from '@devpod/shared';
 import { createProjectInputSchema, updateProjectInputSchema } from '@devpod/shared';
-import { parseGitHubRepoUrl, type GitHubClient } from '../credentials/github.js';
+import { GitHubError, parseGitHubRepoUrl, type GitHubClient } from '../credentials/github.js';
 import type { Vault } from '../credentials/vault.js';
 import { redact } from '../git/exec.js';
 import type { TurnQueue } from '../agent/queue.js';
 import type { BootstrapInput, BootstrapResult, GitAuthor } from './bootstrap.js';
 import { PathError, slugify, type ProjectPaths } from './paths.js';
 import { createRepoStore, repoDto, type WorkspaceRepo } from './repos.js';
+import { checkFolder, createWorkspace, RepoError, type Workspace } from './repoService.js';
+import { folderFromRepoUrl } from './workspace.js';
 
 export type ProjectErrorCode =
   | 'invalid_name'
@@ -22,6 +24,20 @@ export type ProjectErrorCode =
   | 'project_creating'
   | 'project_busy'
   | 'name_taken';
+
+/**
+ * An error about one field of a form, possibly nested (repos.1.token): the route answers
+ * with the inner error's code and message and this field.
+ */
+export class FieldError extends Error {
+  override name = 'FieldError';
+  constructor(
+    readonly inner: ProjectError | GitHubError | RepoError,
+    readonly field: string,
+  ) {
+    super(inner.message);
+  }
+}
 
 export class ProjectError extends Error {
   override name = 'ProjectError';
@@ -47,6 +63,8 @@ export interface ProjectServiceDeps {
   onArchived?: (projectId: string) => void;
   /** After an edit (the server restarts the deploy status if the Coolify app changed). */
   onUpdated?: (before: ProjectDto, after: ProjectDto) => void;
+  /** Clones the extra repos of a new project and keeps the workspace files (F5). */
+  workspace?: Workspace;
 }
 
 export interface CreatedProject {
@@ -87,12 +105,13 @@ interface ProjectRow {
   preview_branch: string;
   coolify_app_uuid: string | null;
   workflow_mode: ProjectDto['workflowMode'];
+  repo_role: WorkspaceRepo['role'];
   status: ProjectDto['status'];
   status_detail: string | null;
   created_at: string;
 }
 
-const COLUMNS = `id, slug, name, repo_url, preview_branch, coolify_app_uuid, workflow_mode,
+const COLUMNS = `id, slug, name, repo_url, preview_branch, coolify_app_uuid, workflow_mode, repo_role,
                  status, status_detail, created_at`;
 
 function toDto(row: ProjectRow, repos: WorkspaceRepo[]): ProjectDto {
@@ -114,6 +133,7 @@ function toDto(row: ProjectRow, repos: WorkspaceRepo[]): ProjectDto {
 export function createProjectService(deps: ProjectServiceDeps): ProjectService {
   const { db, vault, paths, github, bootstrap, author } = deps;
   const repoStore = createRepoStore(db, vault);
+  const workspace = deps.workspace ?? createWorkspace({ db, vault, paths, author });
   const dtoOf = (row: ProjectRow): ProjectDto => toDto(row, repoStore.list(row.id));
 
   const selectAll = db.prepare<[], ProjectRow>(
@@ -137,7 +157,7 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
        updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE project_id = ?`,
   );
   const updateSettings = db.prepare(
-    `UPDATE projects SET name = @name, coolify_app_uuid = @coolifyAppUuid,
+    `UPDATE projects SET name = @name, repo_role = @repoRole, coolify_app_uuid = @coolifyAppUuid,
        preview_branch = @previewBranch, workflow_mode = @workflowMode, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
      WHERE id = @id AND status = 'ready'`,
   );
@@ -146,8 +166,10 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
      WHERE status != 'archived' AND id != ? AND lower(trim(name)) = lower(?) LIMIT 1`,
   );
   const insertProject = db.prepare(
-    `INSERT INTO projects (id, slug, name, repo_url, preview_branch, coolify_app_uuid, workflow_mode)
-     VALUES (@id, @slug, @name, @repoUrl, @previewBranch, @coolifyAppUuid, @workflowMode)`,
+    `INSERT INTO projects (id, slug, name, repo_url, preview_branch, coolify_app_uuid, workflow_mode,
+       repo_role)
+     VALUES (@id, @slug, @name, @repoUrl, @previewBranch, @coolifyAppUuid, @workflowMode,
+       @repoRole)`,
   );
   const insertCredential = db.prepare(
     `INSERT INTO credentials (id, project_id, ciphertext, iv, auth_tag, key_version)
@@ -270,9 +292,14 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
             input.coolifyAppUuid === undefined ? project.coolify_app_uuid : input.coolifyAppUuid,
           previewBranch: input.previewBranch ?? project.preview_branch,
           workflowMode: input.workflowMode ?? project.workflow_mode,
+          repoRole: input.repoRole ?? project.repo_role,
         });
       })();
       const after = mustGet(id);
+      if (after.repos.length > 1) {
+        // The repo map Claude reads shows the principal's role and preview branch.
+        void workspace.refresh(id, { graph: false }).catch(() => undefined);
+      }
       try {
         deps.onUpdated?.(before, after);
       } catch {
@@ -321,6 +348,64 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
       const repo = parseGitHubRepoUrl(input.repoUrl);
       await github.verifyPushAccess(repo, input.token);
 
+      // Extra repos (F5): each one checked before anything is written. A missing token
+      // reuses the principal's; push access is still checked on that repo.
+      const extras: {
+        cloneUrl: string;
+        folder: string;
+        token: string;
+        role: WorkspaceRepo['role'];
+        previewBranch: string;
+        coolifyAppUuid: string | null;
+      }[] = [];
+      for (const [index, extra] of input.repos.entries()) {
+        const field = (name: string) => `repos.${index}.${name}`;
+        let extraRepo: ReturnType<typeof parseGitHubRepoUrl>;
+        try {
+          extraRepo = parseGitHubRepoUrl(extra.repoUrl);
+        } catch (error) {
+          if (error instanceof GitHubError) throw new FieldError(error, field('repoUrl'));
+          throw error;
+        }
+        const seen = [repo.cloneUrl, ...extras.map((e) => e.cloneUrl)];
+        if (seen.includes(extraRepo.cloneUrl)) {
+          throw new FieldError(
+            new RepoError('repo_duplicate', 'the repo is already in the project'),
+            field('repoUrl'),
+          );
+        }
+        const folder = extra.folder ?? folderFromRepoUrl(extraRepo.cloneUrl);
+        try {
+          // The principal is not cloned yet: its own folders are checked at clone time.
+          checkFolder(
+            folder,
+            dir,
+            extras.map((e) => e.folder),
+          );
+        } catch (error) {
+          if (error instanceof RepoError) throw new FieldError(error, field('folder'));
+          throw error;
+        }
+        const token = extra.token ?? input.token;
+        try {
+          await github.verifyPushAccess(extraRepo, token);
+        } catch (error) {
+          if (error instanceof GitHubError) {
+            const onUrl = error.code === 'repo_not_found' || error.code === 'invalid_url';
+            throw new FieldError(error, field(onUrl ? 'repoUrl' : 'token'));
+          }
+          throw error;
+        }
+        extras.push({
+          cloneUrl: extraRepo.cloneUrl,
+          folder,
+          token,
+          role: extra.role,
+          previewBranch: extra.previewBranch,
+          coolifyAppUuid: extra.coolifyAppUuid ?? null,
+        });
+      }
+
       const id = randomUUID();
       const secret = vault.encrypt(input.token, id);
       try {
@@ -333,7 +418,20 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
             previewBranch: input.previewBranch,
             coolifyAppUuid: input.coolifyAppUuid ?? null,
             workflowMode: input.workflowMode,
+            repoRole: input.repoRole,
           });
+          for (const extra of extras) {
+            repoStore.insert({
+              id: randomUUID(),
+              projectId: id,
+              slug: extra.folder,
+              role: extra.role,
+              repoUrl: extra.cloneUrl,
+              previewBranch: extra.previewBranch,
+              coolifyAppUuid: extra.coolifyAppUuid,
+              token: extra.token,
+            });
+          }
           insertCredential.run(
             randomUUID(),
             id,
@@ -363,8 +461,17 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
         author,
         workflowMode: input.workflowMode,
       }).then(
-        (result) => {
+        async (result) => {
           setBase.run(result.headCommit, id);
+          // The extra repos clone after the principal (their folders live inside it). One
+          // that fails stays in error; the project is ready anyway and can remove it.
+          const pending = repoStore.list(id).filter((r) => !r.principal);
+          if (pending.length > 0) {
+            for (const extra of pending) await workspace.cloneExtra(id, extra.id);
+            await workspace.refresh(id).catch((error: unknown) => {
+              deps.onBootstrapError?.(id, error);
+            });
+          }
           setStatus.run('ready', null, id);
           return mustGet(id);
         },

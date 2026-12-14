@@ -1,5 +1,6 @@
 import {
   type ProjectDto,
+  type RepoRole,
   updateProjectInputSchema,
   type UpdateProjectInput,
   type WorkflowMode,
@@ -12,6 +13,7 @@ export interface EditProjectValues {
   coolifyAppUuid: string;
   previewBranch: string;
   workflowMode: WorkflowMode;
+  repoRole: RepoRole;
 }
 
 export type EditProjectField = keyof EditProjectValues;
@@ -23,6 +25,7 @@ export const EDIT_FIELDS: readonly EditProjectField[] = [
   'workflowMode',
   'coolifyAppUuid',
   'previewBranch',
+  'repoRole',
 ];
 
 export const isEditField = (value: string | undefined): value is EditProjectField =>
@@ -35,6 +38,7 @@ export function editValuesOf(project: ProjectDto): EditProjectValues {
     coolifyAppUuid: project.coolifyAppUuid ?? '',
     previewBranch: project.previewBranch,
     workflowMode: project.workflowMode,
+    repoRole: project.repos[0]?.role ?? 'other',
   };
 }
 
@@ -60,6 +64,7 @@ export function projectChanges(
     input.previewBranch = values.previewBranch;
   }
   if (values.workflowMode !== project.workflowMode) input.workflowMode = values.workflowMode;
+  if (values.repoRole !== (project.repos[0]?.role ?? 'other')) input.repoRole = values.repoRole;
   if (Object.keys(input).length === 0) return { ok: 'unchanged' };
 
   const result = updateProjectInputSchema.safeParse(input);

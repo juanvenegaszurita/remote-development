@@ -53,6 +53,12 @@ export interface ProjectPaths {
    * exist yet by checking their closest existing ancestor.
    */
   resolveInProject(slug: string, relativePath: string): Promise<string>;
+  /**
+   * Where the repos removed from a project go: <root>/.trash/<slug>. Outside every project
+   * folder, so Claude's sandbox (which opens only the project folder) no longer sees them.
+   * `.trash` is never a valid slug.
+   */
+  trashDir(slug: string): string;
 }
 
 /** The only place that turns user or git supplied paths into filesystem paths. */
@@ -85,7 +91,12 @@ export function createProjectPaths(root: string = DEFAULT_PROJECTS_ROOT): Projec
     return target;
   }
 
-  return { root: absoluteRoot, projectDir, resolveInProject };
+  return {
+    root: absoluteRoot,
+    projectDir,
+    resolveInProject,
+    trashDir: (slug) => join(absoluteRoot, '.trash', validateSlug(slug)),
+  };
 }
 
 function checkRelativePath(relativePath: string): void {

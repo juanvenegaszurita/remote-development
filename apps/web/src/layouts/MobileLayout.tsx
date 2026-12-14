@@ -118,6 +118,7 @@ export function MobileLayout(props: LayoutProps) {
                 key={project.id}
                 project={project}
                 onSaved={props.onProjectUpdated}
+                onReposChanged={props.reloadProjects}
                 onCancel={toProject}
               />
             ) : props.projects.status === 'loading' ? null : (

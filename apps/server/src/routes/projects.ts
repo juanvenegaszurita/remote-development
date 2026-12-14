@@ -1,10 +1,19 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { GitHubError, type GitHubErrorCode } from '../credentials/github.js';
-import { ProjectError, type ProjectErrorCode, type ProjectService } from '../projects/service.js';
+import {
+  FieldError,
+  ProjectError,
+  type ProjectErrorCode,
+  type ProjectService,
+} from '../projects/service.js';
+import { RepoError, type RepoErrorCode, type RepoService } from '../projects/repoService.js';
+import { repoDto } from '../projects/repos.js';
 
 // User-facing texts in Spanish (UI language); codes stay in English.
-const messages: Record<GitHubErrorCode | ProjectErrorCode, [number, string]> = {
+type ErrorCode = GitHubErrorCode | ProjectErrorCode | RepoErrorCode;
+
+const messages: Record<ErrorCode, [number, string]> = {
   invalid_url: [
     400,
     'El link debe ser un repo de GitHub por HTTPS: https://github.com/usuario/repo',
@@ -34,10 +43,20 @@ const messages: Record<GitHubErrorCode | ProjectErrorCode, [number, string]> = {
     'Claude está trabajando en este proyecto (o se está publicando). Espera a que termine, o detén el turno, y vuelve a intentarlo.',
   ],
   name_taken: [409, 'Ya existe un proyecto con ese nombre.'],
+  project_not_ready: [409, 'El proyecto no está listo.'],
+  repo_missing: [404, 'No existe ese repo en el proyecto.'],
+  repo_creating: [409, 'El repo todavía se está clonando. Espera a que termine.'],
+  repo_duplicate: [409, 'Ese repo ya es parte del proyecto.'],
+  folder_invalid: [
+    400,
+    'Esa carpeta no se puede usar: está reservada (specs, graphify-out, node_modules o empieza con punto).',
+  ],
+  folder_taken: [409, 'Esa carpeta ya existe en el proyecto. Elige otro nombre de carpeta.'],
+  too_many_repos: [409, 'Un proyecto puede tener hasta 5 repos adicionales.'],
 };
 
 // The form field each error belongs to, so the PWA can show it next to that field.
-const fields: Partial<Record<GitHubErrorCode | ProjectErrorCode, string>> = {
+const fields: Partial<Record<ErrorCode, string>> = {
   invalid_url: 'repoUrl',
   repo_not_found: 'repoUrl',
   invalid_token: 'token',
@@ -47,11 +66,14 @@ const fields: Partial<Record<GitHubErrorCode | ProjectErrorCode, string>> = {
   slug_archived: 'name',
   folder_exists: 'name',
   name_taken: 'name',
+  repo_duplicate: 'repoUrl',
+  folder_invalid: 'folder',
+  folder_taken: 'folder',
 };
 
-function sendError(reply: FastifyReply, code: GitHubErrorCode | ProjectErrorCode): FastifyReply {
+function sendError(reply: FastifyReply, code: ErrorCode, fieldOverride?: string): FastifyReply {
   const [status, message] = messages[code];
-  const field = fields[code];
+  const field = fieldOverride ?? fields[code];
   return reply.code(status).send({ error: code, message, ...(field ? { field } : {}) });
 }
 
@@ -71,6 +93,7 @@ export function registerProjectRoutes(app: FastifyInstance, projects: ProjectSer
           field: first?.path.join('.'),
         });
       }
+      if (error instanceof FieldError) return sendError(reply, error.inner.code, error.field);
       if (error instanceof GitHubError || error instanceof ProjectError) {
         return sendError(reply, error.code);
       }
@@ -106,4 +129,56 @@ export function registerProjectRoutes(app: FastifyInstance, projects: ProjectSer
       throw error;
     }
   });
+}
+
+/** The extra repos of a project (F5): add, edit, remove. */
+export function registerRepoRoutes(app: FastifyInstance, repos: RepoService): void {
+  const handle = (reply: FastifyReply, error: unknown): FastifyReply => {
+    if (error instanceof z.ZodError) {
+      const first = error.issues[0];
+      return reply.code(400).send({
+        error: 'invalid_input',
+        message: first?.message ?? 'Datos inválidos',
+        ...(first && first.path.length > 0 ? { field: first.path.join('.') } : {}),
+      });
+    }
+    if (error instanceof GitHubError || error instanceof RepoError) {
+      return sendError(reply, error.code);
+    }
+    throw error;
+  };
+
+  app.post<{ Params: { id: string } }>('/api/projects/:id/repos', async (request, reply) => {
+    try {
+      const repo = await repos.add(request.params.id, request.body as never);
+      return reply.code(202).send(repoDto(repo));
+    } catch (error) {
+      return handle(reply, error);
+    }
+  });
+
+  app.patch<{ Params: { id: string; repoId: string } }>(
+    '/api/projects/:id/repos/:repoId',
+    async (request, reply) => {
+      try {
+        return repoDto(
+          repos.update(request.params.id, request.params.repoId, request.body as never),
+        );
+      } catch (error) {
+        return handle(reply, error);
+      }
+    },
+  );
+
+  app.delete<{ Params: { id: string; repoId: string } }>(
+    '/api/projects/:id/repos/:repoId',
+    async (request, reply) => {
+      try {
+        await repos.remove(request.params.id, request.params.repoId);
+        return reply.code(204).send();
+      } catch (error) {
+        return handle(reply, error);
+      }
+    },
+  );
 }

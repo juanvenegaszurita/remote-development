@@ -40,7 +40,12 @@ export function useProjects() {
     return () => controller.abort();
   }, []);
 
-  const creating = state.status === 'ready' && state.projects.some((p) => p.status === 'creating');
+  // A project being created, or an extra repo being cloned (F5): the list follows them.
+  const creating =
+    state.status === 'ready' &&
+    state.projects.some(
+      (p) => p.status === 'creating' || p.repos.some((r) => r.status === 'creating'),
+    );
 
   useEffect(() => {
     if (!creating) return;

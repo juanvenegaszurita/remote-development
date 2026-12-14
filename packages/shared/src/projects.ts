@@ -41,6 +41,51 @@ export const githubRepoUrlSchema = z
     'Debe ser un link HTTPS de GitHub: https://github.com/usuario/repo',
   );
 
+const previewBranchSchema = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z0-9._/-]{1,100}$/, 'Nombre de rama inválido');
+
+const tokenSchema = z.string().trim().min(20, 'El token de GitHub parece incompleto').max(255);
+
+/** Folder of an extra repo inside the project folder. */
+export const repoFolderSchema = z
+  .string()
+  .trim()
+  .regex(
+    /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/,
+    'La carpeta lleva minúsculas, números y guiones (máximo 40)',
+  );
+
+/** Folders an extra repo can never use: they belong to the principal or to the tools. */
+export const RESERVED_REPO_FOLDERS: readonly string[] = [
+  'specs',
+  'graphify-out',
+  'node_modules',
+];
+
+/** An extra repo of the project (F5). Without a token, the principal's is reused. */
+export const addRepoInputSchema = z.object({
+  repoUrl: githubRepoUrlSchema,
+  /** Default: the repo name, as a slug. */
+  folder: repoFolderSchema.optional(),
+  role: z.enum(['frontend', 'backend', 'other']).default('other'),
+  token: tokenSchema.optional(),
+  previewBranch: previewBranchSchema.default('preview'),
+  coolifyAppUuid: z.string().trim().min(1).max(64).optional(),
+});
+export type AddRepoInput = z.input<typeof addRepoInputSchema>;
+
+/** PATCH /api/projects/:id/repos/:repoId. */
+export const updateRepoInputSchema = z
+  .object({
+    role: z.enum(['frontend', 'backend', 'other']).optional(),
+    previewBranch: previewBranchSchema.optional(),
+    coolifyAppUuid: z.string().trim().min(1).max(64).nullable().optional(),
+  })
+  .refine((input) => Object.values(input).some((v) => v !== undefined), 'No hay nada que cambiar');
+export type UpdateRepoInput = z.input<typeof updateRepoInputSchema>;
+
 export const createProjectInputSchema = z.object({
   name: z.string().trim().min(1, 'Ponle un nombre al proyecto').max(100),
   repoUrl: githubRepoUrlSchema,
@@ -52,6 +97,10 @@ export const createProjectInputSchema = z.object({
     .regex(/^[A-Za-z0-9._/-]{1,100}$/, 'Nombre de rama inválido')
     .default('preview'),
   workflowMode: workflowModeSchema.default('chat'),
+  /** Role of the principal repo. */
+  repoRole: z.enum(['frontend', 'backend', 'other']).default('other'),
+  /** Extra repos cloned next to the principal (F5). */
+  repos: z.array(addRepoInputSchema).max(5, 'Máximo 5 repos adicionales').default([]),
 });
 export type CreateProjectInput = z.input<typeof createProjectInputSchema>;
 
@@ -70,6 +119,7 @@ export const updateProjectInputSchema = z
       .regex(/^[A-Za-z0-9._/-]{1,100}$/, 'Nombre de rama inválido')
       .optional(),
     workflowMode: workflowModeSchema.optional(),
+    repoRole: z.enum(['frontend', 'backend', 'other']).optional(),
   })
   .refine((input) => Object.values(input).some((v) => v !== undefined), 'No hay nada que cambiar');
 export type UpdateProjectInput = z.input<typeof updateProjectInputSchema>;

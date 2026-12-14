@@ -116,6 +116,7 @@ export function DesktopLayout(props: LayoutProps) {
                 key={project.id}
                 project={project}
                 onSaved={props.onProjectUpdated}
+                onReposChanged={props.reloadProjects}
                 onCancel={() =>
                   props.navigate({ name: 'project', projectId: project.id, tab: 'chat' })
                 }

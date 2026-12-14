@@ -1,9 +1,16 @@
 import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { projectDtoSchema, type ProjectDto, type WorkflowMode } from '@devpod/shared';
+import {
+  projectDtoSchema,
+  type ProjectDto,
+  type RepoRole,
+  type WorkflowMode,
+} from '@devpod/shared';
 import { api, ApiError } from '../api.js';
 import {
+  emptyExtraRepo,
   emptyNewProject,
   isField,
+  type ExtraRepoValues,
   validateNewProject,
   type FieldErrors,
   type NewProjectField,
@@ -54,6 +61,36 @@ export const modes: { id: WorkflowMode; title: string; text: string }[] = [
   },
 ];
 
+export const roleLabels: Record<RepoRole, string> = {
+  frontend: 'Frontend',
+  backend: 'Backend',
+  other: 'Otro',
+};
+
+/** The role of a repo: a label for Claude and for the screens. */
+export function RoleSelect(props: {
+  id: string;
+  value: RepoRole;
+  onChange: (role: RepoRole) => void;
+}) {
+  return (
+    <select
+      id={props.id}
+      value={props.value}
+      onChange={(e) => props.onChange(e.target.value as RepoRole)}
+      className={`${inputClass} appearance-none`}
+    >
+      {(Object.keys(roleLabels) as RepoRole[]).map((role) => (
+        <option key={role} value={role}>
+          {roleLabels[role]}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+const MAX_EXTRA_REPOS = 5;
+
 export function NewProjectForm(props: {
   onCreated: (project: ProjectDto) => void;
   onCancel?: () => void;
@@ -71,11 +108,38 @@ export function NewProjectForm(props: {
     setErrors((e) => ({ ...e, [field]: undefined }));
   };
 
+  const extraId = (index: number, field: keyof ExtraRepoValues) => `${uid}-repos-${index}-${field}`;
+  const setExtra = (index: number, field: keyof ExtraRepoValues) => (value: string) => {
+    setValues((v) => ({
+      ...v,
+      repos: v.repos.map((repo, i) => (i === index ? { ...repo, [field]: value } : repo)),
+    }));
+    setErrors((e) => ({ ...e, [`repos.${index}.${field}`]: undefined }));
+  };
+  const addExtra = () => setValues((v) => ({ ...v, repos: [...v.repos, { ...emptyExtraRepo }] }));
+  const removeExtra = (index: number) => {
+    setValues((v) => ({ ...v, repos: v.repos.filter((_, i) => i !== index) }));
+    // Errors of the rows below shift with them: start clean.
+    setErrors((e) =>
+      Object.fromEntries(Object.entries(e).filter(([key]) => !key.startsWith('repos.'))),
+    );
+  };
+
   const focusFirstError = (fieldErrors: FieldErrors) => {
-    const first = (Object.keys(emptyNewProject) as NewProjectField[]).find((f) => fieldErrors[f]);
+    const order = [
+      ...(Object.keys(emptyNewProject) as string[]).filter((f) => f !== 'repos'),
+      ...values.repos.flatMap((_, i) =>
+        (['repoUrl', 'folder', 'role', 'token'] as const).map((f) => `repos.${i}.${f}`),
+      ),
+    ];
+    const first = order.find((f) => fieldErrors[f]);
     if (!first) return;
     if (first === 'previewBranch') form.current?.querySelector('details')?.setAttribute('open', '');
-    requestAnimationFrame(() => document.getElementById(id(first))?.focus());
+    const nested = /^repos\.(\d+)\.(\w+)$/.exec(first);
+    const target = nested
+      ? extraId(Number(nested[1]), nested[2] as keyof ExtraRepoValues)
+      : `${uid}-${first}`;
+    requestAnimationFrame(() => document.getElementById(target)?.focus());
   };
 
   async function submit(event: FormEvent) {
@@ -191,6 +255,18 @@ export function NewProjectForm(props: {
         />
       </Field>
 
+      <Field
+        id={id('repoRole')}
+        label="Rol del repo"
+        hint="Le dice a Claude qué es este repo cuando el proyecto tiene varios."
+      >
+        <RoleSelect
+          id={id('repoRole')}
+          value={values.repoRole}
+          onChange={(role) => set('repoRole')(role)}
+        />
+      </Field>
+
       <fieldset>
         <legend className="mb-1.5 text-sm text-zinc-300">Modo de trabajo</legend>
         <div className="grid gap-2 sm:grid-cols-2">
@@ -214,6 +290,36 @@ export function NewProjectForm(props: {
             </label>
           ))}
         </div>
+      </fieldset>
+
+      <fieldset className="space-y-3">
+        <legend className="mb-1.5 text-sm text-zinc-300">
+          Otros repos del proyecto <span className="text-xs text-zinc-500">Opcional</span>
+        </legend>
+        <p className="text-sm text-zinc-500">
+          Por ejemplo el front y el backend: Claude los ve juntos, con el mismo chat y las mismas
+          specs. Cada uno se clona en su carpeta dentro del proyecto.
+        </p>
+        {values.repos.map((repo, index) => (
+          <ExtraRepoFields
+            key={index}
+            index={index}
+            repo={repo}
+            errors={errors}
+            id={(field) => extraId(index, field)}
+            set={(field) => setExtra(index, field)}
+            onRemove={() => removeExtra(index)}
+          />
+        ))}
+        {values.repos.length < MAX_EXTRA_REPOS && (
+          <button
+            type="button"
+            onClick={addExtra}
+            className="w-full rounded-xl px-3 py-3 text-sm text-emerald-400 ring-1 ring-zinc-800 hover:bg-zinc-900 lg:py-2"
+          >
+            + Agregar otro repo
+          </button>
+        )}
       </fieldset>
 
       <Field
@@ -296,5 +402,100 @@ export function NewProjectForm(props: {
         {busy ? 'Verificando el token con GitHub' : ''}
       </p>
     </form>
+  );
+}
+
+/** One extra repo of the new project: link, folder, role and (optionally) its own token. */
+function ExtraRepoFields(props: {
+  index: number;
+  repo: ExtraRepoValues;
+  errors: FieldErrors;
+  id: (field: keyof ExtraRepoValues) => string;
+  set: (field: keyof ExtraRepoValues) => (value: string) => void;
+  onRemove: () => void;
+}) {
+  const { repo, errors, id, set, index } = props;
+  const error = (field: keyof ExtraRepoValues) => errors[`repos.${index}.${field}`];
+  const describedBy = (field: keyof ExtraRepoValues) =>
+    error(field) ? `${id(field)}-error` : `${id(field)}-hint`;
+  return (
+    <div className="space-y-4 rounded-xl p-3 ring-1 ring-zinc-800">
+      <div className="flex items-center justify-between">
+        <span className="text-sm font-medium text-zinc-300">Repo {index + 2}</span>
+        <button
+          type="button"
+          onClick={props.onRemove}
+          className="rounded-lg px-2 py-1 text-sm text-zinc-400 hover:bg-zinc-900"
+        >
+          Quitar
+        </button>
+      </div>
+      <Field id={id('repoUrl')} label="Repo de GitHub" error={error('repoUrl')}>
+        <input
+          id={id('repoUrl')}
+          type="url"
+          inputMode="url"
+          value={repo.repoUrl}
+          onChange={(e) => set('repoUrl')(e.target.value)}
+          autoComplete="off"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          placeholder="https://github.com/usuario/web"
+          aria-invalid={error('repoUrl') ? true : undefined}
+          aria-describedby={error('repoUrl') ? `${id('repoUrl')}-error` : undefined}
+          className={`${inputClass} font-mono`}
+        />
+      </Field>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field
+          id={id('folder')}
+          label="Carpeta"
+          optional
+          error={error('folder')}
+          hint="Por defecto, el nombre del repo."
+        >
+          <input
+            id={id('folder')}
+            value={repo.folder}
+            onChange={(e) => set('folder')(e.target.value)}
+            autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            placeholder="web"
+            maxLength={40}
+            aria-invalid={error('folder') ? true : undefined}
+            aria-describedby={describedBy('folder')}
+            className={`${inputClass} font-mono`}
+          />
+        </Field>
+        <Field id={id('role')} label="Rol" error={error('role')}>
+          <RoleSelect id={id('role')} value={repo.role} onChange={(role) => set('role')(role)} />
+        </Field>
+      </div>
+      <Field
+        id={id('token')}
+        label="Token de GitHub"
+        optional
+        error={error('token')}
+        hint="Vacío: se usa el token del primer repo, si también tiene permiso en este."
+      >
+        <input
+          id={id('token')}
+          type="password"
+          value={repo.token}
+          onChange={(e) => set('token')(e.target.value)}
+          autoComplete="off"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          placeholder="github_pat_…"
+          aria-invalid={error('token') ? true : undefined}
+          aria-describedby={describedBy('token')}
+          className={`${inputClass} font-mono`}
+        />
+      </Field>
+    </div>
   );
 }

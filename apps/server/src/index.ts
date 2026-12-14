@@ -18,6 +18,7 @@ import { bootstrapProject } from './projects/bootstrap.js';
 import { createProjectChanges } from './projects/changes.js';
 import { createProjectPaths } from './projects/paths.js';
 import { createProjectService } from './projects/service.js';
+import { createRepoService } from './projects/repoService.js';
 import { createWorkflowEngine } from './workflows/engine.js';
 import { createGraphRebuilder } from './graphify/rebuild.js';
 import { createPushService } from './push/service.js';
@@ -101,6 +102,16 @@ const workflows = createWorkflowEngine({
     sessions.broadcast(projectId, { type: 'workflow_updated', workflow }),
   onError: (error, context) => app.log.error({ err: error, context }, 'workflow hook failed'),
 });
+const github = createGitHubClient();
+const workspaceDeps = {
+  db,
+  vault,
+  paths,
+  author: config.gitAuthor,
+  onError: (error: unknown, context: string) =>
+    app.log.error({ err: error, context }, 'workspace job failed'),
+};
+const repos = createRepoService({ ...workspaceDeps, github, queue });
 const app = buildApp({
   trustProxyHops: config.trustProxyHops,
   logger: true,
@@ -112,11 +123,13 @@ const app = buildApp({
   workflows,
   push,
   status: { claudeTokenExpiresAt: config.claudeTokenExpiresAt },
+  repos,
   projects: createProjectService({
     db,
     vault,
     paths,
-    github: createGitHubClient(),
+    github,
+    workspace: repos.workspace,
     bootstrap: (input) => bootstrapProject(input),
     author: config.gitAuthor,
     queue,

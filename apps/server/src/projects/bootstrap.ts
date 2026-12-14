@@ -58,30 +58,15 @@ export async function bootstrapProject(
   specify: SpecKitRunner = runSpecKit,
 ): Promise<BootstrapResult> {
   const { dir, resolve, cloneUrl, token, projectName, author } = input;
-  if (await exists(dir)) throw new Error('project folder already exists');
-
-  // Clone with the token only in this git's environment (GIT_ASKPASS), hardened: no
-  // user/system config, hooks or credential helpers; the remote URL stays credential-free.
-  await runGit(['clone', '--', cloneUrl, dir], {
-    cwd: join(dir, '..'),
+  const { initializedEmptyRepo } = await cloneRepo({
+    dir,
+    resolve,
+    cloneUrl,
     token,
-    timeoutMs: 10 * 60_000,
+    projectName,
+    author,
   });
-
-  const git = (args: readonly string[]): Promise<string> =>
-    runGit(['-c', `user.name=${author.name}`, '-c', `user.email=${author.email}`, ...args], {
-      cwd: dir,
-    });
-
-  let initializedEmptyRepo = false;
-  if (!(await hasCommits(git))) {
-    await git(['checkout', '-q', '-B', 'main']);
-    const readme = await resolve('README.md');
-    if (!(await exists(readme))) await writeFile(readme, `# ${projectName}\n`);
-    await git(['add', '-A']);
-    await git(['commit', '-q', '-m', 'chore: initial commit']);
-    initializedEmptyRepo = true;
-  }
+  const git = gitAs(dir, author);
 
   // The graph is local output: excluded per clone, without touching the repo's .gitignore.
   await mkdir(await resolve('.git/info'), { recursive: true });
@@ -108,6 +93,54 @@ export async function bootstrapProject(
   await graphify(['update', '.'], dir);
   const headCommit = (await git(['rev-parse', 'HEAD'])).trim();
   return { initializedEmptyRepo, graphifyCommit, specKitCommit, headCommit };
+}
+
+export interface CloneInput {
+  /** Absolute folder; must not exist yet. */
+  dir: string;
+  /** Resolves a path inside `dir` (paths.resolveInProject): the README goes through it. */
+  resolve: (relativePath: string) => Promise<string>;
+  cloneUrl: string;
+  token: string;
+  projectName: string;
+  author: GitAuthor;
+}
+
+/** Hardened git in `dir` with a fixed author (no token). */
+export function gitAs(dir: string, author: GitAuthor) {
+  return (args: readonly string[]): Promise<string> =>
+    runGit(['-c', `user.name=${author.name}`, '-c', `user.email=${author.email}`, ...args], {
+      cwd: dir,
+    });
+}
+
+/**
+ * Clones a repo with the token only in this git's environment (GIT_ASKPASS), hardened: no
+ * user/system config, hooks or credential helpers; the remote URL stays credential-free.
+ * An empty remote gets a README and a first commit on main.
+ */
+export async function cloneRepo(
+  input: CloneInput,
+): Promise<{ initializedEmptyRepo: boolean; headCommit: string }> {
+  const { dir, resolve, cloneUrl, token, projectName, author } = input;
+  if (await exists(dir)) throw new Error('repo folder already exists');
+  await runGit(['clone', '--', cloneUrl, dir], {
+    cwd: join(dir, '..'),
+    token,
+    timeoutMs: 10 * 60_000,
+  });
+  const git = gitAs(dir, author);
+  let initializedEmptyRepo = false;
+  if (!(await hasCommits(git))) {
+    await git(['checkout', '-q', '-B', 'main']);
+    const readme = await resolve('README.md');
+    if (!(await exists(readme))) await writeFile(readme, `# ${projectName}\n`);
+    await git(['add', '-A']);
+    await git(['commit', '-q', '-m', 'chore: initial commit']);
+    initializedEmptyRepo = true;
+  }
+  const headCommit = (await git(['rev-parse', 'HEAD'])).trim();
+  return { initializedEmptyRepo, headCommit };
 }
 
 async function hasCommits(git: (args: readonly string[]) => Promise<string>): Promise<boolean> {

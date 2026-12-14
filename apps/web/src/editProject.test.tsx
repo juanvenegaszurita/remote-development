@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ProjectDto } from '@devpod/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EditProjectButton, EditProjectForm } from './components/EditProjectForm.js';
+import { ProjectRepos } from './components/ProjectRepos.js';
 import { editValuesOf, projectChanges } from './editProject.js';
 import { parseRoute, routeHash } from './route.js';
 
@@ -43,9 +44,17 @@ describe('projectChanges', () => {
       coolifyAppUuid: 'app1',
       previewBranch: 'preview',
       workflowMode: 'chat',
+      repoRole: 'other',
     });
     expect(projectChanges(project, values)).toEqual({ ok: 'unchanged' });
     expect(projectChanges(project, { ...values, name: ' Tienda ' })).toEqual({ ok: 'unchanged' });
+  });
+
+  it('sends the role of the principal repo when it changes', () => {
+    expect(projectChanges(project, { ...values, repoRole: 'frontend' })).toEqual({
+      ok: true,
+      input: { repoRole: 'frontend' },
+    });
   });
 
   it('sends only what changed; an emptied Coolify field unlinks the app', () => {
@@ -136,5 +145,127 @@ describe('EditProjectForm', () => {
       <EditProjectButton project={{ ...project, status: 'creating' }} onClick={() => undefined} />,
     );
     expect(screen.queryByRole('button', { name: 'Editar proyecto' })).toBeNull();
+  });
+});
+
+describe('ProjectRepos', () => {
+  const workspace: ProjectDto = {
+    ...project,
+    repos: [
+      {
+        id: 'main',
+        principal: true,
+        path: '.',
+        repoUrl: project.repoUrl,
+        role: 'backend',
+        previewBranch: 'preview',
+        coolifyAppUuid: 'app1',
+        status: 'ready',
+        statusDetail: null,
+      },
+      {
+        id: 'r2',
+        principal: false,
+        path: 'web',
+        repoUrl: 'https://github.com/acme/web',
+        role: 'frontend',
+        previewBranch: 'preview',
+        coolifyAppUuid: null,
+        status: 'ready',
+        statusDetail: null,
+      },
+      {
+        id: 'r3',
+        principal: false,
+        path: 'docs',
+        repoUrl: 'https://github.com/acme/docs',
+        role: 'other',
+        previewBranch: 'preview',
+        coolifyAppUuid: null,
+        status: 'error',
+        statusDetail: 'clone failed: not found',
+      },
+    ],
+  };
+
+  it('lists every repo with its folder, role and state', () => {
+    render(<ProjectRepos project={workspace} onChanged={() => undefined} />);
+    expect(screen.getByText('acme/web')).toBeTruthy();
+    expect(screen.getByText(/Carpeta web\//)).toBeTruthy();
+    expect(screen.getByText(/Principal · carpeta del proyecto · Backend/)).toBeTruthy();
+    expect(screen.getByText('clone failed: not found')).toBeTruthy();
+    expect(screen.getByText('Listo')).toBeTruthy();
+  });
+
+  it('adds a repo with POST and reloads the projects', async () => {
+    const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ ...workspace.repos[1], id: 'r4', status: 'creating' }), {
+          status: 202,
+        }),
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const onChanged = vi.fn();
+    render(<ProjectRepos project={workspace} onChanged={onChanged} />);
+    fireEvent.click(screen.getByText('+ Agregar repo'));
+    fireEvent.change(screen.getByLabelText('Repo de GitHub'), {
+      target: { value: 'https://github.com/acme/api' },
+    });
+    fireEvent.click(screen.getByText('Agregar y clonar'));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe('/api/projects/p1/repos');
+    expect(init?.method).toBe('POST');
+    expect(JSON.parse(String(init?.body))).toEqual({
+      repoUrl: 'https://github.com/acme/api',
+      role: 'other',
+      previewBranch: 'preview',
+    });
+  });
+
+  it('shows the server error next to its field', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify({
+              error: 'folder_taken',
+              message: 'Ya hay una carpeta con ese nombre',
+              field: 'folder',
+            }),
+            { status: 409 },
+          ),
+        ),
+      ),
+    );
+    render(<ProjectRepos project={workspace} onChanged={() => undefined} />);
+    fireEvent.click(screen.getByText('+ Agregar repo'));
+    fireEvent.change(screen.getByLabelText('Repo de GitHub'), {
+      target: { value: 'https://github.com/acme/api' },
+    });
+    fireEvent.click(screen.getByText('Agregar y clonar'));
+    expect(await screen.findByText('Ya hay una carpeta con ese nombre')).toBeTruthy();
+  });
+
+  it('removes an extra repo after confirming, never the principal', async () => {
+    const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(() =>
+      Promise.resolve(new Response(null, { status: 204 })),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const onChanged = vi.fn();
+    render(<ProjectRepos project={workspace} onChanged={onChanged} />);
+    // Two extras can be removed; the principal has no button.
+    expect(screen.getAllByText('Quitar')).toHaveLength(2);
+    const [removeWeb] = screen.getAllByText('Quitar');
+    if (removeWeb) fireEvent.click(removeWeb);
+    expect(screen.getByText('¿Quitar acme/web?')).toBeTruthy();
+    const dialog = screen.getByRole('alertdialog');
+    fireEvent.click(within(dialog).getByText('Quitar'));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe('/api/projects/p1/repos/r2');
+    expect(init?.method).toBe('DELETE');
   });
 });
