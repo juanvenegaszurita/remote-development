@@ -103,6 +103,39 @@ Objetivo: menos fricción en el uso diario.
 - [x] **F4-06 Editar proyecto.** Pantalla Editar proyecto en la PWA (botón en la cabecera del proyecto, celular y escritorio) con el formulario del alta precargado: nombre visible, token de GitHub, UUID de la app de Coolify, rama de preview y modo de flujo. Guarda con `PATCH /api/projects/:id` (llegó en F3-04), que se amplía con el nombre. El token nunca vuelve al navegador: el campo queda vacío y solo se reemplaza si escribes uno nuevo, que se valida contra GitHub (permiso de push) antes de guardarlo cifrado. Solo proyectos listos; si hay un turno o un trabajo de git en curso o en cola responde 409 `project_busy`. El nombre cambia solo lo que se muestra: el slug y la carpeta no se mueven. Cambiar el repo de GitHub queda fuera (exigiría volver a clonar). Tras guardar se refrescan la lista, la cabecera y el seguimiento del deploy (si cambió la app de Coolify). *Listo:* desde el celular se cambian la rama de preview, la app de Coolify y el token, y el siguiente Publicar usa los valores nuevos; un token sin permiso de push se rechaza con el motivo junto al campo y el guardado no cambia.
   - Notas: ruta `#/p/<id>/edit` y botón con lápiz junto a Archivar (solo proyectos listos). El formulario manda solo lo que cambió; vaciar la app de Coolify la desvincula. El nombre se rechaza si otro proyecto activo ya lo usa (`name_taken`, sin distinguir mayúsculas). `project_busy` se revisa antes y después de consultar a GitHub, y el guardado (token y datos) va en una transacción, así un turno o un Publicar que empieza mientras se verifica el token no ve una mezcla. Al cambiar la app de Coolify se suelta el seguimiento del deploy anterior (`deploy.forget`) y se emite `deploy_status` con la app nueva. Verificado en Chrome sin interfaz a 390 px (y el formulario a 1440 px, sin scroll horizontal) con GitHub y Coolify simulados: un token sin permiso de push se marca en su campo y la base no cambia; luego nombre, token, rama `staging` y app nueva se guardan, Preview muestra la URL de la app nueva y el siguiente Publicar sube a `staging` en un servidor git HTTP local que solo acepta el token nuevo (el push se autenticó con él; `preview` no se movió; el token no aparece en el log ni en `.git/config`).
 
-## Fase 5: aislamiento y equipo
+## Fase 5: proyectos con varios repos (workspace)
+
+Objetivo: un proyecto agrupa varios repos de GitHub (por ejemplo el front y el backend) que Claude ve juntos, con un solo chat, un solo grafo y un solo flujo Spec-Driven para las features que cruzan repos.
+
+Esto cambia la regla "cada proyecto tiene su carpeta, su repo de GitHub y su token" de `docs/arquitectura.md`: F5-01 se aprueba antes de implementar el resto.
+
+- [x] **F5-01 Diseño del workspace.** Decidir y llevar a `docs/arquitectura.md`:
+  - **Carpetas.** Propuesta: `/workspace/projects/<slug>/` pasa a ser la raíz del workspace, con un repo por subcarpeta (`<slug>/<repo>/`). Claude corre en la raíz y el sandbox abre solo esa carpeta.
+  - **Contexto común.** Un `CLAUDE.md` en la raíz, que DevPod genera, con el mapa de repos (nombre, rol, ruta, rama de preview). Un solo grafo de Graphify en la raíz.
+  - **Dónde viven las specs.** Propuesta: en un repo marcado como principal, con `.specify/` y `specs/`. Alternativa: un repo de specs aparte.
+  - **Tokens.** Uno por repo, o uno compartido si el token fine-grained cubre todos los repos del proyecto.
+  - **Proyectos de un solo repo.** Cómo pasan al nuevo formato: mover el repo a `<slug>/<repo>/` cambia el `cwd`, así que `--resume` no encuentra la conversación y queda el aviso `conversation_reset`.
+  - *Listo:* arquitectura aprobada y actualizada.
+  - Notas: aprobado por el usuario al pedir F5-01 a F5-07 sin su intervención. Se eligió una variante de la propuesta: el repo principal queda en la raíz de la carpeta del proyecto y los adicionales van en subcarpetas excluidas de su git, así los proyectos actuales no se migran, `--resume` sigue funcionando y Spec Kit no cambia. Por lo mismo el principal sigue en `projects` y `project_repos` guarda solo los adicionales. El contexto va en `CLAUDE.local.md` (verificado con el CLI 2.1.332; dentro de `/tmp` el CLI no carga ninguna memoria de proyecto, ni `CLAUDE.md`, pero en `/workspace` y en `$HOME` sí) y el grafo único usa `.graphifyignore` con `!/<repo>/` (verificado con graphifyy 0.9.129). Detalle en "Proyectos con varios repos" de la arquitectura.
+- [ ] **F5-02 Modelo de datos.** Migración con la tabla `project_repos`: id, proyecto, slug, nombre, rol (`frontend`, `backend` u otro), `repo_url`, rama de preview, app de Coolify, `base_commit` y si es el principal. `credentials` pasa a ser por repo. Los proyectos actuales quedan con un repo. El DTO de proyecto suma `repos[]`, sin tokens. *Listo:* la migración es idempotente, y un proyecto existente se lee igual que antes con un repo.
+- [ ] **F5-03 Alta y edición con varios repos.**
+  - Alta: el formulario Nuevo proyecto acepta una lista de repos (link, token, rol, rama de preview, app de Coolify). Cada token se valida contra GitHub, se clona cada repo en su subcarpeta (por `paths.ts`), se instala Graphify en la raíz y se genera el `CLAUDE.md` del workspace.
+  - Editar proyecto (F4-06): agregar un repo (lo clona) o quitarlo (la carpeta queda en el servidor, como al archivar). Ambas cosas solo sin turnos en curso.
+  - *Listo:* un proyecto con front y backend queda listo, y Claude responde preguntas que cruzan los dos repos.
+- [ ] **F5-04 Cambios, Descartar y Publicar por repo.**
+  - El diff se mide en cada repo contra su `base_commit`. El panel agrupa por repo y `diff_updated` lleva todos.
+  - Descartar es por repo.
+  - Publicar hace commit y push en cada repo con cambios, cada uno a su rama de preview desde su repo temporal limpio. Entre repos no hay push atómico: si uno falla, los demás quedan publicados y la PWA muestra el resultado por repo, con reintento solo del que falló.
+  - El historial (F4-01) indica el repo.
+  - *Listo:* un cambio que toca front y backend se publica en los dos con el mismo mensaje y se ve por repo en el historial.
+- [ ] **F5-05 Preview por repo.** Estado del deploy y link de cada app de Coolify (por ejemplo la web y la API) en la pestaña Preview y en el chip del escritorio. *Listo:* se ven los dos deploys tras publicar.
+- [ ] **F5-06 Spec-Driven en el workspace.**
+  - Spec Kit se instala donde decida F5-01. La constitución y la spec cubren todos los repos, y el plan y las tareas indican el repo de cada tarea.
+  - El commit de cada tarea va en cada repo que cambió.
+  - La rama de la feature tiene el mismo nombre en todos los repos tocados, y Publicar la empuja en cada uno (F3-04).
+  - *Listo:* una feature con tareas en front y backend recorre todas las fases y queda con commits en los dos repos.
+- [ ] **F5-07 Prueba real.** Un proyecto con dos repos reales de GitHub y dos apps en Coolify: una feature Spec-Driven que cruza los dos, publicada y abierta desde el celular. *Listo:* funciona sin tocar el computador.
+
+## Fase 6: aislamiento y equipo
 
 - [ ] Un contenedor por proyecto, PR automático de la rama de la feature a `main`, una preview por feature.

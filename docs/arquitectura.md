@@ -13,7 +13,7 @@ Un pod en Coolify ejecuta Claude Code sobre los repos de tus proyectos y una app
 
 ## Proyectos independientes
 
-Cada proyecto tiene su carpeta, su repo de GitHub, su token y su conversación; nada se comparte entre proyectos salvo el pod y tu login de Claude.
+Cada proyecto tiene su carpeta, sus repos de GitHub (uno principal y, si quieres, otros como el front y el backend), sus tokens y su conversación; nada se comparte entre proyectos salvo el pod y tu login de Claude.
 
 | Qué tiene cada proyecto | Dónde vive |
 | --- | --- |
@@ -115,6 +115,22 @@ flowchart TB
 ```
 
 El backend lanza el CLI dentro del pod; Claude edita el volumen y consulta Graphify, y solo el chat y el contexto viajan a Anthropic. Publicar empuja a `preview` y Coolify la despliega.
+
+## Proyectos con varios repos (workspace)
+
+Un proyecto puede agrupar varios repos que Claude trabaja juntos (por ejemplo la API y la web), con un solo chat, un solo grafo y un solo flujo Spec-Driven.
+
+| Qué | Cómo |
+| --- | --- |
+| Carpetas | El repo **principal** sigue en `/workspace/projects/<slug>/`, igual que un proyecto de un solo repo (así los proyectos existentes no se mueven y `--resume` sigue funcionando). Cada repo adicional se clona en una subcarpeta `/workspace/projects/<slug>/<repo>/`, que DevPod excluye en `.git/info/exclude` del principal: para su git la subcarpeta no existe y `git add -A` no la toma |
+| Datos | El principal sigue en `projects` (repo, rama de preview, app de Coolify, `base_commit`, token en `credentials`). Los adicionales van en `project_repos`, cada uno con su rol, rama de preview, app de Coolify, `base_commit` y su propio token cifrado (dato autenticado `<proyecto>:<repo>`) |
+| Contexto de Claude | Claude corre en la carpeta del principal y ve todos los repos. DevPod escribe `CLAUDE.local.md` en esa carpeta (excluido del git del principal) con el mapa de repos: carpeta, rol, link y rama de preview, y la regla de hacer commit dentro del repo que cambió. Verificado con el CLI 2.1.332: `CLAUDE.local.md` se carga como memoria del proyecto |
+| Grafo | Uno solo, en el principal. Graphify respeta `.git/info/exclude`, así que DevPod escribe un `.graphifyignore` (también excluido) con `!/<repo>/` por cada adicional; verificado con graphifyy 0.9.129: el grafo incluye el subrepo y respeta su propio `.gitignore` (no entra a `node_modules`) |
+| Specs | Spec Kit, `.specify/` y `specs/` viven en el principal, como hoy. La spec, el plan y las tareas cubren todos los repos; cada tarea indica la carpeta del repo que cambia |
+| Tokens | Uno por repo. Al agregar un repo se puede reusar el token del principal (un token fine-grained puede cubrir varios repos): igual se verifica el permiso de push contra el repo nuevo |
+| Cambios y Publicar | El diff, Descartar y Publicar son por repo, cada uno contra su `base_commit` y con su token. Publicar empuja cada repo con cambios a su rama de preview (y a la rama de la feature) desde su propio repo temporal limpio; entre repos no hay push atómico: si uno falla, los demás quedan publicados y el reintento solo lleva lo pendiente |
+| Quitar un repo | Solo sin turnos ni trabajos de git en curso. Su token se borra y su carpeta pasa a `/workspace/projects/.trash/<slug>/`, fuera de la carpeta del proyecto, así Claude deja de verla (`.trash` nunca es un slug válido) |
+| Nombres reservados | La carpeta de un repo adicional no puede existir ya en el principal ni llamarse `.git`, `.claude`, `.specify`, `specs`, `graphify-out` o `node_modules` |
 
 ## Componentes
 
