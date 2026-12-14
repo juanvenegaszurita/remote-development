@@ -479,6 +479,20 @@ describe('changes and publish per repo (F5-04)', () => {
     expect(history.every((h) => publishRecordSchema.safeParse(h).success)).toBe(true);
   });
 
+  it('pushes the feature branch of a Spec-Driven feature in every repo it publishes', async () => {
+    const { id, dir, changes } = await setup();
+    db.prepare(
+      `INSERT INTO workflow_runs (id, project_id, feature_name, branch, phase, status)
+       VALUES ('w1', ?, 'Precio', '001-precio', 'implement', 'awaiting_approval')`,
+    ).run(id);
+    await changes.publish(id, { version: (await changes.summary(id)).version, message: MESSAGE });
+    for (const name of ['api', 'web']) {
+      const bare = join(base, `${name}.git`);
+      expect(git(bare, 'rev-parse', 'refs/heads/001-precio')).toBe(previewOf(name));
+    }
+    expect(previewOf('web')).toBe(git(join(dir, 'web'), 'rev-parse', 'HEAD'));
+  });
+
   it('a repo that fails does not undo the other; the retry takes only what is left', async () => {
     const { id, webId, dir, changes } = await setup();
     // Someone else moved web's preview branch on GitHub: its push must not be forced.

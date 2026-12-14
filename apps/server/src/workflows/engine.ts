@@ -15,6 +15,7 @@ import type { TurnOutcome } from '../agent/runner.js';
 import { openProjectGit } from '../git/project.js';
 import { commitPending } from '../git/publish.js';
 import type { ProjectPaths } from '../projects/paths.js';
+import { createRepoStore } from '../projects/repos.js';
 import {
   hasSpecKit,
   installSpecKit,
@@ -201,6 +202,25 @@ export function createWorkflowEngine(deps: WorkflowEngineDeps): WorkflowEngine {
       throw new WorkflowError('workflow_not_found', 'workflow not found');
     }
     return row;
+  }
+
+  const repoStore = createRepoStore(db);
+
+  /**
+   * Commits what a phase or task left, with the same message, in every repo of the project
+   * that changed (F5): the principal and each extra repo, each in its own history.
+   */
+  async function commitEveryRepo(
+    projectId: string,
+    dir: string,
+    resolve: (relativePath: string) => Promise<string>,
+    message: string,
+  ): Promise<void> {
+    await commitPending(await openProjectGit(dir), author, message);
+    for (const repo of repoStore.list(projectId)) {
+      if (repo.principal || repo.status !== 'ready') continue;
+      await commitPending(await openProjectGit(await resolve(repo.path)), author, message);
+    }
   }
 
   function projectOf(projectId: string) {
@@ -451,7 +471,7 @@ export function createWorkflowEngine(deps: WorkflowEngineDeps): WorkflowEngine {
     const commitAs =
       options.commitAs ??
       (phase.artifact !== null ? `docs(${current.branch ?? 'spec'}): ${phase.id}` : null);
-    if (commitAs !== null) await commitPending(await openProjectGit(dir), author, commitAs);
+    if (commitAs !== null) await commitEveryRepo(row.project_id, dir, resolve, commitAs);
 
     if (options.task !== null && options.runAll && phase.tasks) {
       // The next pending task after this one: a task Claude left unmarked is not retried

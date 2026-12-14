@@ -643,3 +643,66 @@ describe('workflow routes', () => {
     ).toBe(true);
   });
 });
+
+describe('Spec-Driven in a workspace (F5-06)', () => {
+  it('commits each task in every repo it changed, with the same message', async () => {
+    const dir = addProject('p1', 'tienda');
+    // An extra repo in its folder, excluded from the principal's git (as F5-03 leaves it).
+    const web = join(dir, 'web');
+    mkdirSync(web);
+    git(web, 'init', '-q', '-b', 'main');
+    write(web, 'src/app.ts', 'export const web = 1;\n');
+    git(web, 'add', '-A');
+    git(web, 'commit', '-q', '-m', 'init web');
+    writeFileSync(join(dir, '.git', 'info', 'exclude'), '/web/\n');
+    db.prepare(
+      `INSERT INTO project_repos (id, project_id, slug, role, repo_url, status)
+       VALUES ('r2', 'p1', 'web', 'frontend', 'u', 'ready')`,
+    ).run();
+    // T001 changes the API, T002 the web, T003 both.
+    behave = (prompt, projectDir) => {
+      const status = speckitClaude(prompt, projectDir);
+      const task = /task (T\d+)/.exec(prompt)?.[1];
+      if (task === 'T001') rmSync(join(projectDir, 'src', 'T001.ts'));
+      if (task === 'T002' || task === 'T003') write(projectDir, `web/src/${task}.ts`, 'x\n');
+      if (task === 'T002') rmSync(join(projectDir, 'src', 'T002.ts'));
+      if (task === 'T001') write(projectDir, 'src/api.ts', 'export const api = 1;\n');
+      return status;
+    };
+
+    let run = await settled((await engine.start('p1', DESCRIPTION)).id);
+    for (const phase of ['constitution', 'specify', 'clarify', 'plan', 'tasks', 'analyze']) {
+      expect(run.phase).toBe(phase);
+      const optional = phase === 'clarify' || phase === 'analyze';
+      run = await engine.approve(run.id, optional ? { skip: true } : {});
+      if (run.status === 'running') run = await settled(run.id);
+      if (optional && run.status === 'pending' && run.phase !== 'implement') {
+        run = await settled((await engine.run(run.id)).id);
+      }
+    }
+    expect(run.phase).toBe('implement');
+    run = await settled((await engine.run(run.id)).id);
+    expect(run.tasks?.every((t) => t.done)).toBe(true);
+
+    const subjects = (cwd: string) => git(cwd, 'log', '--format=%s').split('\n');
+    const principal = subjects(dir);
+    const webLog = subjects(web);
+    const commitOf = (id: string) => principal.find((s) => s.includes(` ${id} `));
+    // The phases' artifacts are in the principal only.
+    expect(principal).toContain('docs(001-health-endpoint): plan');
+    expect(webLog.some((s) => s.startsWith('docs('))).toBe(false);
+    // Each task: a commit in each repo it changed, with the same message.
+    expect(commitOf('T001')).toBeDefined();
+    expect(webLog.find((s) => s.includes(' T001 '))).toBeUndefined();
+    expect(webLog.find((s) => s.includes(' T002 '))).toBe(
+      'feat(001-health-endpoint): T002 [P] Add the endpoint in src/api.ts',
+    );
+    // T002 also marked tasks.md in the principal: that commit is there too.
+    expect(commitOf('T002')).toBe(webLog.find((s) => s.includes(' T002 ')));
+    expect(webLog.find((s) => s.includes(' T003 '))).toBe(commitOf('T003'));
+    // Nothing of web entered the principal's history; both folders are clean.
+    expect(git(dir, 'log', '--name-only', '--format=')).not.toContain('web/');
+    expect(git(dir, 'status', '--porcelain')).toBe('');
+    expect(git(web, 'status', '--porcelain')).toBe('');
+  });
+});

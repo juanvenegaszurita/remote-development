@@ -73,7 +73,8 @@ This project is a workspace of ${repos.length} git repositories that you work on
 ${rows.join('\n')}
 
 - The principal repo ignores the other folders (they are excluded in its \`.git/info/exclude\`). Run git from inside the folder of the repo you change (for example \`cd ${repos.find((r) => !r.principal)?.path ?? 'web'} && git status\`) and commit there; never add one repo to another.
-- Specs (\`specs/\`, \`.specify/\`) live in the principal repo and cover every repo: in plans and task lists, start each task with the folder of the repo it changes.
+- Specs (\`specs/\`, \`.specify/\`) live in the principal repo and cover every repo: the constitution and each spec describe the whole workspace, and in plans and task lists each task starts with the folder of the repo it changes (for example \`web/: add the price to the cart\`).
+- A Spec-Driven feature has one branch name for every repo: DevPod commits each task in every repo that changed and pushes the feature branch in each one when it publishes.
 - Never push: DevPod publishes each repo to its preview branch.
 `;
 }
