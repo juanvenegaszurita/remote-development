@@ -13,6 +13,8 @@ import { registerSessionRoutes } from './routes/sessions.js';
 import { registerWebApp } from './web/static.js';
 import { registerWorkflowRoutes } from './routes/workflows.js';
 import type { WorkflowEngine } from './workflows/engine.js';
+import type { PushService } from './push/service.js';
+import { registerPushRoutes } from './routes/push.js';
 
 export interface AppDeps {
   /** Required: there is no way to build the app without an access layer. */
@@ -25,6 +27,7 @@ export interface AppDeps {
   changes?: ProjectChanges;
   deploy?: DeployService;
   workflows?: WorkflowEngine;
+  push?: PushService;
   logger?: boolean;
   socket?: SessionSocketOptions;
   /** Folder of the built PWA; omitted, only the API is served. */
@@ -60,6 +63,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   if (deps.changes) registerChangesRoutes(app, deps.changes);
   if (deps.deploy) registerDeployRoutes(app, deps.deploy);
   if (deps.workflows) registerWorkflowRoutes(app, deps.workflows);
+  if (deps.push) registerPushRoutes(app, deps.push);
   if (deps.sessions) {
     registerSessionRoutes(app, deps.sessions);
     registerSessionSocket(app, deps.sessions, deps.auth, deps.socket);

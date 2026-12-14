@@ -5,6 +5,7 @@ import { EmptyState } from '../components/EmptyState.js';
 import { Icon, type IconName } from '../components/Icon.js';
 import { NewProjectButton } from '../components/NewProjectButton.js';
 import { NewProjectForm } from '../components/NewProjectForm.js';
+import { NotificationsButton } from '../components/NotificationsButton.js';
 import { ProjectList } from '../components/ProjectList.js';
 import { ProjectStatus } from '../components/ProjectStatus.js';
 import { PreviewPanel } from '../components/PreviewPanel.js';
@@ -32,16 +33,19 @@ export function MobileLayout(props: LayoutProps) {
             <img src="/favicon.svg" alt="" className="size-6" />
             <h1 className="text-lg font-semibold tracking-tight">Proyectos</h1>
           </div>
-          {props.onLogout && (
-            <button
-              type="button"
-              onClick={props.onLogout}
-              aria-label="Cerrar sesión"
-              className="grid size-11 place-items-center rounded-xl text-zinc-400 active:bg-zinc-900"
-            >
-              <Icon name="logout" />
-            </button>
-          )}
+          <div className="flex items-center">
+            <NotificationsButton className="grid size-11 place-items-center rounded-xl text-zinc-400 active:bg-zinc-900" />
+            {props.onLogout && (
+              <button
+                type="button"
+                onClick={props.onLogout}
+                aria-label="Cerrar sesión"
+                className="grid size-11 place-items-center rounded-xl text-zinc-400 active:bg-zinc-900"
+              >
+                <Icon name="logout" />
+              </button>
+            )}
+          </div>
         </header>
         <main className="min-h-0 flex-1 overflow-y-auto">
           <ProjectList

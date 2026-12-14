@@ -215,6 +215,9 @@ devpod/
 | `POST /api/projects/:id/publish` | Commit de lo pendiente y push a la rama de preview. Recibe la `version` del diff revisado y el mensaje; 409 si el diff cambió, si Claude está trabajando o si la rama en GitHub tiene commits que no están aquí (nunca fuerza) |
 | `GET /api/projects/:id/publishes` | Historial de publicaciones (las 50 últimas): commit, mensaje, rama, resultado del push (con el motivo si falló) y último estado del deploy |
 | `POST /api/projects/:id/publish/suggestion` | Mensaje de commit sugerido por Claude (`claude -p` sin herramientas ni sesión) a partir del diff |
+| `GET /api/push/key` | Clave pública VAPID para suscribir el navegador a notificaciones |
+| `POST /api/push/subscriptions` / `DELETE` | Suscribe (o quita) este navegador; solo se aceptan servicios push conocidos (FCM, Mozilla, Apple, Windows) |
+| `POST /api/push/test` | Manda un aviso de prueba a los navegadores suscritos |
 | `GET /api/projects/:id/deploy` | Estado del último deploy en Coolify y URL: `unconfigured`, `none`, `building`, `running`, `failed` o `unknown` (Coolify no respondió; trae el motivo) |
 
 ### Eventos por WebSocket
@@ -309,6 +312,7 @@ Ya tienes el servidor con Coolify y la cuenta de Claude; falta la imagen del pod
 | `COOLIFY_API_URL`, `COOLIFY_API_TOKEN` | Estado de los deploys. Opcionales, pero van juntas: la dirección de Coolify (con o sin `/api/v1`) y un token de solo lectura (`read`). Sin ellas la preview sale como "Sin Coolify" |
 | `APP_PASSWORD` o `CF_ACCESS_AUD` | Acceso a la PWA (al menos una; con las dos se exigen ambas). `APP_PASSWORD` necesita 12 caracteres o más |
 | `CF_ACCESS_TEAM_DOMAIN` | Dominio del equipo de Cloudflare Zero Trust (`miequipo.cloudflareaccess.com`), obligatorio con `CF_ACCESS_AUD` |
+| `PUSH_SUBJECT` | Opcional. Contacto que ven los servicios push en el token VAPID: `mailto:tu@correo` o `https://dev.tudominio.cl` (por defecto `mailto:devpod@example.com`) |
 | `TRUST_PROXY_HOPS` | Proxies delante del servidor (por defecto `1`, el Traefik de Coolify). El límite de logins cuenta por la IP que vio el proxy más lejano en el que se confía; `0` si el servidor recibe conexiones directas |
 
 El link del repo, el token y el UUID de Coolify de cada proyecto se cargan desde la interfaz, no como variables.
@@ -335,6 +339,7 @@ La PWA puede ejecutar comandos en tu servidor, así que trata su acceso como si 
 - **Git del servidor endurecido:** el servidor y `claude` corren con el mismo usuario, y Claude puede escribir el `.git` del proyecto. Todo git que corre el servidor (`git/exec.ts`, `runGit`) ignora la configuración global y de sistema (`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`) y desactiva hooks, fsmonitor y credential helpers (`-c core.hooksPath=/dev/null` y similares); con token, además corre sin `HOME`. El script de `GIT_ASKPASS` está en la imagen como root (`/usr/local/libexec/devpod/git-askpass`), así que ese usuario no puede reemplazarlo. Sobre la carpeta de un proyecto, además (`git/project.ts`): anula cada filtro `clean`/`smudge` que declare su configuración, fija `GIT_DIR` y `GIT_WORK_TREE`, exige que `.git` sea una carpeta real y apaga la firma de commits y los submódulos. Para Publicar, el push no sale de la carpeta del proyecto, donde `.git/config` (por ejemplo `url.*.insteadOf`) podría desviarlo: sale de un repo temporal limpio que trae los commits del proyecto sin token.
 - **Secretos fuera del repo:** variables en Coolify y `.env` en `.gitignore`. Claude lee lo que haya en el workspace, así que no guardes ahí claves de producción.
 - **Token OAuth:** guárdalo solo como secreto de Coolify; si se filtra, revócalo y genera otro.
+- **Notificaciones push:** el aviso viaja cifrado de punta a punta por el servicio push del navegador (Google, Apple o Mozilla) y solo dice el proyecto y cómo terminó el turno, nunca texto del chat. El servidor solo envía a hosts de esos servicios (una suscripción no puede apuntarlo a otra dirección), guarda la clave privada VAPID cifrada con `MASTER_KEY` y olvida las suscripciones que el servicio da por caducadas (404/410). El service worker no muestra el aviso si la app está abierta y visible.
 
 ## Plan por fases
 

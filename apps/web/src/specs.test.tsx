@@ -3,7 +3,9 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import type { ProjectDto, PublishRecord, WorkflowRunDto } from '@devpod/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChangesPanel } from './components/ChangesPanel.js';
+import { NotificationsButton } from './components/NotificationsButton.js';
 import { PublishHistory } from './components/PublishHistory.js';
+import { keyBytes } from './hooks/usePush.js';
 import { SpecPanel } from './components/SpecPanel.js';
 import { notifyDeploy, notifyWorkflow, onOpenSession, preferredSession } from './projectEvents.js';
 
@@ -297,5 +299,19 @@ describe('PublishHistory', () => {
     publishes = [{ ...last, id: '3', message: 'feat: cuatro', deployStatus: 'building' }];
     notifyDeploy('p1', null);
     await screen.findByText('feat: cuatro');
+  });
+});
+
+describe('notifications', () => {
+  it('turns the VAPID key into the bytes PushManager wants', () => {
+    const bytes = keyBytes('BAEC_-8');
+    expect([...bytes]).toEqual([4, 1, 2, 255, 239]);
+  });
+
+  it('explains when this browser cannot receive notices', async () => {
+    render(<NotificationsButton className="x" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Notificaciones' }));
+    await screen.findByText(/pantalla de inicio/);
+    expect(screen.queryByRole('button', { name: 'Activar' })).toBeNull();
   });
 });

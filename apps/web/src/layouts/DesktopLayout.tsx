@@ -6,6 +6,7 @@ import { EmptyState } from '../components/EmptyState.js';
 import { Icon } from '../components/Icon.js';
 import { NewProjectButton } from '../components/NewProjectButton.js';
 import { NewProjectForm } from '../components/NewProjectForm.js';
+import { NotificationsButton } from '../components/NotificationsButton.js';
 import { ProjectList, repoLabel } from '../components/ProjectList.js';
 import { ProjectStatus } from '../components/ProjectStatus.js';
 import { PublishButton } from '../components/PublishButton.js';
@@ -52,6 +53,7 @@ export function DesktopLayout(props: LayoutProps) {
               />
             </>
           )}
+          <NotificationsButton className="grid size-9 place-items-center rounded-lg text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100" />
           {props.onLogout && (
             <button
               type="button"

@@ -8,11 +8,13 @@ import { migrate } from '../src/db/migrate.js';
 import { migrations, type Migration } from '../src/db/migrations.js';
 
 const TABLES = [
+  'app_settings',
   'auth_sessions',
   'credentials',
   'messages',
   'projects',
   'publishes',
+  'push_subscriptions',
   'sessions',
   'workflow_runs',
 ];

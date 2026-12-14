@@ -132,4 +132,22 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE workflow_runs ADD COLUMN error TEXT;
     `,
   },
+  {
+    id: 6,
+    name: 'push_notifications',
+    // Web Push: the browsers that asked for notices, and the server's VAPID key pair
+    // (the private key encrypted with MASTER_KEY, like the GitHub tokens).
+    sql: `
+      CREATE TABLE push_subscriptions (
+        endpoint   TEXT PRIMARY KEY,
+        p256dh     TEXT NOT NULL,
+        auth       TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+      CREATE TABLE app_settings (
+        key   TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
+    `,
+  },
 ];

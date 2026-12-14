@@ -289,6 +289,25 @@ describe('sessions', () => {
     expect(sessions.get(id)?.status).toBe('error');
   });
 
+  it('tells onTurnFinished how every turn ended', async () => {
+    const finished: string[] = [];
+    const service = createSessionService({
+      db,
+      paths: createProjectPaths(root),
+      runner: createRunner({
+        command: [process.execPath, FAKE],
+        env: { PATH: process.env['PATH'] },
+      }),
+      queue: new TurnQueue(),
+      onTurnFinished: (projectId, sessionId, outcome) =>
+        finished.push(`${projectId}:${sessionId === id ? 's' : '?'}:${outcome.status}`),
+    });
+    const { id } = service.create('p1');
+    await service.send(id, 'hola').done;
+    await service.send(id, 'otra', { beforeTurn: () => Promise.reject(new Error('x')) }).done;
+    expect(finished).toEqual(['p1:s:completed', 'p1:s:failed']);
+  });
+
   it('refuses messages while the project is not ready', () => {
     const { id } = sessions.create('p1');
     db.prepare("UPDATE projects SET status = 'error' WHERE id = 'p1'").run();

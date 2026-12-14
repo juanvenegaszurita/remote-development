@@ -20,6 +20,8 @@ import { createProjectPaths } from './projects/paths.js';
 import { createProjectService } from './projects/service.js';
 import { createWorkflowEngine } from './workflows/engine.js';
 import { createGraphRebuilder } from './graphify/rebuild.js';
+import { createPushService } from './push/service.js';
+import { turnNotice } from './push/notices.js';
 
 const config = loadConfig();
 await mkdir(config.projectsRoot, { recursive: true });
@@ -59,6 +61,15 @@ const changes = createProjectChanges({
   rebuildGraph: createGraphRebuilder(),
   onError: (error, context) => app.log.error({ err: error, context }, 'changes job failed'),
 });
+const push = createPushService({
+  db,
+  vault,
+  subject: config.pushSubject,
+  onError: (error) => app.log.warn({ err: error }, 'push notification failed'),
+});
+const projectName = db.prepare<[string], { name: string }>(
+  'SELECT name FROM projects WHERE id = ?',
+);
 const sessions: SessionService = createSessionService({
   db,
   paths,
@@ -70,6 +81,14 @@ const sessions: SessionService = createSessionService({
       type: 'diff_updated',
       diff: await changes.refreshInSlot(projectId),
     });
+  },
+  // Phone in the pocket: a notice when Claude finishes (the service worker skips it if the
+  // app is open and visible).
+  onTurnFinished: (projectId, _sessionId, outcome) => {
+    const name = projectName.get(projectId)?.name ?? 'Proyecto';
+    void push
+      .notify(turnNotice(projectId, name, outcome.status))
+      .catch((error: unknown) => app.log.warn({ err: error }, 'push notification failed'));
   },
   onError: (error, context) => app.log.error({ err: error, context }, 'session hook failed'),
 });
@@ -91,6 +110,7 @@ const app = buildApp({
   changes,
   deploy,
   workflows,
+  push,
   projects: createProjectService({
     db,
     vault,

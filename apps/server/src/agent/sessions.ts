@@ -90,6 +90,8 @@ export interface SessionServiceDeps {
    * project runs meanwhile). Errors are reported to onError and do not fail the turn.
    */
   afterTurn?: (projectId: string) => Promise<void>;
+  /** Every finished turn (push notifications). Must not throw. */
+  onTurnFinished?: (projectId: string, sessionId: string, outcome: TurnOutcome) => void;
   onError?: (error: unknown, context: string) => void;
 }
 
@@ -428,6 +430,11 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
       sessionId,
     );
     emit(sessionId, { type: 'turn_finished', turnId, outcome });
+    try {
+      deps.onTurnFinished?.(projectId, sessionId, outcome);
+    } catch (error) {
+      deps.onError?.(error, 'onTurnFinished');
+    }
     if (hooks.afterTurn) {
       await hooks.afterTurn(outcome).catch((error: unknown) => {
         deps.onError?.(error, 'turn hook');

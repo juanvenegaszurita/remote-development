@@ -27,6 +27,11 @@ const envSchema = z
       .url({ protocol: /^https?$/, error: 'COOLIFY_API_URL must be an http(s) URL' })
       .optional(),
     COOLIFY_API_TOKEN: z.string().min(1).optional(),
+    /** Contact the push services see in the VAPID token: mailto: or https:. */
+    PUSH_SUBJECT: z
+      .string()
+      .regex(/^(mailto:[^\s@]+@[^\s@]+|https:\/\/\S+)$/, 'PUSH_SUBJECT must be mailto: or https:')
+      .default('mailto:devpod@example.com'),
   })
   .refine((env) => env.APP_PASSWORD !== undefined || env.CF_ACCESS_AUD !== undefined, {
     message: 'Set APP_PASSWORD or CF_ACCESS_AUD: the API never runs without an access layer',
@@ -48,6 +53,8 @@ export interface Config {
   /** Built PWA; by default apps/web/dist next to this server. */
   webDist: string;
   trustProxyHops: number;
+  /** VAPID subject of push notifications. */
+  pushSubject: string;
   /** Absent: deploy status shows as not configured. */
   coolify?: { url: string; token: string };
   /** At least one is set; with both, a request must pass both. */
@@ -73,6 +80,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     gitAuthor: { name: parsed.GIT_AUTHOR_NAME, email: parsed.GIT_AUTHOR_EMAIL },
     webDist: parsed.WEB_DIST ?? DEFAULT_WEB_DIST,
     trustProxyHops: parsed.TRUST_PROXY_HOPS,
+    pushSubject: parsed.PUSH_SUBJECT,
     ...(parsed.COOLIFY_API_URL === undefined || parsed.COOLIFY_API_TOKEN === undefined
       ? {}
       : { coolify: { url: parsed.COOLIFY_API_URL, token: parsed.COOLIFY_API_TOKEN } }),
