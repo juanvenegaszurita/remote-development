@@ -1,6 +1,9 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { isAbsolute } from 'node:path';
-import type { StreamEvent } from '@devpod/shared';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { isAbsolute, join } from 'node:path';
+import { AGENT_NAME, type StreamEvent } from '@devpod/shared';
+import type { CliAgents } from '../agents/store.js';
 import { redact } from '../git/exec.js';
 import type { DevTools, TurnTools } from '../devtools/turn.js';
 import { LineBuffer, StreamParser, type ParserWarning } from './parser.js';
@@ -103,6 +106,10 @@ export interface RunTurnOptions {
   projectDir: string;
   prompt: string;
   resumeSessionId?: string | undefined;
+  /** Global agents (F10-01), passed with --agents through a file of the turn. */
+  agents?: CliAgents | undefined;
+  /** Runs the turn as this agent (--agent): one of `agents`. Only in a new session. */
+  agent?: string | undefined;
   onEvent: (event: StreamEvent) => void;
 }
 
@@ -169,8 +176,22 @@ export function createRunner(options: RunnerOptions = {}): Runner {
   const oauthToken = env['CLAUDE_CODE_OAUTH_TOKEN'];
 
   return {
-    runTurn({ projectDir, prompt, resumeSessionId, onEvent }) {
+    runTurn({ projectDir, prompt, resumeSessionId, onEvent, agents, agent }) {
       if (!isAbsolute(projectDir)) throw new Error('projectDir must be absolute');
+      if (agent !== undefined && (!AGENT_NAME.test(agent) || !agents || !(agent in agents))) {
+        throw new Error('the turn agent must be one of the agents passed');
+      }
+      // The definitions go in a file only the server's user reads: a long prompt never hits
+      // the argv size limit and nothing shows them in `ps`.
+      let agentsDir: string | null = null;
+      const agentArgs: string[] = [];
+      if (agents && Object.keys(agents).length > 0) {
+        agentsDir = mkdtempSync(join(tmpdir(), 'devpod-agents-'));
+        const file = join(agentsDir, 'agents.json');
+        writeFileSync(file, JSON.stringify(agents), { mode: 0o600 });
+        agentArgs.push('--agents', file);
+        if (agent !== undefined) agentArgs.push('--agent', agent);
+      }
 
       const parser = new StreamParser();
       const lines = new LineBuffer();
@@ -190,7 +211,10 @@ export function createRunner(options: RunnerOptions = {}): Runner {
       }
       const child: ChildProcess = spawn(
         file,
-        [...prefix, ...claudeArgs(projectDir, resumeSessionId, tools?.args ?? [])],
+        [
+          ...prefix,
+          ...claudeArgs(projectDir, resumeSessionId, [...(tools?.args ?? []), ...agentArgs]),
+        ],
         {
           cwd: projectDir,
           env: turnEnv(claudeEnv(env), tools),
@@ -258,6 +282,7 @@ export function createRunner(options: RunnerOptions = {}): Runner {
           for (const timer of timers) clearTimeout(timer);
           try {
             tools?.cleanup();
+            if (agentsDir !== null) rmSync(agentsDir, { recursive: true, force: true });
           } catch {
             // A folder of /tmp left behind is harmless.
           }

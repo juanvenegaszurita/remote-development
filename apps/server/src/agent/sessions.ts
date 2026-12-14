@@ -10,6 +10,7 @@ import {
   type StreamEvent,
   type WorkflowRunDto,
 } from '@devpod/shared';
+import type { CliAgents } from '../agents/store.js';
 import type { ProjectPaths } from '../projects/paths.js';
 import { clipToolInput, toolImagesOf } from './parser.js';
 import type { TurnQueue } from './queue.js';
@@ -69,6 +70,11 @@ export interface TurnHooks {
   beforeTurn?: () => Promise<void>;
   /** After the CLI (and before the project's afterTurn). Errors go to onError. */
   afterTurn?: (outcome: TurnOutcome) => Promise<void>;
+  /**
+   * Runs the turn as this global agent (--agent), in a new Claude session: the CLI keeps
+   * a resumed session's agent, so the step never resumes the conversation's one.
+   */
+  agent?: string;
 }
 
 export interface SessionService {
@@ -106,6 +112,8 @@ export interface SessionServiceDeps {
    * project runs meanwhile). Errors are reported to onError and do not fail the turn.
    */
   afterTurn?: (projectId: string) => Promise<void>;
+  /** The global agents, read at each turn (F10-01). */
+  agents?: () => CliAgents;
   /** Every finished turn (push notifications). Must not throw. */
   onTurnFinished?: (projectId: string, sessionId: string, outcome: TurnOutcome) => void;
   onError?: (error: unknown, context: string) => void;
@@ -402,6 +410,7 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
     emit(sessionId, { type: 'turn_started', turnId });
 
     let sawAuthRetry = false;
+    const agents = deps.agents?.();
     const attempt = (resumeSessionId: string | null): Promise<TurnOutcome> => {
       const record = recorder(sessionId, turnId);
       sawAuthRetry = false;
@@ -409,6 +418,8 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
         projectDir,
         prompt: text,
         resumeSessionId: resumeSessionId ?? undefined,
+        agents,
+        agent: hooks.agent,
         onEvent: (event) => {
           if (
             event.type === 'api_retry' &&
@@ -442,9 +453,22 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
           });
         }
       }
+      if (hooks.agent !== undefined && !(agents && hooks.agent in agents)) {
+        return await finish(sessionId, session.project_id, turnId, hooks, {
+          status: 'failed',
+          exitCode: null,
+          signal: null,
+          claudeSessionId: null,
+          result: null,
+          stderr: '',
+          warnings: [],
+          error: `el agente ${hooks.agent} ya no existe`,
+        });
+      }
       // Read at run time: a message queued during the first turn resumes the id it produced.
       const stored = session.claude_session_id;
-      const resumed = stored !== null && isClaudeSessionId(stored) ? stored : null;
+      const resumed =
+        hooks.agent === undefined && stored !== null && isClaudeSessionId(stored) ? stored : null;
       let outcome = await attempt(resumed);
       if (
         resumed !== null &&

@@ -13,6 +13,7 @@
 //                      with the words of earlier turns; --resume of an unknown id fails like
 //                      the real CLI 2.1.332 ("No conversation found with session ID")
 //   (--output-format json) answers a commit message suggestion
+//   (--agent <name>)   answers "agente <name>: <prompt>" (a prompt with FAIL-STEP fails)
 // Every call is recorded in <cwd>/.fake-claude.json (argv, env, prompt, signals).
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -28,10 +29,28 @@ let prompt = '';
 process.stdin.setEncoding('utf8');
 for await (const chunk of process.stdin) prompt += chunk;
 
+const agentsIndex = process.argv.indexOf('--agents');
+const agentsFile =
+  agentsIndex > 0 ? JSON.parse(readFileSync(process.argv[agentsIndex + 1], 'utf8')) : null;
+const agentIndex = process.argv.indexOf('--agent');
+const agentName = agentIndex > 0 ? process.argv[agentIndex + 1] : null;
 writeFileSync(
   record,
-  JSON.stringify({ argv: process.argv.slice(2), env: process.env, prompt, cwd: process.cwd() }),
+  JSON.stringify({
+    argv: process.argv.slice(2),
+    env: process.env,
+    prompt,
+    cwd: process.cwd(),
+    agents: agentsFile,
+  }),
 );
+// Every orchestration step, in order (the record above keeps only the last call).
+if (agentName !== null) {
+  appendFileSync(
+    join(process.cwd(), '.fake-claude-steps'),
+    `${JSON.stringify({ agent: agentName, prompt })}\n`,
+  );
+}
 
 const init = (id = FAKE_SESSION) =>
   JSON.stringify({ type: 'system', subtype: 'init', session_id: id, cwd: process.cwd() });
@@ -121,6 +140,18 @@ if (process.argv.includes('json')) {
   process.stdout.write(`${init(sessionId)}\n`);
   await new Promise((resolve) => setTimeout(resolve, Number(prompt.slice(6))));
   process.stdout.write(`${result(sessionId)}\n`);
+  process.exit(0);
+} else if (agentName !== null) {
+  const id = randomUUID();
+  process.stdout.write(`${init(id)}\n`);
+  if (prompt.includes('FAIL-STEP')) {
+    process.stderr.write('step failed\n');
+    process.exit(1);
+  }
+  const answer = `agente ${agentName}: ${prompt.trim().split('\n')[0]}`;
+  process.stdout.write(
+    `${JSON.stringify({ type: 'result', subtype: 'success', session_id: id, result: answer, num_turns: 1, duration_ms: 5 })}\n`,
+  );
   process.exit(0);
 } else {
   process.stdout.write(`${init(sessionId)}\n${result(sessionId)}\n`);

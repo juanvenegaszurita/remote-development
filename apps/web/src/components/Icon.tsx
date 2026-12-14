@@ -24,6 +24,9 @@ const paths = {
   edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',
   trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
   chevron: 'M6 9l6 6 6-6',
+  agent:
+    'M12 3v3M7 6h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM9 11v1M15 11v1M9 15h6M3 11v3M21 11v3',
+  flow: 'M4 4h6v5H4zM14 15h6v5h-6zM7 9v3h10v3',
 } as const;
 
 export type IconName = keyof typeof paths;

@@ -1,3 +1,4 @@
+import { AgentsPage } from '../components/AgentsPage.js';
 import { ArchiveButton } from '../components/ArchiveButton.js';
 import { ChangesPanel } from '../components/ChangesPanel.js';
 import { DeployChips } from '../components/DeployStatus.js';
@@ -39,7 +40,11 @@ export function DesktopLayout(props: LayoutProps) {
           </div>
         ) : (
           <span className="text-sm text-zinc-500">
-            {props.route.name === 'new' ? 'Nuevo proyecto' : 'Ningún proyecto abierto'}
+            {props.route.name === 'new'
+              ? 'Nuevo proyecto'
+              : props.route.name === 'agents'
+                ? 'Agentes'
+                : 'Ningún proyecto abierto'}
           </span>
         )}
         <div className="flex shrink-0 items-center gap-2">
@@ -85,7 +90,16 @@ export function DesktopLayout(props: LayoutProps) {
             onSelect={(p) => props.navigate({ name: 'project', projectId: p.id, tab: 'chat' })}
           />
         </nav>
-        <div className="border-t border-zinc-800 p-3">
+        <div className="space-y-2 border-t border-zinc-800 p-3">
+          <button
+            type="button"
+            onClick={() => props.navigate({ name: 'agents', tab: 'agents' })}
+            aria-current={props.route.name === 'agents' ? 'page' : undefined}
+            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-900 aria-[current=page]:bg-zinc-900 aria-[current=page]:text-zinc-100"
+          >
+            <Icon name="agent" className="size-4 text-zinc-500" />
+            Agentes
+          </button>
           <NewProjectButton
             className="w-full"
             active={props.route.name === 'new'}
@@ -94,62 +108,70 @@ export function DesktopLayout(props: LayoutProps) {
         </div>
       </aside>
 
-      <main className="min-h-0 border-r border-zinc-800">
-        {props.route.name === 'new' ? (
-          <div className="h-full overflow-y-auto">
-            <div className="mx-auto max-w-xl px-6 py-8">
-              <h2 className="mb-1 text-lg font-semibold">Nuevo proyecto</h2>
-              <p className="mb-6 text-sm text-zinc-500">
-                Se clona el repo en el pod y se prepara Graphify. Tarda un minuto.
-              </p>
-              <NewProjectForm
-                onCreated={props.onProjectCreated}
-                onCancel={() => props.navigate({ name: 'projects' })}
-              />
-            </div>
-          </div>
-        ) : props.route.name === 'edit' && project?.status === 'ready' ? (
-          <div className="h-full overflow-y-auto">
-            <div className="mx-auto max-w-xl px-6 py-8">
-              <h2 className="mb-6 text-lg font-semibold">Editar proyecto</h2>
-              <EditProjectForm
+      {props.route.name === 'agents' ? (
+        <main className="col-span-2 min-h-0">
+          <AgentsPage />
+        </main>
+      ) : (
+        <>
+          <main className="min-h-0 border-r border-zinc-800">
+            {props.route.name === 'new' ? (
+              <div className="h-full overflow-y-auto">
+                <div className="mx-auto max-w-xl px-6 py-8">
+                  <h2 className="mb-1 text-lg font-semibold">Nuevo proyecto</h2>
+                  <p className="mb-6 text-sm text-zinc-500">
+                    Se clona el repo en el pod y se prepara Graphify. Tarda un minuto.
+                  </p>
+                  <NewProjectForm
+                    onCreated={props.onProjectCreated}
+                    onCancel={() => props.navigate({ name: 'projects' })}
+                  />
+                </div>
+              </div>
+            ) : props.route.name === 'edit' && project?.status === 'ready' ? (
+              <div className="h-full overflow-y-auto">
+                <div className="mx-auto max-w-xl px-6 py-8">
+                  <h2 className="mb-6 text-lg font-semibold">Editar proyecto</h2>
+                  <EditProjectForm
+                    key={project.id}
+                    project={project}
+                    onSaved={props.onProjectUpdated}
+                    onReposChanged={props.reloadProjects}
+                    onCancel={() =>
+                      props.navigate({ name: 'project', projectId: project.id, tab: 'chat' })
+                    }
+                  />
+                </div>
+              </div>
+            ) : project ? (
+              <ChatPanel
                 key={project.id}
                 project={project}
-                onSaved={props.onProjectUpdated}
-                onReposChanged={props.reloadProjects}
-                onCancel={() =>
-                  props.navigate({ name: 'project', projectId: project.id, tab: 'chat' })
-                }
+                onRemoveFailed={props.removeFailedProject}
               />
-            </div>
-          </div>
-        ) : project ? (
-          <ChatPanel
-            key={project.id}
-            project={project}
-            onRemoveFailed={props.removeFailedProject}
-          />
-        ) : (
-          <EmptyState icon="folder" title="Elige un proyecto">
-            Cada proyecto tiene su repo, su conversación y su preview.
-          </EmptyState>
-        )}
-      </main>
+            ) : (
+              <EmptyState icon="folder" title="Elige un proyecto">
+                Cada proyecto tiene su repo, su conversación y su preview.
+              </EmptyState>
+            )}
+          </main>
 
-      <aside className="min-h-0">
-        {project ? (
-          <RightColumn
-            key={project.id}
-            project={project}
-            route={props.route}
-            navigate={props.navigate}
-          />
-        ) : (
-          <EmptyState icon="diff" title="Cambios">
-            Los cambios del proyecto abierto aparecen aquí.
-          </EmptyState>
-        )}
-      </aside>
+          <aside className="min-h-0">
+            {project ? (
+              <RightColumn
+                key={project.id}
+                project={project}
+                route={props.route}
+                navigate={props.navigate}
+              />
+            ) : (
+              <EmptyState icon="diff" title="Cambios">
+                Los cambios del proyecto abierto aparecen aquí.
+              </EmptyState>
+            )}
+          </aside>
+        </>
+      )}
     </div>
   );
 }

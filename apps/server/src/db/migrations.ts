@@ -202,4 +202,22 @@ export const migrations: readonly Migration[] = [
       CREATE INDEX tool_images_session_idx ON tool_images (session_id);
     `,
   },
+  {
+    id: 9,
+    name: 'agents',
+    // Global agents (F10-01): every turn of every project gets them with --agents.
+    sql: `
+      CREATE TABLE agents (
+        id          TEXT PRIMARY KEY,
+        name        TEXT NOT NULL UNIQUE,
+        description TEXT NOT NULL,
+        prompt      TEXT NOT NULL,
+        tools       TEXT,
+        model       TEXT NOT NULL DEFAULT 'inherit'
+                      CHECK (model IN ('inherit', 'sonnet', 'opus', 'haiku')),
+        created_at  TEXT NOT NULL DEFAULT ${now},
+        updated_at  TEXT NOT NULL DEFAULT ${now}
+      );
+    `,
+  },
 ];

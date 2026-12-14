@@ -40,6 +40,8 @@ Cada proyecto tiene su carpeta, sus repos de GitHub (uno principal y, si quieres
 
 **Varias conversaciones por proyecto:** cada proyecto puede tener varios chats, cada uno con su propia sesión de Claude (`--resume` con su id), y en la cabecera del chat se cambia de uno a otro, se crea, se renombra o se borra. Todos trabajan sobre la misma carpeta y comparten la cola del proyecto: si dos piden algo a la vez, el segundo turno espera al primero.
 
+**Agentes globales:** en la pantalla Agentes se definen agentes (nombre, cuándo usarlo, instrucciones, herramientas y modelo) que sirven en todos los proyectos. Se guardan en la tabla `agents` y cada turno los recibe con `--agents <archivo>` (formato de subagentes de Claude Code, en un archivo temporal del turno con permisos 600 que se borra al terminar): Claude les delega con su herramienta `Agent` cuando la descripción encaja o cuando se lo pides. Las herramientas de un agente solo restringen: las reglas del pod y el sandbox se aplican igual. El nombre no cambia después de crearlo porque las orquestaciones lo usan.
+
 **Aislamiento:** cada turno corre el CLI con la carpeta del proyecto como directorio de trabajo y reglas que bloquean leer fuera de ella. Para un aislamiento total, la fase 5 pasa a un contenedor por proyecto.
 
 ## Flujos de trabajo: chat libre o Spec-Driven
@@ -272,6 +274,8 @@ devpod/
 | `POST /api/projects/:id/discard` | Vuelve la carpeta al último commit publicado (también deshace commits de Claude). Recibe la `version` del diff revisado; 409 si cambió o si Claude está trabajando. Con `repo`, solo ese repo (y la `version` es la suya); las carpetas de los otros repos nunca se tocan |
 | `POST /api/projects/:id/publish` | Commit de lo pendiente y push a la rama de preview. Recibe la `version` del diff revisado y el mensaje; 409 si el diff cambió, si Claude está trabajando o si la rama en GitHub tiene commits que no están aquí (nunca fuerza). Con varios repos, hace commit con el mismo mensaje y push en cada repo con cambios (o solo en `repo`), cada uno con su token y a su rama, y responde `repos` con el resultado de cada uno: si uno falla, los demás quedan publicados. Si solo un repo tenía cambios, su error es la respuesta, como con un repo. Se niega (`nested_repo`) si el principal tiene agregada la carpeta de otro repo |
 | `POST /api/projects/:id/sync` | Traer de GitHub: lee la rama de preview de cada repo con su token desde un repo temporal limpio. Responde `repos` (por repo: `up_to_date`, `fast_forwarded`, `needs_merge`, `no_remote_branch` o `failed`, con el commit de GitHub y cuántos commits faltaban), `sessionId` (la conversación donde Claude hace el merge, si hizo falta) y el diff. 409 si Claude está trabajando; con un solo repo, un fallo al leer GitHub es la respuesta (`fetch_rejected` o `fetch_failed`) |
+| `GET /api/agents`, `POST /api/agents` | Agentes globales: lista (por nombre) y alta. Máximo 30; 409 `agent_exists` si el nombre ya existe |
+| `PATCH /api/agents/:id`, `DELETE /api/agents/:id` | Edita (todo menos el nombre) o borra un agente |
 | `GET /api/projects/:id/publishes` | Historial de publicaciones (las 50 últimas): repo y su carpeta, commit, mensaje, rama, resultado del push (con el motivo si falló) y último estado del deploy |
 | `POST /api/projects/:id/publish/suggestion` | Mensaje de commit sugerido por Claude (`claude -p` sin herramientas ni sesión) a partir del diff |
 | `GET /api/status` | Estado del pod para la PWA: fecha de vencimiento del token de Claude y días que faltan |

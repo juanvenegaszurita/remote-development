@@ -7,6 +7,8 @@ import type { ProjectChanges } from './projects/changes.js';
 import type { DeployService } from './deploy/status.js';
 import { registerDeployRoutes } from './routes/deploy.js';
 import { registerChangesRoutes } from './routes/changes.js';
+import { registerAgentRoutes } from './routes/agents.js';
+import type { AgentStore } from './agents/store.js';
 import { registerProjectRoutes, registerRepoRoutes } from './routes/projects.js';
 import type { RepoService } from './projects/repoService.js';
 import { registerSessionSocket, type SessionSocketOptions } from './routes/session-socket.js';
@@ -29,6 +31,8 @@ export interface AppDeps {
   repos?: RepoService;
   sessions?: SessionService;
   changes?: ProjectChanges;
+  /** Global agents (F10-01). */
+  agents?: AgentStore;
   deploy?: DeployService;
   workflows?: WorkflowEngine;
   push?: PushService;
@@ -69,6 +73,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerProjectRoutes(app, deps.projects);
   if (deps.repos) registerRepoRoutes(app, deps.repos);
   if (deps.changes) registerChangesRoutes(app, deps.changes);
+  if (deps.agents) registerAgentRoutes(app, deps.agents);
   if (deps.deploy) registerDeployRoutes(app, deps.deploy);
   if (deps.workflows) registerWorkflowRoutes(app, deps.workflows);
   if (deps.push) registerPushRoutes(app, deps.push);

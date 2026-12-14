@@ -7,7 +7,12 @@ export type Route =
   | { name: 'new' }
   | { name: 'project'; projectId: string; tab: ProjectTab }
   /** #/p/<id>/edit: the project's settings form. */
-  | { name: 'edit'; projectId: string };
+  | { name: 'edit'; projectId: string }
+  /** #/agents and #/agents/orchestrations: the global agents and orchestrations (F10). */
+  | { name: 'agents'; tab: AgentsTab };
+
+export const AGENTS_TABS = ['agents', 'orchestrations'] as const;
+export type AgentsTab = (typeof AGENTS_TABS)[number];
 
 const isTab = (value: string | undefined): value is ProjectTab =>
   (PROJECT_TABS as readonly string[]).includes(value ?? '');
@@ -15,6 +20,9 @@ const isTab = (value: string | undefined): value is ProjectTab =>
 export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean);
   if (parts[0] === 'new' && parts.length === 1) return { name: 'new' };
+  if (parts[0] === 'agents') {
+    return { name: 'agents', tab: parts[1] === 'orchestrations' ? 'orchestrations' : 'agents' };
+  }
   if (parts[0] === 'p' && parts[1]) {
     let projectId: string;
     try {
@@ -32,5 +40,7 @@ export function routeHash(route: Route): string {
   if (route.name === 'projects') return '#/';
   if (route.name === 'new') return '#/new';
   if (route.name === 'edit') return `#/p/${encodeURIComponent(route.projectId)}/edit`;
+  if (route.name === 'agents')
+    return route.tab === 'agents' ? '#/agents' : '#/agents/orchestrations';
   return `#/p/${encodeURIComponent(route.projectId)}/${route.tab}`;
 }

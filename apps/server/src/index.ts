@@ -18,6 +18,7 @@ import { Vault } from './credentials/vault.js';
 import { openDatabase } from './db/index.js';
 import { bootstrapProject } from './projects/bootstrap.js';
 import { createProjectChanges } from './projects/changes.js';
+import { createAgentStore } from './agents/store.js';
 import { createProjectPaths } from './projects/paths.js';
 import { createProjectService } from './projects/service.js';
 import { createRepoService } from './projects/repoService.js';
@@ -80,9 +81,12 @@ const push = createPushService({
 const projectName = db.prepare<[string], { name: string }>(
   'SELECT name FROM projects WHERE id = ?',
 );
+const agents = createAgentStore(db);
 const sessions: SessionService = createSessionService({
   db,
   paths,
+  // Every turn gets the global agents: Claude can delegate to them (F10-01).
+  agents: () => agents.definitions(),
   runner: createRunner(config.devTools ? { devTools: createDevTools(config.devTools) } : {}),
   queue,
   // After each turn, every open chat of the project gets the new diff.
@@ -146,6 +150,7 @@ const app = buildApp({
   webDist: config.webDist,
   sessions,
   changes,
+  agents,
   deploy,
   workflows,
   push,
