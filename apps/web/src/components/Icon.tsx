@@ -15,6 +15,10 @@ const paths = {
   undo: 'M9 14l-5-5 5-5M4 9h11a5 5 0 0 1 0 10h-3',
   branch:
     'M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9c0 6-12 3-12 9',
+  spec: 'M9 4h6v3H9zM7 5H5v16h14V5h-2M8 11h1M11 11h5M8 15h1M11 15h5',
+  check: 'M5 12l5 5 9-10',
+  play: 'M7 5v14l11-7z',
+  skip: 'M6 5l8 7-8 7zM17 5v14',
 } as const;
 
 export type IconName = keyof typeof paths;

@@ -447,9 +447,11 @@ export function createWorkflowEngine(deps: WorkflowEngineDeps): WorkflowEngine {
       return;
     }
 
-    if (options.commitAs !== null) {
-      await commitPending(await openProjectGit(dir), author, options.commitAs);
-    }
+    // Each phase leaves its own commit (the spec, the plan...), each task too.
+    const commitAs =
+      options.commitAs ??
+      (phase.artifact !== null ? `docs(${current.branch ?? 'spec'}): ${phase.id}` : null);
+    if (commitAs !== null) await commitPending(await openProjectGit(dir), author, commitAs);
 
     if (options.task !== null && options.runAll && phase.tasks) {
       // The next pending task after this one: a task Claude left unmarked is not retried
@@ -649,7 +651,11 @@ export function createWorkflowEngine(deps: WorkflowEngineDeps): WorkflowEngine {
         launch(row, prompt, {
           task: null,
           runAll: false,
-          commitAs: phase.tasks ? `fix(${row.branch ?? 'spec'}): revise ${phase.name}` : null,
+          commitAs: phase.tasks
+            ? `fix(${row.branch ?? 'spec'}): revise ${phase.id}`
+            : phase.artifact !== null
+              ? `docs(${row.branch ?? 'spec'}): revise ${phase.id}`
+              : null,
         }),
       );
     },

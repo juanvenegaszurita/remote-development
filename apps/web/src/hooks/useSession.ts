@@ -9,7 +9,12 @@ import { z } from 'zod';
 import { api, ApiError } from '../api.js';
 import { notifyUnauthorized } from '../authEvents.js';
 import { chatReducer, initialChatState } from '../chat/state.js';
-import { notifyDeploy, notifyDiff, notifyProjectsChanged } from '../projectEvents.js';
+import {
+  notifyDeploy,
+  notifyDiff,
+  notifyProjectsChanged,
+  notifyWorkflow,
+} from '../projectEvents.js';
 
 export type Connection = 'connecting' | 'open' | 'reconnecting';
 
@@ -89,6 +94,9 @@ export function useSession(sessionId: string | null) {
           }
           if (frame.data.type === 'deploy_status' && projectId.current !== null) {
             notifyDeploy(projectId.current, frame.data.deploy);
+          }
+          if (frame.data.type === 'workflow_updated' && projectId.current !== null) {
+            notifyWorkflow(projectId.current, frame.data.workflow);
           }
           if (frame.data.type === 'snapshot') projectId.current = frame.data.session.projectId;
           dispatch(frame.data);

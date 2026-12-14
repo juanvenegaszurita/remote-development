@@ -1,5 +1,5 @@
 /** The PWA keeps its place in the URL hash, so the back button and reloads work. */
-export const PROJECT_TABS = ['chat', 'changes', 'preview'] as const;
+export const PROJECT_TABS = ['chat', 'changes', 'specs', 'preview'] as const;
 export type ProjectTab = (typeof PROJECT_TABS)[number];
 
 export type Route =

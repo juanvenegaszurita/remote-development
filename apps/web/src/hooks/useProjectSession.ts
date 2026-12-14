@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { sessionDtoSchema } from '@devpod/shared';
 import { z } from 'zod';
 import { api, ApiError } from '../api.js';
+import { onOpenSession, openSession, preferredSession } from '../projectEvents.js';
 
 export const SESSION_POLL_MS = 4000;
 
@@ -41,7 +42,12 @@ export function useProjectSession(projectId: string, enabled: boolean) {
     api(`/api/projects/${encodeURIComponent(projectId)}/sessions`, z.array(sessionDtoSchema), {
       signal: controller.signal,
     }).then(
-      (sessions) => setState({ status: 'ready', sessionId: sessions[0]?.id ?? null }),
+      (sessions) => {
+        // A feature's chat asked to be shown ("Ver en el chat"), if it still exists.
+        const wanted = preferredSession(projectId);
+        const id = sessions.some((s) => s.id === wanted) ? wanted : sessions[0]?.id;
+        setState({ status: 'ready', sessionId: id ?? null });
+      },
       (error: unknown) => {
         if (controller.signal.aborted) return;
         setState({
@@ -50,7 +56,11 @@ export function useProjectSession(projectId: string, enabled: boolean) {
         });
       },
     );
-    return () => controller.abort();
+    const stop = onOpenSession(projectId, (sessionId) => setState({ status: 'ready', sessionId }));
+    return () => {
+      controller.abort();
+      stop();
+    };
   }, [projectId, enabled]);
 
   // Another device may open the first conversation: look for it until there is one.
@@ -79,6 +89,8 @@ export function useProjectSession(projectId: string, enabled: boolean) {
   /** Starts a new conversation and makes it the current one. */
   const create = useCallback(async () => {
     const id = await createSession(projectId);
+    // It stays the shown one when the chat mounts again.
+    openSession(projectId, id);
     setState({ status: 'ready', sessionId: id });
     return id;
   }, [projectId]);

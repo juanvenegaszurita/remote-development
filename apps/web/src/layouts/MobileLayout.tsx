@@ -9,6 +9,7 @@ import { ProjectList } from '../components/ProjectList.js';
 import { ProjectStatus } from '../components/ProjectStatus.js';
 import { PreviewPanel } from '../components/PreviewPanel.js';
 import { PublishButton } from '../components/PublishButton.js';
+import { SpecPanel } from '../components/SpecPanel.js';
 import type { ProjectTab } from '../route.js';
 import { selectedProject } from './selected.js';
 import type { LayoutProps } from './types.js';
@@ -16,10 +17,11 @@ import type { LayoutProps } from './types.js';
 const tabs: { id: ProjectTab; label: string; icon: IconName }[] = [
   { id: 'chat', label: 'Chat', icon: 'chat' },
   { id: 'changes', label: 'Cambios', icon: 'diff' },
+  { id: 'specs', label: 'Specs', icon: 'spec' },
   { id: 'preview', label: 'Preview', icon: 'globe' },
 ];
 
-/** < 1024 px: the project list first; inside a project, Chat | Cambios | Preview tabs. */
+/** < 1024 px: the project list first; inside a project, Chat | Cambios | Specs | Preview tabs. */
 export function MobileLayout(props: LayoutProps) {
   const { route } = props;
   if (route.name === 'projects') {
@@ -132,6 +134,14 @@ export function MobileLayout(props: LayoutProps) {
           />
         ) : route.tab === 'changes' ? (
           <ChangesPanel key={project.id} project={project} layout="unified" />
+        ) : route.tab === 'specs' ? (
+          <SpecPanel
+            key={project.id}
+            project={project}
+            onOpenChat={() =>
+              props.navigate({ name: 'project', projectId: route.projectId, tab: 'chat' })
+            }
+          />
         ) : (
           <PreviewPanel key={project.id} project={project} />
         )}
@@ -147,7 +157,7 @@ export function MobileLayout(props: LayoutProps) {
         aria-label="Secciones del proyecto"
         className="pb-safe border-t border-zinc-800 bg-zinc-950"
       >
-        <ul className="grid grid-cols-3">
+        <ul className="grid grid-cols-4">
           {tabs.map((tab) => {
             const active = route.tab === tab.id;
             return (

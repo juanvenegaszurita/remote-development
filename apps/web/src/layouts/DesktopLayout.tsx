@@ -9,6 +9,9 @@ import { NewProjectForm } from '../components/NewProjectForm.js';
 import { ProjectList, repoLabel } from '../components/ProjectList.js';
 import { ProjectStatus } from '../components/ProjectStatus.js';
 import { PublishButton } from '../components/PublishButton.js';
+import { SpecPanel } from '../components/SpecPanel.js';
+import type { ProjectDto } from '@devpod/shared';
+import type { Route } from '../route.js';
 import { selectedProject } from './selected.js';
 import type { LayoutProps } from './types.js';
 
@@ -112,13 +115,71 @@ export function DesktopLayout(props: LayoutProps) {
 
       <aside className="min-h-0">
         {project ? (
-          <ChangesPanel key={project.id} project={project} layout="split" />
+          <RightColumn
+            key={project.id}
+            project={project}
+            route={props.route}
+            navigate={props.navigate}
+          />
         ) : (
           <EmptyState icon="diff" title="Cambios">
             Los cambios del proyecto abierto aparecen aquí.
           </EmptyState>
         )}
       </aside>
+    </div>
+  );
+}
+
+/** Right column: the diff, or the Spec-Driven panel (its tab lives in the URL). */
+function RightColumn({
+  project,
+  route,
+  navigate,
+}: {
+  project: ProjectDto;
+  route: Route;
+  navigate: (route: Route) => void;
+}) {
+  const tab = route.name === 'project' && route.tab === 'specs' ? 'specs' : 'changes';
+  const go = (next: 'changes' | 'specs') =>
+    navigate({ name: 'project', projectId: project.id, tab: next });
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div
+        role="tablist"
+        aria-label="Panel derecho"
+        className="flex gap-1 border-b border-zinc-800 px-3 pt-2"
+      >
+        {(
+          [
+            ['changes', 'Cambios'],
+            ['specs', 'Specs'],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            onClick={() => go(id)}
+            className={`-mb-px border-b-2 px-3 py-1.5 text-sm ${
+              tab === id
+                ? 'border-emerald-400 text-zinc-100'
+                : 'border-transparent text-zinc-500 hover:text-zinc-300'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="min-h-0 flex-1">
+        {tab === 'specs' ? (
+          <SpecPanel project={project} />
+        ) : (
+          <ChangesPanel project={project} layout="split" />
+        )}
+      </div>
     </div>
   );
 }

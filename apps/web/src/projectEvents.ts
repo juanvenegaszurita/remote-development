@@ -1,4 +1,4 @@
-import type { DeployStatus, DiffSummary } from '@devpod/shared';
+import type { DeployStatus, DiffSummary, WorkflowRunDto } from '@devpod/shared';
 
 /** The chat socket of a project announces a new diff; the changes panel listens. */
 const DIFF = 'devpod:diff';
@@ -56,4 +56,55 @@ export function notifyProjectsChanged(): void {
 export function onProjectsChanged(listener: () => void): () => void {
   window.addEventListener(PROJECTS, listener);
   return () => window.removeEventListener(PROJECTS, listener);
+}
+
+/** A Spec-Driven feature changed (from the chat socket): the Specs panel listens. */
+const WORKFLOW = 'devpod:workflow';
+
+interface WorkflowDetail {
+  projectId: string;
+  workflow: WorkflowRunDto;
+}
+
+export function notifyWorkflow(projectId: string, workflow: WorkflowRunDto): void {
+  window.dispatchEvent(
+    new CustomEvent<WorkflowDetail>(WORKFLOW, { detail: { projectId, workflow } }),
+  );
+}
+
+export function onWorkflow(
+  projectId: string,
+  listener: (workflow: WorkflowRunDto) => void,
+): () => void {
+  const handler = (event: Event) => {
+    const { detail } = event as CustomEvent<WorkflowDetail>;
+    if (detail.projectId === projectId) listener(detail.workflow);
+  };
+  window.addEventListener(WORKFLOW, handler);
+  return () => window.removeEventListener(WORKFLOW, handler);
+}
+
+/**
+ * Show this conversation in the project's chat (the one where a feature's phases run).
+ * Kept per project so a chat that mounts later (mobile tabs) opens it too.
+ */
+const OPEN_SESSION = 'devpod:open-session';
+const preferred = new Map<string, string>();
+
+export function openSession(projectId: string, sessionId: string): void {
+  preferred.set(projectId, sessionId);
+  window.dispatchEvent(new CustomEvent(OPEN_SESSION, { detail: { projectId, sessionId } }));
+}
+
+export function preferredSession(projectId: string): string | undefined {
+  return preferred.get(projectId);
+}
+
+export function onOpenSession(projectId: string, listener: (sessionId: string) => void) {
+  const handler = (event: Event) => {
+    const { detail } = event as CustomEvent<{ projectId: string; sessionId: string }>;
+    if (detail.projectId === projectId) listener(detail.sessionId);
+  };
+  window.addEventListener(OPEN_SESSION, handler);
+  return () => window.removeEventListener(OPEN_SESSION, handler);
 }

@@ -263,6 +263,16 @@ describe('workflow engine', () => {
       'feat(001-health-endpoint): T002 [P] Add the endpoint in src/api.ts',
     ]);
     expect(git(dir, 'status', '--porcelain')).toBe('');
+    // Every phase with a file left its own commit, before the tasks.
+    expect(git(dir, 'log', '--format=%s').split('\n').slice(3)).toEqual([
+      'docs(001-health-endpoint): tasks',
+      'docs(001-health-endpoint): plan',
+      'docs(001-health-endpoint): revise specify',
+      'docs(001-health-endpoint): specify',
+      'docs(spec): constitution',
+      'chore: set up Spec Kit for Claude Code',
+      'init',
+    ]);
     await expect(engine.run(run.id)).rejects.toMatchObject({ code: 'no_pending_tasks' });
 
     run = await engine.approve(run.id);

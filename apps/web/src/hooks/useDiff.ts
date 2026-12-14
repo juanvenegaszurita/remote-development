@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { diffSummarySchema, fileDiffSchema, type DiffSummary, type FileDiff } from '@devpod/shared';
 import { api, ApiError } from '../api.js';
-import { notifyDiff, onDiff } from '../projectEvents.js';
+import { notifyDiff, onDiff, onWorkflow } from '../projectEvents.js';
 
 export type DiffState =
   | { status: 'loading' }
@@ -32,9 +32,15 @@ export function useDiff(projectId: string) {
       },
     );
     const stop = onDiff(projectId, (diff) => setState({ status: 'ready', diff }));
+    // A phase or task of a feature ended: its files and commits are new changes (on the
+    // phone the chat socket that would send diff_updated may be closed).
+    const stopWorkflow = onWorkflow(projectId, (workflow) => {
+      if (workflow.status !== 'running') setTick((n) => n + 1);
+    });
     return () => {
       controller.abort();
       stop();
+      stopWorkflow();
     };
   }, [projectId, tick]);
 
