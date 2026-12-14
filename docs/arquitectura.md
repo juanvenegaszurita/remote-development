@@ -254,7 +254,7 @@ devpod/
 | `GET /api/push/key` | Clave pública VAPID para suscribir el navegador a notificaciones |
 | `POST /api/push/subscriptions` / `DELETE` | Suscribe (o quita) este navegador; solo se aceptan servicios push conocidos (FCM, Mozilla, Apple, Windows) |
 | `POST /api/push/test` | Manda un aviso de prueba a los navegadores suscritos |
-| `GET /api/projects/:id/deploy` | Estado del último deploy en Coolify y URL: `unconfigured`, `none`, `building`, `running`, `failed` o `unknown` (Coolify no respondió; trae el motivo) |
+| `GET /api/projects/:id/deploy` | Estado del último deploy en Coolify y URL: `unconfigured`, `none`, `building`, `running`, `failed` o `unknown` (Coolify no respondió; trae el motivo). Con `?repo=<id>`, el de la app de ese repo del workspace (la respuesta trae `repo`) |
 
 ### Eventos por WebSocket
 
@@ -280,7 +280,7 @@ Un WebSocket por chat abierto: `GET /api/sessions/:id/ws`. Cada frame es un obje
 | `rate_limit` | Servidor → PWA | Estado de la cuota de la suscripción (permitido o no, cuándo se renueva) |
 | `turn_result` | Servidor → PWA | Fin del turno, costo estimado, session\_id |
 | `diff_updated` | Servidor → PWA | Resumen de archivos cambiados (+/− por archivo) |
-| `deploy_status` | Servidor → PWA | Cada cambio del deploy de una publicación (building, running o failed) con la URL, a todas las sesiones del proyecto |
+| `deploy_status` | Servidor → PWA | Cada cambio del deploy de una publicación (building, running o failed) con la URL, a todas las sesiones del proyecto. En un workspace, cada repo con app de Coolify tiene el suyo, marcado con `repo` |
 | `workflow_updated` | Servidor → PWA | Cada cambio de una feature Spec-Driven (fase, estado, tareas), a todas las sesiones del proyecto |
 
 ### Decisiones de diseño

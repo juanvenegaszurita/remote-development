@@ -11,7 +11,7 @@ import { createPasswordAuth } from './auth/password.js';
 import { loadConfig } from './config.js';
 import { createGitHubClient } from './credentials/github.js';
 import { createCoolifyClient } from './deploy/coolify.js';
-import { createDeployService } from './deploy/status.js';
+import { createDeployService, DeployError } from './deploy/status.js';
 import { resolveAskpass } from './git/askpass.js';
 import { Vault } from './credentials/vault.js';
 import { openDatabase } from './db/index.js';
@@ -59,9 +59,7 @@ const changes = createProjectChanges({
   suggest: createCommitMessageSuggester(),
   onChanged: (projectId, diff) => sessions.broadcast(projectId, { type: 'diff_updated', diff }),
   // Coolify deploys the preview branch on GitHub's webhook: follow that deploy.
-  onPublished: (projectId, commit, repo) => {
-    if (repo === MAIN_REPO_ID) deploy.watch(projectId, commit);
-  },
+  onPublished: (projectId, commit, repo) => deploy.watch(projectId, commit, repo),
   rebuildGraph: createGraphRebuilder(),
   onError: (error, context) => app.log.error({ err: error, context }, 'changes job failed'),
 });
@@ -114,7 +112,25 @@ const workspaceDeps = {
   onError: (error: unknown, context: string) =>
     app.log.error({ err: error, context }, 'workspace job failed'),
 };
-const repos = createRepoService({ ...workspaceDeps, github, queue });
+/** A repo's Coolify app changed (or the repo left): the open screens see its new status. */
+function appChanged(projectId: string, repoId: string): void {
+  deploy.forget(projectId, repoId);
+  deploy.get(projectId, repoId).then(
+    (status) => sessions.broadcast(projectId, { type: 'deploy_status', deploy: status }),
+    (error: unknown) => {
+      // A removed repo has no status any more.
+      if (!(error instanceof DeployError)) {
+        app.log.error({ projectId, err: error }, 'deploy status failed');
+      }
+    },
+  );
+}
+const repos = createRepoService({
+  ...workspaceDeps,
+  github,
+  queue,
+  onAppChanged: (projectId, repoId) => appChanged(projectId, repoId),
+});
 const app = buildApp({
   trustProxyHops: config.trustProxyHops,
   logger: true,
@@ -138,13 +154,7 @@ const app = buildApp({
     queue,
     onArchived: (projectId) => sessions.broadcast(projectId, { type: 'project_archived' }),
     onUpdated: (before, after) => {
-      if (before.coolifyAppUuid === after.coolifyAppUuid) return;
-      deploy.forget(after.id);
-      deploy.get(after.id).then(
-        (status) => sessions.broadcast(after.id, { type: 'deploy_status', deploy: status }),
-        (error: unknown) =>
-          app.log.error({ projectId: after.id, err: error }, 'deploy status failed'),
-      );
+      if (before.coolifyAppUuid !== after.coolifyAppUuid) appChanged(after.id, MAIN_REPO_ID);
     },
     onBootstrapError: (projectId, error) =>
       app.log.error({ projectId, err: error }, 'project bootstrap failed'),

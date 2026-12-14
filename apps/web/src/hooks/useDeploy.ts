@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { deployStatusSchema, type DeployStatus } from '@devpod/shared';
+import { deployStatusSchema, MAIN_REPO_ID, type DeployStatus } from '@devpod/shared';
 import { api, ApiError } from '../api.js';
-import { onDeploy } from '../projectEvents.js';
+import { notifyDeploy, onDeploy } from '../projectEvents.js';
 
 export type DeployViewState =
   | { status: 'loading' }
@@ -11,18 +11,34 @@ export type DeployViewState =
 /** While a deploy builds, ask again this often (the chat socket may not be open). */
 export const DEPLOY_POLL_MS = 5_000;
 
-/** Deploy status of the project's preview app; follows deploy_status and each publish. */
-export function useDeploy(projectId: string): DeployViewState {
+/**
+ * Deploy status of the preview app of the project (or of one of its repos, F5); follows
+ * deploy_status and each publish.
+ */
+export function useDeploy(projectId: string, repo: string = MAIN_REPO_ID): DeployViewState {
   const [state, setState] = useState<DeployViewState>({ status: 'loading' });
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
-    api(`/api/projects/${encodeURIComponent(projectId)}/deploy`, deployStatusSchema, {
+    const query = repo === MAIN_REPO_ID ? '' : `?repo=${encodeURIComponent(repo)}`;
+    api(`/api/projects/${encodeURIComponent(projectId)}/deploy${query}`, deployStatusSchema, {
       signal: controller.signal,
     }).then(
       (deploy) => {
-        if (!controller.signal.aborted) setState({ status: 'ready', deploy });
+        if (controller.signal.aborted) return;
+        setState((previous) => {
+          // Polled to the end of a build (no chat socket open): the other views follow,
+          // like the publish history, which then shows the saved result.
+          if (
+            previous.status === 'ready' &&
+            previous.deploy.state === 'building' &&
+            deploy.state !== 'building'
+          ) {
+            queueMicrotask(() => notifyDeploy(projectId, deploy));
+          }
+          return { status: 'ready', deploy };
+        });
       },
       (error: unknown) => {
         if (controller.signal.aborted) return;
@@ -33,14 +49,15 @@ export function useDeploy(projectId: string): DeployViewState {
       },
     );
     const stop = onDeploy(projectId, (deploy) => {
-      if (deploy) setState({ status: 'ready', deploy });
-      else setTick((n) => n + 1);
+      if (!deploy) setTick((n) => n + 1);
+      // Another repo's app: not this one's news.
+      else if ((deploy.repo ?? MAIN_REPO_ID) === repo) setState({ status: 'ready', deploy });
     });
     return () => {
       controller.abort();
       stop();
     };
-  }, [projectId, tick]);
+  }, [projectId, repo, tick]);
 
   const building = state.status === 'ready' && state.deploy.state === 'building';
   useEffect(() => {

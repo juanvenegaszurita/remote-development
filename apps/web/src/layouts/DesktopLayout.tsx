@@ -1,6 +1,6 @@
 import { ArchiveButton } from '../components/ArchiveButton.js';
 import { ChangesPanel } from '../components/ChangesPanel.js';
-import { DeployChip } from '../components/DeployStatus.js';
+import { DeployChips } from '../components/DeployStatus.js';
 import { ChatPanel } from '../components/ChatPanel.js';
 import { EditProjectButton, EditProjectForm } from '../components/EditProjectForm.js';
 import { EmptyState } from '../components/EmptyState.js';
@@ -45,7 +45,7 @@ export function DesktopLayout(props: LayoutProps) {
         <div className="flex shrink-0 items-center gap-2">
           {project && (
             <>
-              <DeployChip key={project.id} projectId={project.id} />
+              <DeployChips key={project.id} project={project} />
               <PublishButton key={project.id} project={project} className="text-sm" />
               <EditProjectButton
                 project={project}

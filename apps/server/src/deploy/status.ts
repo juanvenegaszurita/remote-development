@@ -1,5 +1,5 @@
 import type { Database } from 'better-sqlite3';
-import type { DeployState, DeployStatus } from '@devpod/shared';
+import { MAIN_REPO_ID, type DeployState, type DeployStatus } from '@devpod/shared';
 import { CoolifyError, type CoolifyClient, type CoolifyDeployment } from './coolify.js';
 
 export class DeployError extends Error {
@@ -26,12 +26,16 @@ export interface DeployServiceOptions {
   now?: () => number;
 }
 
+/**
+ * Each repo of a project has its own Coolify app (F5): statuses, watches and the cache are
+ * per repo. Without a repo, the principal's.
+ */
 export interface DeployService {
-  get(projectId: string): Promise<DeployStatus>;
+  get(projectId: string, repo?: string): Promise<DeployStatus>;
   /** After a publish: poll Coolify until the deploy of `commit` ends, announcing each change. */
-  watch(projectId: string, commit: string): void;
-  /** The project's Coolify app changed: drop its watch and cached status. */
-  forget(projectId: string): void;
+  watch(projectId: string, commit: string, repo?: string): void;
+  /** A Coolify app of the project changed: drop its watches and cached statuses. */
+  forget(projectId: string, repo?: string): void;
   close(): void;
 }
 
@@ -98,13 +102,28 @@ export function createDeployService(options: DeployServiceOptions): DeployServic
   const cache = new Map<string, { at: number; value: Promise<Measured> }>();
   let closed = false;
 
-  const appUuidOf = db.prepare<[string], { coolify_app_uuid: string | null }>(
+  const principalApp = db.prepare<[string], { coolify_app_uuid: string | null }>(
     "SELECT coolify_app_uuid FROM projects WHERE id = ? AND status != 'archived'",
+  );
+  const repoApp = db.prepare<[string, string], { coolify_app_uuid: string | null }>(
+    `SELECT r.coolify_app_uuid FROM project_repos r JOIN projects p ON p.id = r.project_id
+     WHERE r.project_id = ? AND r.id = ? AND r.status != 'removed' AND p.status != 'archived'`,
   );
   const savePublishState = db.prepare(
     `UPDATE publishes SET deploy_status = ?
-     WHERE project_id = ? AND commit_sha = ? AND status = 'pushed'`,
+     WHERE project_id = ? AND repo_id IS ? AND commit_sha = ? AND status = 'pushed'`,
   );
+  /** Watches and cache entries are per repo of a project. */
+  const keyOf = (projectId: string, repo: string) => `${projectId}\0${repo}`;
+  const partsOf = (key: string) => {
+    const [projectId = '', repo = MAIN_REPO_ID] = key.split('\0');
+    return { projectId, repo };
+  };
+  const appUuidOf = (projectId: string, repo: string) =>
+    repo === MAIN_REPO_ID ? principalApp.get(projectId) : repoApp.get(projectId, repo);
+  /** The principal's status looks as it did before workspaces; the others say their repo. */
+  const tagged = (value: DeployStatus, repo: string): DeployStatus =>
+    repo === MAIN_REPO_ID ? value : { ...value, repo };
 
   /** Whether `deployment` is the one Coolify made for the watched publish. */
   function isWatched(deployment: CoolifyDeployment | null, watch: Watch): boolean {
@@ -116,11 +135,7 @@ export function createDeployService(options: DeployServiceOptions): DeployServic
     return !known && Number.isFinite(created) && created >= watch.startedAt - SKEW_MS;
   }
 
-  async function measure(
-    projectId: string,
-    appUuid: string,
-    client: CoolifyClient,
-  ): Promise<Measured> {
+  async function measure(key: string, appUuid: string, client: CoolifyClient): Promise<Measured> {
     let deployment: CoolifyDeployment | null;
     let url: string | null;
     try {
@@ -135,7 +150,7 @@ export function createDeployService(options: DeployServiceOptions): DeployServic
         matched: false,
       };
     }
-    const watch = watches.get(projectId);
+    const watch = watches.get(key);
     if (watch && !isWatched(deployment, watch) && now() - watch.startedAt < pickupMs) {
       // Published, but Coolify has not started that deploy yet.
       return { status: status('building', { url, commit: watch.commit }), matched: false };
@@ -151,8 +166,9 @@ export function createDeployService(options: DeployServiceOptions): DeployServic
     };
   }
 
-  function read(projectId: string, fresh: boolean): Promise<Measured> {
-    const row = appUuidOf.get(projectId);
+  function read(key: string, fresh: boolean): Promise<Measured> {
+    const { projectId, repo } = partsOf(key);
+    const row = appUuidOf(projectId, repo);
     if (!row) return Promise.reject(new DeployError('project_not_found'));
     if (!coolify) {
       return Promise.resolve({
@@ -166,87 +182,98 @@ export function createDeployService(options: DeployServiceOptions): DeployServic
     if (row.coolify_app_uuid === null) {
       return Promise.resolve({
         status: status('unconfigured', {
-          message: 'Este proyecto no tiene una app de Coolify asociada.',
+          message:
+            repo === MAIN_REPO_ID
+              ? 'Este proyecto no tiene una app de Coolify asociada.'
+              : 'Este repo no tiene una app de Coolify asociada.',
         }),
         matched: false,
       });
     }
-    const hit = cache.get(projectId);
+    const hit = cache.get(key);
     if (!fresh && hit && now() - hit.at < cacheMs) return hit.value;
-    const value = measure(projectId, row.coolify_app_uuid, coolify);
-    cache.set(projectId, { at: now(), value });
-    value.catch(() => cache.delete(projectId));
+    const value = measure(key, row.coolify_app_uuid, coolify);
+    cache.set(key, { at: now(), value });
+    value.catch(() => cache.delete(key));
     return value;
   }
 
-  function stop(projectId: string, watch: Watch): void {
+  function stop(key: string, watch: Watch): void {
     clearTimeout(watch.timer);
-    if (watches.get(projectId) === watch) watches.delete(projectId);
+    if (watches.get(key) === watch) watches.delete(key);
   }
 
-  async function tick(projectId: string, watch: Watch): Promise<void> {
-    if (closed || watches.get(projectId) !== watch) return;
+  async function tick(key: string, watch: Watch): Promise<void> {
+    if (closed || watches.get(key) !== watch) return;
+    const { projectId, repo } = partsOf(key);
     let measured: Measured | undefined;
     try {
-      measured = await read(projectId, true);
+      measured = await read(key, true);
     } catch (error) {
       if (error instanceof DeployError) {
-        // The project was archived meanwhile.
-        stop(projectId, watch);
+        // The project was archived (or the repo removed) meanwhile.
+        stop(key, watch);
         return;
       }
       options.onError?.(error, projectId);
     }
-    if (closed || watches.get(projectId) !== watch) return;
+    if (closed || watches.get(key) !== watch) return;
     if (measured) {
-      const key = JSON.stringify(measured.status);
-      if (key !== watch.last) {
-        watch.last = key;
-        options.onStatus?.(projectId, measured.status);
-      }
+      // Saved first: a screen that reloads the history on this news reads the new state.
       const { state } = measured.status;
       if (measured.matched && (state === 'building' || state === 'running' || state === 'failed')) {
-        savePublishState.run(state, projectId, watch.commit);
+        savePublishState.run(state, projectId, repo === MAIN_REPO_ID ? null : repo, watch.commit);
+      }
+      const text = JSON.stringify(measured.status);
+      if (text !== watch.last) {
+        watch.last = text;
+        options.onStatus?.(projectId, tagged(measured.status, repo));
       }
       if (measured.matched && (state === 'running' || state === 'failed')) {
-        stop(projectId, watch);
+        stop(key, watch);
         return;
       }
       if (!measured.matched && state !== 'unknown' && now() - watch.startedAt >= pickupMs) {
         // Coolify never started a deploy for this publish (no webhook?): show what it has.
-        stop(projectId, watch);
+        stop(key, watch);
         return;
       }
     }
     if (now() - watch.startedAt >= maxMs) {
-      stop(projectId, watch);
+      stop(key, watch);
       return;
     }
-    watch.timer = setTimeout(() => void tick(projectId, watch), pollMs);
+    watch.timer = setTimeout(() => void tick(key, watch), pollMs);
     watch.timer.unref();
   }
 
   return {
-    async get(projectId) {
-      return (await read(projectId, false)).status;
+    async get(projectId, repo = MAIN_REPO_ID) {
+      return tagged((await read(keyOf(projectId, repo), false)).status, repo);
     },
-    watch(projectId, commit) {
+    watch(projectId, commit, repo = MAIN_REPO_ID) {
       if (closed || !coolify) return;
-      const previous = watches.get(projectId);
-      if (previous) stop(projectId, previous);
+      const key = keyOf(projectId, repo);
+      const previous = watches.get(key);
+      if (previous) stop(key, previous);
       const watch: Watch = { commit, startedAt: now(), timer: undefined, last: '' };
-      watches.set(projectId, watch);
-      cache.delete(projectId);
-      void tick(projectId, watch);
+      watches.set(key, watch);
+      cache.delete(key);
+      void tick(key, watch);
     },
-    forget(projectId) {
-      const watch = watches.get(projectId);
-      if (watch) stop(projectId, watch);
-      cache.delete(projectId);
+    forget(projectId, repo) {
+      const keys = new Set([...watches.keys(), ...cache.keys()]);
+      for (const key of keys) {
+        const parts = partsOf(key);
+        if (parts.projectId !== projectId || (repo !== undefined && parts.repo !== repo)) continue;
+        const watch = watches.get(key);
+        if (watch) stop(key, watch);
+        cache.delete(key);
+      }
     },
     close() {
       closed = true;
-      for (const [projectId, watch] of watches) stop(projectId, watch);
+      for (const [key, watch] of watches) stop(key, watch);
     },
   };
 }

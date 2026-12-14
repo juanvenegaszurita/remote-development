@@ -372,3 +372,130 @@ describe('config', () => {
     ).toThrow();
   });
 });
+
+describe('deploys of a workspace (F5-05)', () => {
+  const WEB_COMMIT = 'b'.repeat(40);
+  let db: Database;
+  const latest = new Map<string, CoolifyDeployment | null>();
+  const events: DeployStatus[] = [];
+  let service: DeployService;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: new Date('2026-12-13T12:00:00Z') });
+    db = new BetterSqlite3(':memory:');
+    db.pragma('foreign_keys = ON');
+    migrate(db);
+    db.prepare(
+      `INSERT INTO projects (id, slug, name, repo_url, status, coolify_app_uuid)
+       VALUES ('p1', 'tienda', 'Tienda', 'https://github.com/a/api.git', 'ready', 'app-api')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO project_repos (id, project_id, slug, role, repo_url, status, coolify_app_uuid)
+       VALUES ('r2', 'p1', 'web', 'frontend', 'https://github.com/a/web.git', 'ready', 'app-web'),
+              ('r3', 'p1', 'docs', 'other', 'https://github.com/a/docs.git', 'ready', NULL)`,
+    ).run();
+    db.prepare(
+      `INSERT INTO publishes (id, project_id, repo_id, branch, commit_sha, message, status)
+       VALUES ('u1', 'p1', NULL, 'preview', ?, 'feat: x', 'pushed'),
+              ('u2', 'p1', 'r2', 'preview', ?, 'feat: x', 'pushed')`,
+    ).run(COMMIT, WEB_COMMIT);
+    latest.clear();
+    events.length = 0;
+    const at = new Date().toISOString();
+    latest.set('app-api', {
+      status: 'finished',
+      commit: 'f'.repeat(40),
+      createdAt: at,
+      updatedAt: at,
+    });
+    latest.set('app-web', {
+      status: 'finished',
+      commit: 'e'.repeat(40),
+      createdAt: at,
+      updatedAt: at,
+    });
+    service = createDeployService({
+      db,
+      coolify: {
+        latestDeployment: (uuid) => Promise.resolve(latest.get(uuid) ?? null),
+        appUrl: (uuid) => Promise.resolve(`https://${uuid}.example.com/`),
+      },
+      onStatus: (_projectId, status) => events.push(status),
+      pollMs: 1000,
+      pickupMs: 10_000,
+      maxMs: 60_000,
+      cacheMs: 0,
+    });
+  });
+
+  afterEach(() => {
+    service.close();
+    db.close();
+    vi.useRealTimers();
+  });
+
+  const saved = (id: string) =>
+    (
+      db.prepare('SELECT deploy_status FROM publishes WHERE id = ?').get(id) as {
+        deploy_status: string | null;
+      }
+    ).deploy_status;
+
+  it('each repo has its own app and link; the principal looks as before', async () => {
+    const api = await service.get('p1');
+    expect(api).toMatchObject({ url: 'https://app-api.example.com/' });
+    expect(api).not.toHaveProperty('repo');
+    await expect(service.get('p1', 'r2')).resolves.toMatchObject({
+      repo: 'r2',
+      url: 'https://app-web.example.com/',
+      commit: 'e'.repeat(40),
+    });
+    await expect(service.get('p1', 'r3')).resolves.toMatchObject({
+      repo: 'r3',
+      state: 'unconfigured',
+      message: 'Este repo no tiene una app de Coolify asociada.',
+    });
+    await expect(service.get('p1', 'nope')).rejects.toMatchObject({ code: 'project_not_found' });
+  });
+
+  it('follows the deploys of both repos after one publish, each on its own row', async () => {
+    service.watch('p1', COMMIT);
+    service.watch('p1', WEB_COMMIT, 'r2');
+    await vi.advanceTimersByTimeAsync(0);
+    // Both wait for Coolify; one watch does not replace the other.
+    expect(events.map((e) => [e.repo ?? 'main', e.state])).toEqual([
+      ['main', 'building'],
+      ['r2', 'building'],
+    ]);
+    const at = new Date().toISOString();
+    latest.set('app-web', { status: 'finished', commit: WEB_COMMIT, createdAt: at, updatedAt: at });
+    latest.set('app-api', { status: 'in_progress', commit: COMMIT, createdAt: at, updatedAt: at });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(saved('u2')).toBe('running');
+    expect(saved('u1')).toBe('building');
+    latest.set('app-api', { status: 'failed', commit: COMMIT, createdAt: at, updatedAt: at });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(saved('u1')).toBe('failed');
+    expect(saved('u2')).toBe('running');
+    expect(events.filter((e) => e.repo === 'r2').at(-1)).toMatchObject({ state: 'running' });
+  });
+
+  it('forget() of one repo keeps the watch of the other', async () => {
+    service.watch('p1', COMMIT);
+    service.watch('p1', WEB_COMMIT, 'r2');
+    await vi.advanceTimersByTimeAsync(0);
+    service.forget('p1', 'r2');
+    events.length = 0;
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(events.every((e) => e.repo === undefined)).toBe(true);
+  });
+
+  it('GET /api/projects/:id/deploy?repo= answers that repo', async () => {
+    const app = buildApp({ auth: openAccess, projects: {} as ProjectService, deploy: service });
+    const web = await app.inject({ method: 'GET', url: '/api/projects/p1/deploy?repo=r2' });
+    expect(deployStatusSchema.parse(web.json())).toMatchObject({ repo: 'r2' });
+    const bad = await app.inject({ method: 'GET', url: '/api/projects/p1/deploy?repo=../x' });
+    expect(bad.statusCode).toBe(400);
+    await app.close();
+  });
+});

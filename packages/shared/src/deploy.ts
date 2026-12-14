@@ -28,5 +28,7 @@ export const deployStatusSchema = z.object({
   updatedAt: z.string().nullable(),
   /** In Spanish, for unconfigured and unknown. */
   message: z.string().nullable(),
+  /** Repo whose app this is (F5): MAIN_REPO_ID or absent for the principal. */
+  repo: z.string().optional(),
 });
 export type DeployStatus = z.infer<typeof deployStatusSchema>;

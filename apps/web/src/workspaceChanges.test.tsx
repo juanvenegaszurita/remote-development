@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { DiffSummary, ProjectDto, PublishRecord } from '@devpod/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChangesPanel } from './components/ChangesPanel.js';
 import { PublishButton } from './components/PublishButton.js';
+import { PreviewPanel } from './components/PreviewPanel.js';
 import { PublishHistory } from './components/PublishHistory.js';
+import { notifyDeploy } from './projectEvents.js';
 
 afterEach(() => {
   cleanup();
@@ -232,5 +234,48 @@ describe('publishing a workspace', () => {
     render(<PublishHistory projectId="w1" />);
     expect(await screen.findByText('web/')).toBeTruthy();
     expect(screen.getByText('principal')).toBeTruthy();
+  });
+});
+
+describe('preview of a workspace', () => {
+  it('shows each repo app with its link, and follows each one apart', async () => {
+    const urls: string[] = [];
+    stub((url) => {
+      urls.push(url);
+      if (url.includes('/publishes')) return { body: [] };
+      const web = url.includes('repo=r2');
+      return {
+        body: {
+          state: 'running',
+          url: web ? 'https://web.example.com/' : 'https://api.example.com/',
+          commit: null,
+          updatedAt: null,
+          message: null,
+          ...(web ? { repo: 'r2' } : {}),
+        },
+      };
+    });
+    render(<PreviewPanel project={project} />);
+    const web = await screen.findByRole('region', { name: 'Preview de web/' });
+    expect(await within(web).findByText('https://web.example.com/')).toBeTruthy();
+    const api = screen.getByRole('region', { name: 'Preview de principal' });
+    expect(await within(api).findByText('https://api.example.com/')).toBeTruthy();
+    expect(within(web).getByText('staging')).toBeTruthy();
+    expect(urls).toContain('/api/projects/w1/deploy?repo=r2');
+    expect(urls).toContain('/api/projects/w1/deploy');
+
+    // A deploy_status of web's app changes only web's card.
+    act(() =>
+      notifyDeploy('w1', {
+        state: 'building',
+        url: 'https://web.example.com/',
+        commit: null,
+        updatedAt: null,
+        message: null,
+        repo: 'r2',
+      }),
+    );
+    expect(within(web).getByText('Construyendo')).toBeTruthy();
+    expect(within(api).getByText('En línea')).toBeTruthy();
   });
 });

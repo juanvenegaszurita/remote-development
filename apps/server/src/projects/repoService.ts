@@ -154,6 +154,8 @@ export interface RepoServiceDeps extends WorkspaceDeps {
   queue?: Pick<TurnQueue, 'isBusy' | 'waiting' | 'enqueue'>;
   /** After a change of the repos (the server refreshes the project list and deploys). */
   onChanged?: (projectId: string) => void;
+  /** A repo's Coolify app changed or the repo left the project: drop its deploy status. */
+  onAppChanged?: (projectId: string, repoId: string) => void;
 }
 
 /** POST/PATCH/DELETE /api/projects/:id/repos: the extra repos of a ready project. */
@@ -268,6 +270,9 @@ export function createRepoService(deps: RepoServiceDeps) {
           input.coolifyAppUuid === undefined ? repo.coolifyAppUuid : input.coolifyAppUuid,
       });
       inSlot(projectId, () => workspace.refresh(projectId, { graph: false }));
+      if (input.coolifyAppUuid !== undefined && input.coolifyAppUuid !== repo.coolifyAppUuid) {
+        deps.onAppChanged?.(projectId, repoId);
+      }
       const updated = store.get(projectId, repoId);
       if (!updated) throw new Error('repo disappeared');
       return updated;
@@ -282,6 +287,7 @@ export function createRepoService(deps: RepoServiceDeps) {
       assertIdle(projectId);
       const repo = extraOf(projectId, repoId);
       if (repo.status === 'creating') throw new RepoError('repo_creating', 'still cloning');
+      deps.onAppChanged?.(projectId, repoId);
       const dir = join(paths.projectDir(project.slug), repo.path);
       if (repo.status === 'error') {
         store.deleteFailed(projectId, repoId);

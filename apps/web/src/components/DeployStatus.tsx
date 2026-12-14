@@ -1,4 +1,4 @@
-import type { DeployState } from '@devpod/shared';
+import type { DeployState, ProjectDto } from '@devpod/shared';
 import { useDeploy } from '../hooks/useDeploy.js';
 import { Icon } from './Icon.js';
 
@@ -11,9 +11,37 @@ export const deployStyles: Record<DeployState, { label: string; dot: string }> =
   unknown: { label: 'Sin datos', dot: 'bg-zinc-500' },
 };
 
-/** Desktop top bar: "Preview: <state>", a link when the app has a URL. */
-export function DeployChip({ projectId }: { projectId: string }) {
-  const state = useDeploy(projectId);
+/**
+ * Desktop top bar: "Preview: <state>", a link when the app has a URL. In a workspace (F5),
+ * one per repo with a Coolify app, labelled with its folder.
+ */
+export function DeployChips({ project }: { project: ProjectDto }) {
+  const apps = project.repos.filter((repo) => repo.coolifyAppUuid !== null);
+  if (project.repos.length <= 1 || apps.length === 0) return <DeployChip projectId={project.id} />;
+  return (
+    <>
+      {apps.map((repo) => (
+        <DeployChip
+          key={repo.id}
+          projectId={project.id}
+          repo={repo.id}
+          label={repo.principal ? 'principal' : `${repo.path}/`}
+        />
+      ))}
+    </>
+  );
+}
+
+export function DeployChip({
+  projectId,
+  repo,
+  label,
+}: {
+  projectId: string;
+  repo?: string;
+  label?: string;
+}) {
+  const state = useDeploy(projectId, repo);
   const deploy = state.status === 'ready' ? state.deploy : null;
   const style = deploy ? deployStyles[deploy.state] : null;
   const title =
@@ -21,7 +49,7 @@ export function DeployChip({ projectId }: { projectId: string }) {
   const body = (
     <>
       <Icon name="globe" className="size-4" />
-      Preview:
+      {label ? <span className="font-mono">{label}:</span> : 'Preview:'}
       {style ? (
         <>
           <span className={`size-1.5 rounded-full ${style.dot}`} aria-hidden="true" />
