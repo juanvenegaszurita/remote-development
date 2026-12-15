@@ -308,4 +308,35 @@ export const migrations: readonly Migration[] = [
       UPDATE push_subscriptions SET user_id = 'owner';
     `,
   },
+  {
+    id: 13,
+    name: 'email_login',
+    // Login with a code sent by email instead of Google (F11-03). Google sessions end;
+    // users.google_sub stays unused (a UNIQUE column cannot be dropped in SQLite).
+    // login_codes keeps one pending code per email, only as a keyed hash.
+    sql: `
+      CREATE TABLE auth_sessions_new (
+        token_hash TEXT PRIMARY KEY,
+        user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        method     TEXT NOT NULL CHECK (method IN ('password', 'email')),
+        created_at TEXT NOT NULL DEFAULT ${now},
+        expires_at TEXT NOT NULL
+      );
+      INSERT INTO auth_sessions_new (token_hash, user_id, method, created_at, expires_at)
+        SELECT token_hash, user_id, method, created_at, expires_at FROM auth_sessions
+        WHERE method = 'password';
+      DROP TABLE auth_sessions;
+      ALTER TABLE auth_sessions_new RENAME TO auth_sessions;
+      CREATE INDEX auth_sessions_expires_idx ON auth_sessions (expires_at);
+      CREATE INDEX auth_sessions_user_idx ON auth_sessions (user_id);
+
+      CREATE TABLE login_codes (
+        email      TEXT PRIMARY KEY COLLATE NOCASE,
+        code_hash  TEXT NOT NULL,
+        attempts   INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL DEFAULT ${now},
+        expires_at TEXT NOT NULL
+      );
+    `,
+  },
 ];

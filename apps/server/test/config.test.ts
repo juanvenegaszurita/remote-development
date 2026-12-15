@@ -76,40 +76,47 @@ describe('loadConfig', () => {
     });
   });
 
-  it('reads Google sign-in and the admins', () => {
+  it('reads the SMTP server of the login codes and the admins', () => {
     const config = loadConfig({
       MASTER_KEY: key.toString('base64'),
-      GOOGLE_CLIENT_ID: 'cliente.apps.googleusercontent.com',
-      GOOGLE_CLIENT_SECRET: 'secreto',
-      PUBLIC_URL: 'https://devpod.example.com/',
+      SMTP_HOST: 'smtp.gmail.com',
+      SMTP_USER: 'yo@gmail.com',
+      SMTP_PASS: 'clave de aplicacion',
+      SMTP_FROM: 'DevPod <yo@gmail.com>',
       ADMIN_EMAILS: ' Yo@Example.com , otra@example.com,',
     });
-    expect(config.access.google).toEqual({
-      clientId: 'cliente.apps.googleusercontent.com',
-      clientSecret: 'secreto',
-      redirectUri: 'https://devpod.example.com/api/auth/google/callback',
+    expect(config.access.email).toEqual({
+      host: 'smtp.gmail.com',
+      port: 587,
+      user: 'yo@gmail.com',
+      pass: 'clave de aplicacion',
+      from: 'DevPod <yo@gmail.com>',
     });
     expect(config.adminEmails).toEqual(['yo@example.com', 'otra@example.com']);
   });
 
   it.each([
-    ['no access layer', {}, /APP_PASSWORD, GOOGLE_CLIENT_ID or CF_ACCESS_AUD/],
+    ['no access layer', {}, /APP_PASSWORD, SMTP_HOST or CF_ACCESS_AUD/],
     [
       'empty access variables',
       { APP_PASSWORD: '', CF_ACCESS_AUD: ' ' },
-      /APP_PASSWORD, GOOGLE_CLIENT_ID or CF_ACCESS_AUD/,
+      /APP_PASSWORD, SMTP_HOST or CF_ACCESS_AUD/,
     ],
     ['a short password', { APP_PASSWORD: 'corta' }, /at least 12/],
     ['an AUD without team domain', { CF_ACCESS_AUD: 'aud-tag' }, /CF_ACCESS_TEAM_DOMAIN/],
-    ['a Google id without secret', { GOOGLE_CLIENT_ID: 'id' }, /GOOGLE_CLIENT_SECRET/],
     [
-      'Google without PUBLIC_URL',
-      { GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 's', ADMIN_EMAILS: 'a@b.co' },
-      /PUBLIC_URL/,
+      'an SMTP server without sender',
+      { SMTP_HOST: 'smtp.x.com', ADMIN_EMAILS: 'a@b.co' },
+      /SMTP_FROM/,
     ],
     [
-      'Google without anyone to get in',
-      { GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 's', PUBLIC_URL: 'https://d.example.com' },
+      'an SMTP user without password',
+      { SMTP_HOST: 'smtp.x.com', SMTP_FROM: 'a@b.co', SMTP_USER: 'u', ADMIN_EMAILS: 'a@b.co' },
+      /SMTP_PASS/,
+    ],
+    [
+      'codes by email without anyone to get in',
+      { SMTP_HOST: 'smtp.x.com', SMTP_FROM: 'a@b.co' },
       /ADMIN_EMAILS/,
     ],
     [

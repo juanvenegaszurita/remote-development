@@ -53,10 +53,15 @@ export function useAuth() {
     setState(await fetchAuth());
   }, []);
 
+  const loginWithCode = useCallback(async (email: string, code: string) => {
+    await api('/api/auth/email/login', z.undefined(), { method: 'POST', body: { email, code } });
+    setState(await fetchAuth());
+  }, []);
+
   const logout = useCallback(async () => {
     await api('/api/auth/logout', z.undefined(), { method: 'POST' }).catch(() => undefined);
     setState(await fetchAuth());
   }, []);
 
-  return { state, login, logout, retry };
+  return { state, login, loginWithCode, logout, retry };
 }

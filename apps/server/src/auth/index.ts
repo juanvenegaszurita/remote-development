@@ -1,22 +1,26 @@
 import type { IncomingHttpHeaders } from 'node:http';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { OWNER_USER_ID, type AuthMode, type CurrentUser, type LoginError } from '@devpod/shared';
+import {
+  emailCodeRequestSchema,
+  emailLoginSchema,
+  OWNER_USER_ID,
+  type AuthMode,
+  type CurrentUser,
+} from '@devpod/shared';
 import { CF_ACCESS_HEADER, type CloudflareAccess } from './cloudflare.js';
-import { GoogleLoginError, PENDING_TTL_MS, type GoogleLogin } from './google.js';
+import type { EmailLogin } from './emailCode.js';
 import { LoginLimiter, type PasswordAuth, type SessionStore } from './password.js';
 import type { UserStore } from './users.js';
 
 export type { AuthMode };
 
 export const SESSION_COOKIE = 'devpod_session';
-/** Ties the return from Google to the browser that started the login. */
-export const OAUTH_COOKIE = 'devpod_oauth';
 
 export interface Auth {
   readonly modes: readonly AuthMode[];
   readonly password: PasswordAuth | null;
-  readonly google: { login: GoogleLogin; sessions: SessionStore } | null;
+  readonly email: { login: EmailLogin; sessions: SessionStore } | null;
   readonly users: UserStore;
   /** Only the Cloudflare gate (the login routes are behind it, without a session). */
   gate(headers: IncomingHttpHeaders): Promise<boolean>;
@@ -33,16 +37,16 @@ export interface Auth {
 export function createAuth(layers: {
   users: UserStore;
   password?: PasswordAuth | undefined;
-  google?: { login: GoogleLogin; sessions: SessionStore } | undefined;
+  email?: { login: EmailLogin; sessions: SessionStore } | undefined;
   cloudflare?: CloudflareAccess | undefined;
 }): Auth {
-  const { users, password, google, cloudflare } = layers;
-  if (!password && !google && !cloudflare) throw new Error('at least one access layer is required');
+  const { users, password, email, cloudflare } = layers;
+  if (!password && !email && !cloudflare) throw new Error('at least one access layer is required');
   const modes: AuthMode[] = [];
   if (password) modes.push('password');
-  if (google) modes.push('google');
+  if (email) modes.push('email');
   if (cloudflare) modes.push('cloudflare');
-  const stores = [password?.sessions, google?.sessions].filter(
+  const stores = [password?.sessions, email?.sessions].filter(
     (store): store is SessionStore => store !== undefined,
   );
   const revokeListeners = new Set<() => void>();
@@ -55,7 +59,7 @@ export function createAuth(layers: {
     modes,
     users,
     password: password ?? null,
-    google: google ?? null,
+    email: email ?? null,
     onRevoke(listener) {
       revokeListeners.add(listener);
       return () => revokeListeners.delete(listener);
@@ -109,10 +113,6 @@ export function sameOrigin(headers: IncomingHttpHeaders): boolean {
 const sessionCookie = (token: string, maxAgeSeconds: number) =>
   `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAgeSeconds}`;
 
-// Lax: the return from Google is a navigation from another site, and Strict would hide it.
-const oauthCookie = (value: string, maxAgeSeconds: number) =>
-  `${OAUTH_COOKIE}=${value}; Path=/api/auth/google; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAgeSeconds}`;
-
 const loginSchema = z.object({ password: z.string().max(1024) });
 
 declare module 'fastify' {
@@ -145,15 +145,17 @@ export function denyUnlessAdmin(request: FastifyRequest, reply: FastifyReply): b
 }
 
 const LOGIN_ROUTE = '/api/auth/login';
-const GOOGLE_ROUTE = '/api/auth/google';
-const GOOGLE_CALLBACK = '/api/auth/google/callback';
+const EMAIL_CODE_ROUTE = '/api/auth/email/code';
+const EMAIL_LOGIN_ROUTE = '/api/auth/email/login';
 /** Behind the Cloudflare gate, without a session. */
-const LOGIN_ROUTES = new Set([LOGIN_ROUTE, GOOGLE_ROUTE, GOOGLE_CALLBACK]);
+const LOGIN_ROUTES = new Set([LOGIN_ROUTE, EMAIL_CODE_ROUTE, EMAIL_LOGIN_ROUTE]);
 
 export function registerAuth(
   app: FastifyInstance,
   auth: Auth,
   limiter: LoginLimiter = new LoginLimiter(),
+  /** Codes asked for, per client: each one may send an email. */
+  codeLimiter: LoginLimiter = new LoginLimiter(5, 15 * 60 * 1000),
 ): void {
   const unauthorized = { error: 'unauthorized', message: 'Inicia sesión.', modes: auth.modes };
 
@@ -218,50 +220,45 @@ export function registerAuth(
     });
   }
 
-  const google = auth.google;
-  if (google) {
-    const back = (reply: FastifyReply, error: LoginError) =>
+  const email = auth.email;
+  if (email) {
+    const tooMany = (reply: FastifyReply, wait: number) =>
       reply
-        .code(302)
-        .header('set-cookie', oauthCookie('', 0))
-        .header('location', `/?login_error=${error}`)
-        .send();
+        .code(429)
+        .header('retry-after', String(Math.ceil(wait / 1000)))
+        .send({ error: 'too_many_attempts', message: 'Demasiados intentos. Espera unos minutos.' });
 
-    app.get(GOOGLE_ROUTE, async (request, reply) => {
-      if (limiter.retryAfterMs(request.ip) > 0) return back(reply, 'too_many');
-      const { url, binding } = google.login.start();
-      return reply
-        .code(302)
-        .header('set-cookie', oauthCookie(binding, Math.round(PENDING_TTL_MS / 1000)))
-        .header('location', url)
-        .send();
+    app.post(EMAIL_CODE_ROUTE, async (request, reply) => {
+      const wait = codeLimiter.retryAfterMs(request.ip);
+      if (wait > 0) return tooMany(reply, wait);
+      const input = emailCodeRequestSchema.safeParse(request.body ?? {});
+      if (!input.success) {
+        return reply.code(400).send({
+          error: 'invalid_input',
+          message: input.error.issues[0]?.message ?? 'Escribe un correo válido.',
+        });
+      }
+      codeLimiter.fail(request.ip);
+      // The same answer for an email nobody invited.
+      email.login.request(input.data.email);
+      return reply.code(204).send();
     });
 
-    app.get(GOOGLE_CALLBACK, async (request, reply) => {
-      if (limiter.retryAfterMs(request.ip) > 0) return back(reply, 'too_many');
-      const query = (request.query ?? {}) as Record<string, unknown>;
-      let user: CurrentUser | null;
-      try {
-        const identity = await google.login.finish(
-          query,
-          readCookie(request.headers.cookie, OAUTH_COOKIE),
-        );
-        user = auth.users.googleLogin(identity);
-      } catch (error) {
-        if (!(error instanceof GoogleLoginError)) throw error;
-        request.log.warn({ reason: error.message }, 'google login failed');
-        if (error.code === 'failed') limiter.fail(request.ip);
-        return back(reply, error.code);
-      }
+    app.post(EMAIL_LOGIN_ROUTE, async (request, reply) => {
+      const wait = limiter.retryAfterMs(request.ip);
+      if (wait > 0) return tooMany(reply, wait);
+      const input = emailLoginSchema.safeParse(request.body ?? {});
+      const user = input.success ? email.login.verify(input.data.email, input.data.code) : null;
       if (!user) {
         limiter.fail(request.ip);
-        return back(reply, 'not_invited');
+        return reply
+          .code(401)
+          .send({ error: 'invalid_code', message: 'El código no es válido o ya venció.' });
       }
       limiter.reset(request.ip);
       return reply
-        .code(302)
-        .header('set-cookie', [oauthCookie('', 0), sessionHeader(google.sessions.create(user.id))])
-        .header('location', '/')
+        .code(204)
+        .header('set-cookie', sessionHeader(email.sessions.create(user.id)))
         .send();
     });
   }

@@ -30,11 +30,11 @@ export function App() {
     );
   }
   if (state.status === 'out') {
-    return <LoginPage modes={state.modes} onLogin={auth.login} />;
+    return <LoginPage modes={state.modes} onLogin={auth.login} onCodeLogin={auth.loginWithCode} />;
   }
   // Cloudflare-only sessions end at Cloudflare, not here.
   const onLogout =
-    state.modes.includes('password') || state.modes.includes('google')
+    state.modes.includes('password') || state.modes.includes('email')
       ? () => void auth.logout()
       : undefined;
   return <Shell onLogout={onLogout} user={state.user} />;

@@ -152,8 +152,8 @@ const manage: RoutePolicy = { ref: 'project', manage: true };
 export const ROUTE_POLICIES: Readonly<Record<string, RoutePolicy>> = {
   'GET /api/health': 'none',
   'POST /api/auth/login': 'none',
-  'GET /api/auth/google': 'none',
-  'GET /api/auth/google/callback': 'none',
+  'POST /api/auth/email/code': 'none',
+  'POST /api/auth/email/login': 'none',
   'GET /api/auth/me': 'user',
   'POST /api/auth/logout': 'user',
   'GET /api/status': 'user',

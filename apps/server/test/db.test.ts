@@ -12,6 +12,7 @@ const TABLES = [
   'app_settings',
   'auth_sessions',
   'credentials',
+  'login_codes',
   'messages',
   'orchestration_runs',
   'orchestrations',

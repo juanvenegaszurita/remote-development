@@ -36,7 +36,7 @@ export function UserBadge({ user, className = '' }: { user: CurrentUser; classNa
 const message = (error: unknown, fallback: string) =>
   error instanceof ApiError ? error.message : fallback;
 
-/** People who can enter with Google, for admins: invite, change role, remove. */
+/** People who can enter with a code by email, for admins: invite, change role, remove. */
 export function UsersPage({ me }: { me: CurrentUser }) {
   const [users, setUsers] = useState<UserDto[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -63,8 +63,9 @@ export function UsersPage({ me }: { me: CurrentUser }) {
         <div>
           <h2 className="text-lg font-semibold">Personas</h2>
           <p className="mt-1 text-sm text-zinc-500">
-            Quienes pueden entrar con su cuenta de Google. Un miembro ve sus proyectos y los que le
-            compartan; un administrador ve todos, edita los agentes y administra esta lista.
+            Quienes pueden entrar con un código que les llega al correo. Un miembro ve sus proyectos
+            y los que le compartan; un administrador ve todos, edita los agentes y administra esta
+            lista.
           </p>
         </div>
         <InviteForm onAdded={reload} />
@@ -118,7 +119,7 @@ function InviteForm({ onAdded }: { onAdded: () => void }) {
   return (
     <form onSubmit={submit} className="space-y-2">
       <label htmlFor={`${id}-email`} className="block text-sm text-zinc-300">
-        Invitar por correo de Google
+        Invitar por correo
       </label>
       <div className="flex flex-col gap-2 sm:flex-row">
         <input

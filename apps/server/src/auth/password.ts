@@ -4,7 +4,7 @@ import { OWNER_USER_ID } from '@devpod/shared';
 
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
-export type SessionMethod = 'password' | 'google';
+export type SessionMethod = 'password' | 'email';
 
 export interface LoginSession {
   token: string;

@@ -4,6 +4,7 @@ import type { CurrentUser, UserDto } from '@devpod/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initials, UsersOrNothing } from './components/UsersPage.js';
 import { LoginPage } from './pages/LoginPage.js';
+import { ApiError } from './api.js';
 import { parseRoute, routeHash } from './route.js';
 
 const me: CurrentUser = { id: 'u1', email: 'jefa@example.com', name: 'Jefa Uno', role: 'admin' };
@@ -38,6 +39,8 @@ beforeEach(() => {
       calls.push({ url, method, body });
       const json = (value: unknown, status = 200) =>
         Promise.resolve(new Response(JSON.stringify(value), { status }));
+      if (url === '/api/auth/email/code')
+        return Promise.resolve(new Response(null, { status: 204 }));
       if (url === '/api/users' && method === 'GET') return json(list);
       if (url === '/api/users' && method === 'POST') {
         if (body['email'] === 'ana@example.com') {
@@ -67,27 +70,50 @@ afterEach(() => {
 });
 
 describe('LoginPage', () => {
-  it('offers Google and the password when both are on', () => {
-    render(<LoginPage modes={['password', 'google']} onLogin={() => Promise.resolve()} />);
-    const google = screen.getByRole('link', { name: /Entrar con Google/ });
-    expect(google.getAttribute('href')).toBe('/api/auth/google');
+  const noop = () => Promise.resolve();
+
+  it('asks the email, then the code, and logs in with both', async () => {
+    const onCodeLogin = vi.fn(() => Promise.resolve());
+    render(<LoginPage modes={['email']} onLogin={noop} onCodeLogin={onCodeLogin} />);
+    expect(screen.queryByLabelText('Contraseña')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Correo'), { target: { value: 'ana@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enviarme un código' }));
+    const code = await screen.findByLabelText('Código');
+    expect(calls.at(-1)).toEqual({
+      url: '/api/auth/email/code',
+      method: 'POST',
+      body: { email: 'ana@example.com' },
+    });
+    expect(screen.getByText(/le llegó un código de 6 dígitos/)).toBeTruthy();
+    const enter = screen.getByRole<HTMLButtonElement>('button', { name: 'Entrar con el código' });
+    fireEvent.change(code, { target: { value: '12 34-5' } });
+    expect(enter.disabled).toBe(true);
+    fireEvent.change(code, { target: { value: '123456' } });
+    fireEvent.click(enter);
+    await waitFor(() => expect(onCodeLogin).toHaveBeenCalledWith('ana@example.com', '123456'));
+  });
+
+  it('shows a wrong code and lets you go back to another email', async () => {
+    const onCodeLogin = vi.fn(() =>
+      Promise.reject(new ApiError(401, 'invalid_code', 'El código no es válido o ya venció.', {})),
+    );
+    render(<LoginPage modes={['email']} onLogin={noop} onCodeLogin={onCodeLogin} />);
+    fireEvent.change(screen.getByLabelText('Correo'), { target: { value: 'ana@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enviarme un código' }));
+    fireEvent.change(await screen.findByLabelText('Código'), { target: { value: '000000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Entrar con el código' }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/no es válido/);
+    fireEvent.click(screen.getByRole('button', { name: 'Reenviar código' }));
+    expect(await screen.findByText(/te llega un código nuevo/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Usar otro correo' }));
+    expect(screen.getByLabelText('Correo')).toBeTruthy();
+  });
+
+  it('offers the code and the password when both are on', () => {
+    render(<LoginPage modes={['password', 'email']} onLogin={noop} onCodeLogin={noop} />);
+    expect(screen.getByLabelText('Correo')).toBeTruthy();
     expect(screen.getByLabelText('Contraseña')).toBeTruthy();
     expect(screen.getByText('o con la contraseña')).toBeTruthy();
-  });
-
-  it('only Google: no password form and no Cloudflare note', () => {
-    render(<LoginPage modes={['google']} onLogin={() => Promise.resolve()} />);
-    expect(screen.getByRole('link', { name: /Entrar con Google/ })).toBeTruthy();
-    expect(screen.queryByLabelText('Contraseña')).toBeNull();
-    expect(screen.queryByText(/Cloudflare/)).toBeNull();
-  });
-
-  it('shows why a Google login came back, once, and cleans the address', () => {
-    window.history.replaceState(null, '', '/?login_error=not_invited#/');
-    render(<LoginPage modes={['google']} onLogin={() => Promise.resolve()} />);
-    expect(screen.getByRole('alert').textContent).toMatch(/no tiene acceso/);
-    expect(window.location.search).toBe('');
-    expect(window.location.hash).toBe('#/');
   });
 });
 
@@ -108,7 +134,7 @@ describe('UsersPage', () => {
   it('invites by email and shows the server error', async () => {
     render(<UsersOrNothing user={me} />);
     await screen.findAllByRole('listitem');
-    const email = screen.getByLabelText('Invitar por correo de Google');
+    const email = screen.getByLabelText('Invitar por correo');
     fireEvent.change(email, { target: { value: 'ana@example.com' } });
     fireEvent.click(screen.getByRole('button', { name: 'Agregar' }));
     expect((await screen.findByRole('alert')).textContent).toBe('Ese correo ya tiene acceso.');

@@ -10,7 +10,7 @@ import { buildApp } from './app.js';
 import { createAuth } from './auth/index.js';
 import { createCloudflareAccess } from './auth/cloudflare.js';
 import { createPasswordAuth, createSessionStore } from './auth/password.js';
-import { createGoogleLogin } from './auth/google.js';
+import { createEmailLogin, createSmtpMailer } from './auth/emailCode.js';
 import { createUserStore } from './auth/users.js';
 import { createProjectAccess } from './auth/access.js';
 import { loadConfig } from './config.js';
@@ -37,18 +37,25 @@ await mkdir(config.projectsRoot, { recursive: true });
 
 const db = openDatabase(config.databasePath);
 const paths = createProjectPaths(config.projectsRoot);
-const { password, cloudflare, google } = config.access;
+const { password, cloudflare, email } = config.access;
+const users = createUserStore(db, config.adminEmails);
 const auth = createAuth({
-  users: createUserStore(db, config.adminEmails),
-  google:
-    google === undefined
+  users,
+  email:
+    email === undefined
       ? undefined
       : {
-          login: createGoogleLogin(google),
+          login: createEmailLogin({
+            db,
+            users,
+            mailer: createSmtpMailer(email),
+            key: createHmac('sha256', config.masterKey).update('devpod-login-code\0').digest(),
+            onError: (error) => app.log.error({ err: error }, 'login code email failed'),
+          }),
           sessions: createSessionStore({
             db,
-            method: 'google',
-            key: createHmac('sha256', config.masterKey).update('devpod-auth-google\0').digest(),
+            method: 'email',
+            key: createHmac('sha256', config.masterKey).update('devpod-auth-email\0').digest(),
           }),
         },
   password:

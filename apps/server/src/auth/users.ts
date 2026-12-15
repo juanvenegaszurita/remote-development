@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
 import { OWNER_USER_ID, type CurrentUser, type UserDto, type UserRole } from '@devpod/shared';
-import type { GoogleIdentity } from './google.js';
 
 export const MAX_USERS = 100;
 
@@ -23,7 +22,6 @@ interface UserRow {
   email: string | null;
   name: string;
   role: UserRole;
-  google_sub: string | null;
   created_at: string;
   last_login_at: string | null;
 }
@@ -32,13 +30,13 @@ export interface UserStore {
   /** A user that can use the PWA, or undefined. */
   get(id: string): CurrentUser | undefined;
   byEmail(email: string): CurrentUser | undefined;
-  /** People with a Google account (the owner of the password is not listed). */
+  /** People invited by email (the owner of the password is not listed). */
   list(): UserDto[];
   add(email: string, role: UserRole): UserDto;
   setRole(id: string, role: UserRole, by: string): UserDto;
   remove(id: string, by: string): void;
-  /** Who a Google login is, or null if that account was not invited. */
-  googleLogin(identity: GoogleIdentity): CurrentUser | null;
+  /** Notes a login (the PWA shows who never came in). */
+  recordLogin(id: string): void;
 }
 
 const toCurrent = (row: UserRow): CurrentUser => ({
@@ -49,8 +47,7 @@ const toCurrent = (row: UserRow): CurrentUser => ({
 });
 
 /**
- * People who can log in with Google. An admin invites an email; the first login ties it to that
- * Google account (its "sub"), and later logins match the account, not the email. ADMIN_EMAILS
+ * People who can log in with a code sent to their email. An admin invites an email; ADMIN_EMAILS
  * are admins from the environment: added on start, always admin, not removable from the PWA.
  */
 export function createUserStore(db: Database, adminEmails: readonly string[] = []): UserStore {
@@ -58,7 +55,6 @@ export function createUserStore(db: Database, adminEmails: readonly string[] = [
   const q = {
     get: db.prepare<[string], UserRow>('SELECT * FROM users WHERE id = ?'),
     byEmail: db.prepare<[string], UserRow>('SELECT * FROM users WHERE email = ?'),
-    bySub: db.prepare<[string], UserRow>('SELECT * FROM users WHERE google_sub = ?'),
     list: db.prepare<[string], UserRow>(
       'SELECT * FROM users WHERE id != ? ORDER BY role, email COLLATE NOCASE',
     ),
@@ -68,9 +64,7 @@ export function createUserStore(db: Database, adminEmails: readonly string[] = [
     ),
     setRole: db.prepare<[UserRole, string]>('UPDATE users SET role = ? WHERE id = ?'),
     remove: db.prepare<[string]>('DELETE FROM users WHERE id = ?'),
-    login: db.prepare<[string, string, string, string, string]>(
-      `UPDATE users SET google_sub = ?, email = ?, name = ?, last_login_at = ? WHERE id = ?`,
-    ),
+    login: db.prepare<[string, string]>('UPDATE users SET last_login_at = ? WHERE id = ?'),
   };
 
   const toDto = (row: UserRow): UserDto => ({
@@ -130,23 +124,8 @@ export function createUserStore(db: Database, adminEmails: readonly string[] = [
       // Its login sessions go with it (ON DELETE CASCADE).
       q.remove.run(id);
     },
-    googleLogin(identity) {
-      const email = identity.email.toLowerCase();
-      const at = new Date().toISOString();
-      let row = q.bySub.get(identity.sub);
-      if (!row) {
-        const invited = q.byEmail.get(email);
-        // An email already tied to another Google account is not taken over.
-        if (!invited || invited.google_sub !== null || invited.id === OWNER_USER_ID) return null;
-        row = invited;
-      }
-      // The account's email may have changed at Google; another user may hold the new one.
-      const holder = q.byEmail.get(email);
-      const nextEmail = holder && holder.id !== row.id ? row.email : email;
-      if (nextEmail === null) return null;
-      const name = identity.name || row.name;
-      q.login.run(identity.sub, nextEmail, name, at, row.id);
-      return toCurrent(must(row.id));
+    recordLogin(id) {
+      q.login.run(new Date().toISOString(), id);
     },
   };
 }

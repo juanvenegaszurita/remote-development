@@ -1,7 +1,10 @@
 import { z } from 'zod';
 
-/** Ways into the PWA. Cloudflare Access is a gate in front; password and Google open sessions. */
-export const AUTH_MODES = ['password', 'google', 'cloudflare'] as const;
+/**
+ * Ways into the PWA. Cloudflare Access is a gate in front; the password and a code sent by
+ * email open sessions.
+ */
+export const AUTH_MODES = ['password', 'email', 'cloudflare'] as const;
 export const authModeSchema = z.enum(AUTH_MODES);
 export type AuthMode = z.infer<typeof authModeSchema>;
 
@@ -50,20 +53,20 @@ export type AddUserInput = z.infer<typeof addUserInputSchema>;
 export const updateUserInputSchema = z.object({ role: userRoleSchema });
 export type UpdateUserInput = z.infer<typeof updateUserInputSchema>;
 
-/** Why a Google login came back to the login page (?login_error=). */
-export const LOGIN_ERRORS = ['not_invited', 'denied', 'expired', 'failed', 'too_many'] as const;
-export type LoginError = (typeof LOGIN_ERRORS)[number];
+/** Length of the login code sent by email. */
+export const LOGIN_CODE_LENGTH = 6;
 
-export const loginErrorMessages: Record<LoginError, string> = {
-  not_invited: 'Esa cuenta de Google no tiene acceso. Pídele a un administrador que la agregue.',
-  denied: 'Cancelaste el inicio de sesión con Google.',
-  expired: 'El inicio de sesión tardó demasiado. Inténtalo de nuevo.',
-  failed: 'No se pudo iniciar sesión con Google. Inténtalo de nuevo.',
-  too_many: 'Demasiados intentos. Espera unos minutos.',
-};
+export const emailCodeRequestSchema = z.object({ email });
+export type EmailCodeRequest = z.infer<typeof emailCodeRequestSchema>;
 
-export const isLoginError = (value: string | null): value is LoginError =>
-  (LOGIN_ERRORS as readonly string[]).includes(value ?? '');
+export const emailLoginSchema = z.object({
+  email,
+  code: z
+    .string()
+    .trim()
+    .regex(new RegExp(`^\\d{${LOGIN_CODE_LENGTH}}$`), { error: 'El código tiene 6 dígitos.' }),
+});
+export type EmailLogin = z.infer<typeof emailLoginSchema>;
 
 /** Someone who can open a project (F11-02): its owner or a person it was shared with. */
 export const projectMemberDtoSchema = z.object({

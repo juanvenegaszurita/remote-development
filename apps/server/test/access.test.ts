@@ -11,7 +11,7 @@ import { createSessionService } from '../src/agent/sessions.js';
 import { createAgentStore } from '../src/agents/store.js';
 import { buildApp } from '../src/app.js';
 import { createProjectAccess, ROUTE_POLICIES } from '../src/auth/access.js';
-import { createGoogleLogin } from '../src/auth/google.js';
+import { createEmailLogin } from '../src/auth/emailCode.js';
 import { createAuth, SESSION_COOKIE } from '../src/auth/index.js';
 import { createSessionStore } from '../src/auth/password.js';
 import { createUserStore } from '../src/auth/users.js';
@@ -48,11 +48,16 @@ beforeEach(async () => {
   users.add('ana@example.com', 'member');
   users.add('beto@example.com', 'member');
   users.add('cata@example.com', 'member');
-  const sessionsStore = createSessionStore({ db, method: 'google', key: randomBytes(32) });
+  const sessionsStore = createSessionStore({ db, method: 'email', key: randomBytes(32) });
   const auth = createAuth({
     users,
-    google: {
-      login: createGoogleLogin({ clientId: 'c', clientSecret: 's', redirectUri: 'https://x/cb' }),
+    email: {
+      login: createEmailLogin({
+        db,
+        users,
+        mailer: { send: () => Promise.resolve() },
+        key: randomBytes(32),
+      }),
       sessions: sessionsStore,
     },
   });
@@ -277,8 +282,8 @@ describe('route policies', () => {
     await full.ready();
     for (const key of Object.keys(ROUTE_POLICIES)) {
       const [method, url] = key.split(' ') as [HTTPMethods, string];
-      // The password login only exists with APP_PASSWORD, Google's with a Google client.
-      if (url === '/api/auth/login' || url.startsWith('/api/auth/google')) continue;
+      // The password login only exists with APP_PASSWORD, the code login with SMTP.
+      if (url === '/api/auth/login' || url.startsWith('/api/auth/email')) continue;
       expect(full.hasRoute({ method, url }), key).toBe(true);
     }
     await full.close();

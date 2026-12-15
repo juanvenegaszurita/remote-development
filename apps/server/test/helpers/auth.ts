@@ -22,14 +22,14 @@ const noUsers: UserStore = {
   remove: () => {
     throw new Error('not used');
   },
-  googleLogin: () => null,
+  recordLogin: () => undefined,
 };
 
 /** Lets every request in as an admin: only for tests of other routes. Real servers use createAuth. */
 export const openAccess: Auth = {
   modes: [],
   password: null,
-  google: null,
+  email: null,
   users: noUsers,
   gate: () => Promise.resolve(true),
   authenticate: () => Promise.resolve(testAdmin),
