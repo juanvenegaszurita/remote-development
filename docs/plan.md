@@ -146,6 +146,8 @@ Esto cambia la regla "cada proyecto tiene su carpeta, su repo de GitHub y su tok
 
 ## Fase 6: aislamiento y equipo
 
+En espera: pausada por el usuario el 2026-12-15.
+
 - [ ] Un contenedor por proyecto, PR automático de la rama de la feature a `main`, una preview por feature.
 
 ## Fase 7: probar en el navegador
