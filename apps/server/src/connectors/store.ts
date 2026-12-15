@@ -12,7 +12,7 @@ import type { Vault } from '../credentials/vault.js';
 import type { ProbeCheck } from './probe.js';
 
 /** The Atlassian Rovo MCP server (Jira and Confluence Cloud), with an API token. */
-export const ATLASSIAN_MCP_URL = 'https://mcp.atlassian.com/v1/mcp';
+export const ATLASSIAN_MCP_URL = 'https://mcp.atlassian.com/v2/mcp';
 /** mcp-email-server (IMAP/SMTP), installed in the image with `uv tool install`. */
 export const EMAIL_MCP_COMMAND = 'mcp-email-server';
 
@@ -161,9 +161,9 @@ export function connectorDeny(input: ConnectorInput): string[] {
 }
 
 /**
- * What "Probar" calls to prove the credentials, when connecting does not: Atlassian answers
- * with a few public tools to any Basic credential, and the email server lists its tools
- * with any password. Both calls only read.
+ * What "Probar" calls to prove the credentials: the email server lists its tools with any
+ * password, and Atlassian's v2 rejects bad ones on connect but the call also proves that the
+ * token reaches the account. Both calls only read.
  */
 export function connectorCheck(input: ConnectorInput): ProbeCheck | undefined {
   switch (input.template) {
@@ -172,7 +172,7 @@ export function connectorCheck(input: ConnectorInput): ProbeCheck | undefined {
         tool: 'atlassianUserInfo',
         arguments: {},
         failure:
-          'Atlassian no aceptó el correo y el token de API. Revisa ambos y que tu organización permita entrar a Rovo MCP con token.',
+          'Atlassian no aceptó el correo y el token de API. Revisa ambos, que el token tenga los permisos de Rovo MCP v2 y que tu organización permita entrar con token.',
       };
     case 'gmail':
       return {
@@ -209,10 +209,10 @@ const contextOf = (id: string) => `connector:${id}`;
 export function createConnectorStore(db: Database, vault: Vault): ConnectorStore {
   const q = {
     list: db.prepare<[string], ConnectorRow>(
-      'SELECT * FROM connectors WHERE user_id = ? ORDER BY created_at, name',
+      'SELECT * FROM connectors WHERE user_id = ? ORDER BY created_at, rowid, name',
     ),
     enabled: db.prepare<[string], ConnectorRow>(
-      'SELECT * FROM connectors WHERE user_id = ? AND enabled = 1 ORDER BY created_at, name',
+      'SELECT * FROM connectors WHERE user_id = ? AND enabled = 1 ORDER BY created_at, rowid, name',
     ),
     get: db.prepare<[string, string], ConnectorRow>(
       'SELECT * FROM connectors WHERE id = ? AND user_id = ?',

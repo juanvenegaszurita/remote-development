@@ -166,7 +166,7 @@ Como los conectores de Claude: cada persona agrega servicios que Claude puede us
 
 | Tipo | Quién lo agrega | Cómo se conecta |
 | --- | --- | --- |
-| Jira | Cualquiera | Servidor MCP oficial de Atlassian (`https://mcp.atlassian.com/v1/mcp`, Jira y Confluence Cloud) con `Authorization: Basic` de correo y token de API. El administrador de la organización de Atlassian debe permitir entrar a Rovo MCP con token; sin eso, Atlassian solo acepta OAuth |
+| Jira | Cualquiera | Servidor MCP oficial de Atlassian (`https://mcp.atlassian.com/v2/mcp`, Jira y Confluence Cloud) con `Authorization: Basic` de correo y token de API, creado con los permisos de Rovo MCP v2. El administrador de la organización de Atlassian debe permitir entrar a Rovo MCP con token; sin eso, Atlassian solo acepta OAuth |
 | Gmail | Cualquiera | `mcp-email-server` (fijado en la imagen) por IMAP y SMTP con una contraseña de aplicación de Google, sin crear una aplicación en Google Cloud. Lee, busca, etiqueta, mueve y escribe borradores; envía solo a los destinatarios o patrones que la persona permitió (vacío: nunca envía). Nunca borra |
 | Servidor MCP por URL | Administradores | HTTP «streamable», con los encabezados que se indiquen (por ejemplo `Authorization: Bearer ...`) |
 | Comando local | Administradores | Un servidor MCP por stdio que corre en el pod (por ejemplo `uvx paquete==1.2.3`), con sus variables |
@@ -176,7 +176,7 @@ Como los conectores de Claude: cada persona agrega servicios que Claude puede us
 | Guardado | Tabla `connectors`: lo que no es secreto (nombre, tipo, cuenta o URL) en claro y la configuración completa cifrada con `MASTER_KEY` (AES-256-GCM, AAD `connector:<id>`). La API nunca devuelve un secreto |
 | En el turno | El runner escribe los servidores en un archivo de una carpeta del turno bajo `/workspace/data/tmp` (el sandbox de Bash de Claude no la lee), lo pasa con `--mcp-config` junto a `--strict-mcp-config` y borra la carpeta al terminar. Así los secretos no aparecen en `argv` ni en `ps`. En `-p` no se puede preguntar, así que `--settings` agrega `mcp__<nombre>` a `permissions.allow`; a Gmail además se le niegan `delete_emails`, `email_command` y `download_attachment`. Los secretos se tapan en el stderr que se guarda |
 | Si falla | Si un conector no conecta, el turno sigue sin él y el chat muestra un aviso (`connector_failed`, del estado de `mcp_servers` del evento `init`) |
-| Probar | «Probar» conecta como lo haría Claude (`initialize` y `tools/list`) y muestra las herramientas. Para Jira y Gmail llama además a una herramienta que solo lee y necesita la cuenta (`atlassianUserInfo` y `list_mailboxes`), porque conectarse no comprueba el token ni la contraseña. Se agrega y se prueba en un paso |
+| Probar | «Probar» conecta como lo haría Claude (`initialize` y `tools/list`) y muestra las herramientas. Para Jira y Gmail llama además a una herramienta que solo lee y necesita la cuenta (`atlassianUserInfo` y `list_mailboxes`), porque conectarse no siempre comprueba la credencial (el servidor de correo lista sus herramientas con cualquier contraseña). Se agrega y se prueba en un paso |
 | Rol | Si un administrador pasa a miembro, sus conectores por URL o comando quedan guardados pero sus turnos dejan de cargarlos |
 
 No hay OAuth para servidores MCP remotos: los que solo aceptan OAuth (sin token ni clave) no se pueden conectar todavía.

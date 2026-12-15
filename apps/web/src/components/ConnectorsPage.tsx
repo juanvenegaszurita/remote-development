@@ -398,15 +398,16 @@ function AddConnector(props: {
           Usa el servidor MCP oficial de Atlassian (Jira y Confluence Cloud) con tu token de API.
           Créalo en{' '}
           <a
-            href="https://id.atlassian.com/manage-profile/security/api-tokens"
+            href="https://id.atlassian.com/manage-profile/security/api-tokens?autofillToken&expiryDays=max&appId=mcp-v2&selectedScopes=all"
             target="_blank"
             rel="noreferrer"
             className="text-emerald-400 underline"
           >
             id.atlassian.com → Seguridad → Tokens de API
           </a>
-          . Un administrador de tu organización de Atlassian debe permitir la autenticación con
-          token en Rovo MCP.
+          : el enlace ya trae elegidos los permisos de Rovo MCP v2, que el token necesita. Un
+          administrador de tu organización de Atlassian debe permitir la autenticación con token en
+          Rovo MCP.
         </p>
       )}
       {template === 'gmail' && (

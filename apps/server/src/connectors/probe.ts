@@ -96,7 +96,7 @@ export interface ProbeOptions {
 export interface ProbeCheck {
   tool: string;
   arguments: Record<string, unknown>;
-  /** In Spanish: what to tell when the call fails. */
+  /** In Spanish: what to tell when the call fails or the service rejects the credentials. */
   failure: string;
 }
 
@@ -141,7 +141,9 @@ async function probeHttp(
   try {
     const init = await post(initialize(1));
     if (init.response.status === 401 || init.response.status === 403) {
-      return failed(`El servicio rechazó las credenciales (${init.response.status}).`);
+      return failed(
+        options.check?.failure ?? `El servicio rechazó las credenciales (${init.response.status}).`,
+      );
     }
     if (!init.response.ok) {
       return failed(`El servicio respondió ${init.response.status}.`);

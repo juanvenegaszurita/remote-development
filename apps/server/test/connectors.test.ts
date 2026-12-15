@@ -268,6 +268,12 @@ describe('probe', () => {
       tools: [],
       message: 'El servicio rechazó las credenciales (401).',
     });
+    // A connector that knows what to check says so instead (Atlassian v2 answers 401).
+    const explained = await probeMcpServer(http(), {
+      fetch: answer(new Response('no', { status: 401 })),
+      check: { tool: 'atlassianUserInfo', arguments: {}, failure: 'Revisa el token.' },
+    });
+    expect(explained).toEqual({ ok: false, tools: [], message: 'Revisa el token.' });
     const html = await probeMcpServer(http(), {
       fetch: answer(new Response('<html>', { headers: { 'content-type': 'text/html' } })),
     });
