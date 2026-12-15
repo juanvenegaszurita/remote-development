@@ -15,6 +15,7 @@ import { PublishButton } from '../components/PublishButton.js';
 import { canManage, ProjectMembers } from '../components/ProjectMembers.js';
 import { PreviewPanel } from '../components/PreviewPanel.js';
 import { SpecPanel } from '../components/SpecPanel.js';
+import { ConnectorsPage } from '../components/ConnectorsPage.js';
 import { UserBadge, UsersOrNothing } from '../components/UsersPage.js';
 import type { ProjectDto } from '@devpod/shared';
 import type { Route } from '../route.js';
@@ -48,7 +49,9 @@ export function DesktopLayout(props: LayoutProps) {
                 ? 'Agentes'
                 : props.route.name === 'users'
                   ? 'Personas'
-                  : 'Ningún proyecto abierto'}
+                  : props.route.name === 'connectors'
+                    ? 'Conectores'
+                    : 'Ningún proyecto abierto'}
           </span>
         )}
         <div className="flex shrink-0 items-center gap-2">
@@ -105,6 +108,15 @@ export function DesktopLayout(props: LayoutProps) {
             <Icon name="agent" className="size-4 text-zinc-500" />
             Agentes
           </button>
+          <button
+            type="button"
+            onClick={() => props.navigate({ name: 'connectors' })}
+            aria-current={props.route.name === 'connectors' ? 'page' : undefined}
+            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-900 aria-[current=page]:bg-zinc-900 aria-[current=page]:text-zinc-100"
+          >
+            <Icon name="plug" className="size-4 text-zinc-500" />
+            Conectores
+          </button>
           {props.user.role === 'admin' && (
             <button
               type="button"
@@ -135,6 +147,10 @@ export function DesktopLayout(props: LayoutProps) {
       ) : props.route.name === 'users' ? (
         <main className="col-span-2 min-h-0">
           <UsersOrNothing user={props.user} />
+        </main>
+      ) : props.route.name === 'connectors' ? (
+        <main className="col-span-2 min-h-0">
+          <ConnectorsPage user={props.user} />
         </main>
       ) : (
         <>
