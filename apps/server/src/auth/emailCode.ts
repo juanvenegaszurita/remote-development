@@ -1,6 +1,5 @@
-import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
-import { createTransport } from 'nodemailer';
 import { LOGIN_CODE_LENGTH, OWNER_USER_ID, type CurrentUser } from '@devpod/shared';
 import type { UserStore } from './users.js';
 
@@ -20,31 +19,51 @@ export interface Mailer {
   send(message: MailMessage): Promise<void>;
 }
 
-export interface SmtpOptions {
-  host: string;
-  port: number;
-  user?: string | undefined;
-  pass?: string | undefined;
-  /** Sender, e.g. "DevPod <devpod@tudominio.cl>". */
+export interface ResendOptions {
+  /** API key of Resend (re_...): a secret, never logged. */
+  apiKey: string;
+  /** Sender on a domain verified in Resend, e.g. "DevPod <devpod@tudominio.cl>". */
   from: string;
+  /** Tests answer it themselves. */
+  fetch?: typeof fetch;
 }
 
-/** Sends through the SMTP server of the environment (Gmail, Resend, Brevo...). */
-export function createSmtpMailer(options: SmtpOptions): Mailer {
-  const transport = createTransport({
-    host: options.host,
-    port: options.port,
-    // 465 is TLS from the start; the others upgrade with STARTTLS, which is required.
-    secure: options.port === 465,
-    requireTLS: options.port !== 465,
-    ...(options.user === undefined ? {} : { auth: { user: options.user, pass: options.pass } }),
-    connectionTimeout: 10_000,
-    greetingTimeout: 10_000,
-    socketTimeout: 20_000,
-  });
+const RESEND_URL = 'https://api.resend.com/emails';
+
+/** Sends through Resend's HTTP API (POST /emails), not SMTP: hosts that block mail ports are fine. */
+export function createResendMailer(options: ResendOptions): Mailer {
+  const doFetch = options.fetch ?? fetch;
   return {
     async send(message) {
-      await transport.sendMail({ from: options.from, ...message });
+      const response = await doFetch(RESEND_URL, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${options.apiKey}`,
+          'content-type': 'application/json',
+          // Resend rejects requests without one (403).
+          'user-agent': 'devpod/1.0',
+          'idempotency-key': randomUUID(),
+        },
+        body: JSON.stringify({
+          from: options.from,
+          to: [message.to],
+          subject: message.subject,
+          text: message.text,
+        }),
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!response.ok) {
+        // Only the status and Resend's error name: never the key or the code.
+        const body: unknown = await response.json().catch(() => null);
+        const name =
+          typeof body === 'object' &&
+          body !== null &&
+          'name' in body &&
+          typeof body.name === 'string'
+            ? ` ${body.name.slice(0, 80)}`
+            : '';
+        throw new Error(`resend answered ${response.status}${name}`);
+      }
     },
   };
 }

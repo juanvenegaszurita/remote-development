@@ -36,11 +36,8 @@ services:
       APP_PASSWORD: ${APP_PASSWORD:-}
       CF_ACCESS_AUD: ${CF_ACCESS_AUD:-}
       CF_ACCESS_TEAM_DOMAIN: ${CF_ACCESS_TEAM_DOMAIN:-}
-      SMTP_HOST: ${SMTP_HOST:-}
-      SMTP_PORT: ${SMTP_PORT:-}
-      SMTP_USER: ${SMTP_USER:-}
-      SMTP_PASS: ${SMTP_PASS:-}
-      SMTP_FROM: ${SMTP_FROM:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      MAIL_FROM: ${MAIL_FROM:-}
       ADMIN_EMAILS: ${ADMIN_EMAILS:-}
       TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
       # Never define ANTHROPIC_API_KEY: in -p mode it replaces the subscription.

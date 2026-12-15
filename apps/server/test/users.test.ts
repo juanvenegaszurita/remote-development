@@ -6,6 +6,7 @@ import { buildApp } from '../src/app.js';
 import {
   CODE_TTL_MS,
   createEmailLogin,
+  createResendMailer,
   loginCodeMail,
   RESEND_AFTER_MS,
   type MailMessage,
@@ -225,6 +226,55 @@ describe('login with a code by email', () => {
     const mail = loginCodeMail('042017');
     expect(mail.subject).toBe('Tu código de DevPod: 042017');
     expect(mail.text).toContain('10 minutos');
+  });
+});
+
+describe('Resend', () => {
+  it('posts the mail to its API with the key, a User-Agent and an idempotency key', async () => {
+    const requests: { url: string; init: RequestInit }[] = [];
+    const mailer = createResendMailer({
+      apiKey: 're_secreta',
+      from: 'DevPod <devpod@example.com>',
+      fetch: (url, init) => {
+        requests.push({ url: String(url), init: init ?? {} });
+        return Promise.resolve(new Response(JSON.stringify({ id: 'm1' }), { status: 200 }));
+      },
+    });
+    await mailer.send({ to: 'ana@example.com', ...loginCodeMail('123456') });
+    const [request] = requests;
+    expect(request?.url).toBe('https://api.resend.com/emails');
+    expect(request?.init.method).toBe('POST');
+    const headers = request?.init.headers as Record<string, string>;
+    expect(headers['authorization']).toBe('Bearer re_secreta');
+    expect(headers['user-agent']).toMatch(/^devpod\//);
+    expect(headers['idempotency-key']).toMatch(/^[\da-f-]{36}$/);
+    expect(JSON.parse(String(request?.init.body))).toEqual({
+      from: 'DevPod <devpod@example.com>',
+      to: ['ana@example.com'],
+      subject: 'Tu código de DevPod: 123456',
+      text: loginCodeMail('123456').text,
+    });
+  });
+
+  it('fails with the status and error name, never the key', async () => {
+    const mailer = createResendMailer({
+      apiKey: 're_secreta',
+      from: 'x@example.com',
+      fetch: () =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify({ name: 'validation_error', message: 'domain not verified' }),
+            {
+              status: 403,
+            },
+          ),
+        ),
+    });
+    const error = await mailer
+      .send({ to: 'a@b.co', subject: 's', text: 't' })
+      .catch((e: unknown) => e);
+    expect(String(error)).toBe('Error: resend answered 403 validation_error');
+    expect(String(error)).not.toContain('re_secreta');
   });
 });
 

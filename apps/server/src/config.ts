@@ -19,13 +19,10 @@ const envSchema = z
     APP_PASSWORD: z.string().min(12, 'APP_PASSWORD must have at least 12 characters').optional(),
     CF_ACCESS_AUD: z.string().min(1).optional(),
     CF_ACCESS_TEAM_DOMAIN: z.string().min(1).optional(),
-    /** Login with a code by email (F11-03): the SMTP server that sends it. */
-    SMTP_HOST: z.string().min(1).optional(),
-    SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
-    SMTP_USER: z.string().min(1).optional(),
-    SMTP_PASS: z.string().min(1).optional(),
-    /** Sender of the codes, e.g. "DevPod <devpod@tudominio.cl>". */
-    SMTP_FROM: z.string().min(3).optional(),
+    /** Login with a code by email (F11-03), sent with Resend: its API key. */
+    RESEND_API_KEY: z.string().startsWith('re_', 'RESEND_API_KEY must start with re_').optional(),
+    /** Sender of the codes, on a domain verified in Resend: "DevPod <devpod@tudominio.cl>". */
+    MAIL_FROM: z.string().min(3).optional(),
     /** Comma-separated emails that are always admins (the first people in). */
     ADMIN_EMAILS: z
       .string()
@@ -73,24 +70,21 @@ const envSchema = z
     (env) =>
       env.APP_PASSWORD !== undefined ||
       env.CF_ACCESS_AUD !== undefined ||
-      env.SMTP_HOST !== undefined,
+      env.RESEND_API_KEY !== undefined,
     {
       message:
-        'Set APP_PASSWORD, SMTP_HOST or CF_ACCESS_AUD: the API never runs without an access layer',
+        'Set APP_PASSWORD, RESEND_API_KEY or CF_ACCESS_AUD: the API never runs without an access layer',
     },
   )
-  .refine((env) => env.SMTP_HOST === undefined || env.SMTP_FROM !== undefined, {
-    message: 'SMTP_HOST needs SMTP_FROM (e.g. DevPod <devpod@example.com>)',
-  })
-  .refine((env) => (env.SMTP_USER === undefined) === (env.SMTP_PASS === undefined), {
-    message: 'Set both SMTP_USER and SMTP_PASS, or neither',
+  .refine((env) => env.RESEND_API_KEY === undefined || env.MAIL_FROM !== undefined, {
+    message: 'RESEND_API_KEY needs MAIL_FROM (e.g. DevPod <devpod@example.com>)',
   })
   .refine(
     (env) =>
-      env.SMTP_HOST === undefined ||
+      env.RESEND_API_KEY === undefined ||
       env.APP_PASSWORD !== undefined ||
       (env.ADMIN_EMAILS?.length ?? 0) > 0,
-    { message: 'SMTP_HOST needs ADMIN_EMAILS (or APP_PASSWORD): someone must get in first' },
+    { message: 'RESEND_API_KEY needs ADMIN_EMAILS (or APP_PASSWORD): someone must get in first' },
   )
   .refine((env) => (env.COOLIFY_API_URL === undefined) === (env.COOLIFY_API_TOKEN === undefined), {
     message: 'Set both COOLIFY_API_URL and COOLIFY_API_TOKEN, or neither',
@@ -125,7 +119,7 @@ export interface Config {
     password?: string;
     cloudflare?: { audience: string; teamDomain: string };
     /** Login with a code by email. */
-    email?: { host: string; port: number; user?: string; pass?: string; from: string };
+    email?: { apiKey: string; from: string };
   };
   /** Always admins (ADMIN_EMAILS), lowercase. */
   adminEmails: string[];
@@ -174,18 +168,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     adminEmails: parsed.ADMIN_EMAILS ?? [],
     access: {
       ...(parsed.APP_PASSWORD === undefined ? {} : { password: parsed.APP_PASSWORD }),
-      ...(parsed.SMTP_HOST === undefined || parsed.SMTP_FROM === undefined
+      ...(parsed.RESEND_API_KEY === undefined || parsed.MAIL_FROM === undefined
         ? {}
-        : {
-            email: {
-              host: parsed.SMTP_HOST,
-              port: parsed.SMTP_PORT,
-              from: parsed.SMTP_FROM,
-              ...(parsed.SMTP_USER === undefined || parsed.SMTP_PASS === undefined
-                ? {}
-                : { user: parsed.SMTP_USER, pass: parsed.SMTP_PASS }),
-            },
-          }),
+        : { email: { apiKey: parsed.RESEND_API_KEY, from: parsed.MAIL_FROM } }),
       ...(parsed.CF_ACCESS_AUD === undefined || parsed.CF_ACCESS_TEAM_DOMAIN === undefined
         ? {}
         : {

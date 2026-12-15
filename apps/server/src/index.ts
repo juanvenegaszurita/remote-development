@@ -10,7 +10,7 @@ import { buildApp } from './app.js';
 import { createAuth } from './auth/index.js';
 import { createCloudflareAccess } from './auth/cloudflare.js';
 import { createPasswordAuth, createSessionStore } from './auth/password.js';
-import { createEmailLogin, createSmtpMailer } from './auth/emailCode.js';
+import { createEmailLogin, createResendMailer } from './auth/emailCode.js';
 import { createUserStore } from './auth/users.js';
 import { createProjectAccess } from './auth/access.js';
 import { loadConfig } from './config.js';
@@ -48,7 +48,7 @@ const auth = createAuth({
           login: createEmailLogin({
             db,
             users,
-            mailer: createSmtpMailer(email),
+            mailer: createResendMailer(email),
             key: createHmac('sha256', config.masterKey).update('devpod-login-code\0').digest(),
             onError: (error) => app.log.error({ err: error }, 'login code email failed'),
           }),
