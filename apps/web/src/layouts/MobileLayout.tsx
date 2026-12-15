@@ -12,6 +12,7 @@ import { ProjectList } from '../components/ProjectList.js';
 import { ProjectStatus } from '../components/ProjectStatus.js';
 import { PreviewPanel } from '../components/PreviewPanel.js';
 import { PublishButton } from '../components/PublishButton.js';
+import { canManage, ProjectMembers } from '../components/ProjectMembers.js';
 import { SpecPanel } from '../components/SpecPanel.js';
 import { UserBadge, UsersOrNothing } from '../components/UsersPage.js';
 import type { ProjectTab } from '../route.js';
@@ -102,7 +103,11 @@ export function MobileLayout(props: LayoutProps) {
           <h1 className="flex h-14 items-center font-semibold">Agentes y orquestaciones</h1>
         </header>
         <main className="pb-safe min-h-0 flex-1">
-          <AgentsPage tab={route.tab} navigate={props.navigate} />
+          <AgentsPage
+            tab={route.tab}
+            navigate={props.navigate}
+            readOnly={props.user.role !== 'admin'}
+          />
         </main>
       </div>
     );
@@ -176,13 +181,16 @@ export function MobileLayout(props: LayoutProps) {
         <main className="pb-safe min-h-0 flex-1 overflow-y-auto">
           <div className="px-4 pt-4 pb-8">
             {project?.status === 'ready' ? (
-              <EditProjectForm
-                key={project.id}
-                project={project}
-                onSaved={props.onProjectUpdated}
-                onReposChanged={props.reloadProjects}
-                onCancel={toProject}
-              />
+              <>
+                <EditProjectForm
+                  key={project.id}
+                  project={project}
+                  onSaved={props.onProjectUpdated}
+                  onReposChanged={props.reloadProjects}
+                  onCancel={toProject}
+                />
+                {canManage(project) && <ProjectMembers project={project} />}
+              </>
             ) : props.projects.status === 'loading' ? null : (
               <EmptyState icon="folder" title="Este proyecto no se puede editar ahora">
                 <button type="button" onClick={toProject} className="mt-2 text-emerald-400">

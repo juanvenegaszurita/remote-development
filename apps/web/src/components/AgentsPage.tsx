@@ -6,9 +6,12 @@ import { OrchestrationsPanel } from './OrchestrationsPanel.js';
 export function AgentsPage({
   tab,
   navigate,
+  readOnly = false,
 }: {
   tab: AgentsTab;
   navigate: (route: Route) => void;
+  /** Members see them; only admins change them (F11-02). */
+  readOnly?: boolean;
 }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -41,7 +44,11 @@ export function AgentsPage({
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto max-w-3xl px-4 py-6 lg:px-6 lg:py-8">
-          {tab === 'agents' ? <AgentsPanel /> : <OrchestrationsPanel />}
+          {tab === 'agents' ? (
+            <AgentsPanel readOnly={readOnly} />
+          ) : (
+            <OrchestrationsPanel readOnly={readOnly} />
+          )}
         </div>
       </div>
     </div>

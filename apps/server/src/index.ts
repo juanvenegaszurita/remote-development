@@ -12,6 +12,7 @@ import { createCloudflareAccess } from './auth/cloudflare.js';
 import { createPasswordAuth, createSessionStore } from './auth/password.js';
 import { createGoogleLogin } from './auth/google.js';
 import { createUserStore } from './auth/users.js';
+import { createProjectAccess } from './auth/access.js';
 import { loadConfig } from './config.js';
 import { createGitHubClient } from './credentials/github.js';
 import { createCoolifyClient } from './deploy/coolify.js';
@@ -56,6 +57,7 @@ const auth = createAuth({
       : createPasswordAuth({ db, password, masterKey: config.masterKey }),
   cloudflare: cloudflare === undefined ? undefined : createCloudflareAccess(cloudflare),
 });
+const access = createProjectAccess(db);
 const queue = new TurnQueue();
 const vault = new Vault(config.masterKey);
 const deploy = createDeployService({
@@ -117,7 +119,7 @@ const sessions: SessionService = createSessionService({
   onTurnFinished: (projectId, _sessionId, outcome) => {
     const name = projectName.get(projectId)?.name ?? 'Proyecto';
     void push
-      .notify(turnNotice(projectId, name, outcome.status))
+      .notify(turnNotice(projectId, name, outcome.status), access.usersWithAccess(projectId))
       .catch((error: unknown) => app.log.warn({ err: error }, 'push notification failed'));
   },
   onError: (error, context) => app.log.error({ err: error, context }, 'session hook failed'),
@@ -169,6 +171,7 @@ const app = buildApp({
   trustProxyHops: config.trustProxyHops,
   logger: true,
   auth,
+  access,
   webDist: config.webDist,
   sessions,
   changes,

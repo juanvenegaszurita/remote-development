@@ -55,7 +55,8 @@ function useSettled<T>(value: T, ms: number): T {
 }
 
 /** List and editor of the orchestrations. */
-export function OrchestrationsPanel() {
+/** readOnly: members use them but only admins change them (F11-02). */
+export function OrchestrationsPanel({ readOnly = false }: { readOnly?: boolean } = {}) {
   const { state, reload } = useOrchestrations();
   const [editing, setEditing] = useState<OrchestrationDto | 'new' | null>(null);
 
@@ -86,14 +87,18 @@ export function OrchestrationsPanel() {
           un paso como su agente, en el orden de las flechas, y recibe lo que entregaron los pasos
           que apuntan a él.
         </p>
-        <button
-          type="button"
-          onClick={() => setEditing('new')}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-medium text-emerald-950"
-        >
-          <Icon name="plus" className="size-4" />
-          Nueva orquestación
-        </button>
+        {readOnly ? (
+          <p className="shrink-0 text-xs text-zinc-500">Solo un administrador los cambia.</p>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setEditing('new')}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-medium text-emerald-950"
+          >
+            <Icon name="plus" className="size-4" />
+            Nueva orquestación
+          </button>
+        )}
       </div>
       {state.orchestrations.length === 0 ? (
         <EmptyState icon="flow" title="Aún no hay orquestaciones">
@@ -103,16 +108,25 @@ export function OrchestrationsPanel() {
         <ul className="divide-y divide-zinc-800 rounded-xl ring-1 ring-zinc-800">
           {state.orchestrations.map((o) => (
             <li key={o.id}>
-              <button
-                type="button"
-                onClick={() => setEditing(o)}
-                className="flex w-full flex-col items-start gap-0.5 px-4 py-3 text-left hover:bg-zinc-900"
-              >
-                <span className="text-sm font-medium text-zinc-100">{o.name}</span>
-                {o.description && (
-                  <span className="line-clamp-2 text-sm text-zinc-400">{o.description}</span>
-                )}
-              </button>
+              {readOnly ? (
+                <div className="flex w-full flex-col items-start gap-0.5 px-4 py-3 text-left">
+                  <span className="text-sm font-medium text-zinc-100">{o.name}</span>
+                  {o.description && (
+                    <span className="line-clamp-2 text-sm text-zinc-400">{o.description}</span>
+                  )}
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setEditing(o)}
+                  className="flex w-full flex-col items-start gap-0.5 px-4 py-3 text-left hover:bg-zinc-900"
+                >
+                  <span className="text-sm font-medium text-zinc-100">{o.name}</span>
+                  {o.description && (
+                    <span className="line-clamp-2 text-sm text-zinc-400">{o.description}</span>
+                  )}
+                </button>
+              )}
             </li>
           ))}
         </ul>

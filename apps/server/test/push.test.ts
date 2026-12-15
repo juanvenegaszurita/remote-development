@@ -89,9 +89,9 @@ describe('push service', () => {
 
   it('sends to every subscription and forgets the ones the push service dropped', async () => {
     const push = service();
-    push.subscribe({ endpoint: FCM, keys: KEYS });
-    push.subscribe({ endpoint: APPLE, keys: KEYS });
-    push.subscribe({ endpoint: FCM, keys: KEYS }); // same browser again
+    push.subscribe({ endpoint: FCM, keys: KEYS }, 'owner');
+    push.subscribe({ endpoint: APPLE, keys: KEYS }, 'owner');
+    push.subscribe({ endpoint: FCM, keys: KEYS }, 'owner'); // same browser again
     expect(push.count()).toBe(2);
     answer = async (endpoint) => {
       if (endpoint === APPLE) throw new WebPushError('gone', 410, {}, '', endpoint);
@@ -117,14 +117,35 @@ describe('push service', () => {
 
   it('refuses subscriptions to unknown hosts or with bad keys', () => {
     const push = service();
-    expect(() => push.subscribe({ endpoint: 'https://example.com/x', keys: KEYS })).toThrow(
-      /known push service/,
-    );
-    expect(() => push.subscribe({ endpoint: FCM, keys: { p256dh: 'x', auth: 'y' } })).toThrow(
-      /invalid/,
-    );
-    expect(() => push.subscribe({ endpoint: 'http://fcm.googleapis.com/x', keys: KEYS })).toThrow();
+    expect(() =>
+      push.subscribe({ endpoint: 'https://example.com/x', keys: KEYS }, 'owner'),
+    ).toThrow(/known push service/);
+    expect(() =>
+      push.subscribe({ endpoint: FCM, keys: { p256dh: 'x', auth: 'y' } }, 'owner'),
+    ).toThrow(/invalid/);
+    expect(() =>
+      push.subscribe({ endpoint: 'http://fcm.googleapis.com/x', keys: KEYS }, 'owner'),
+    ).toThrow();
     expect(push.count()).toBe(0);
+  });
+
+  it('sends only to the browsers of the people given, and each one removes only its own', async () => {
+    db.prepare(
+      "INSERT INTO users (id, email, role) VALUES ('ana', 'ana@example.com', 'member')",
+    ).run();
+    const push = service();
+    push.subscribe({ endpoint: FCM, keys: KEYS }, 'owner');
+    push.subscribe({ endpoint: APPLE, keys: KEYS }, 'ana');
+    answer = async () => 201;
+    await push.notify(turnNotice('p1', 'Tienda', 'completed'), ['ana']);
+    expect(sent.map((s) => s.endpoint)).toEqual([APPLE]);
+    push.unsubscribe(FCM, 'ana');
+    expect(push.count()).toBe(2);
+    // The same browser, now logged in as Ana, becomes hers.
+    push.subscribe({ endpoint: FCM, keys: KEYS }, 'ana');
+    sent.length = 0;
+    await push.notify(turnNotice('p1', 'Tienda', 'completed'), ['owner']);
+    expect(sent).toHaveLength(0);
   });
 
   it('the real library encrypts for the subscription with the stored VAPID pair', () => {

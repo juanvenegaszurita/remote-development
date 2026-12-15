@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { currentUser } from '../auth/index.js';
 import { PushError, type PushService } from '../push/service.js';
 
 const messages: Record<PushError['code'], [number, string]> = {
@@ -15,7 +16,7 @@ export function registerPushRoutes(app: FastifyInstance, push: PushService): voi
 
   app.post('/api/push/subscriptions', async (request, reply) => {
     try {
-      push.subscribe(request.body);
+      push.subscribe(request.body, currentUser(request).id);
       return reply.code(204).send();
     } catch (error) {
       if (error instanceof PushError) {
@@ -31,18 +32,21 @@ export function registerPushRoutes(app: FastifyInstance, push: PushService): voi
     if (!parsed.success) {
       return reply.code(400).send({ error: 'invalid_input', message: 'Falta el endpoint' });
     }
-    push.unsubscribe(parsed.data.endpoint);
+    push.unsubscribe(parsed.data.endpoint, currentUser(request).id);
     return reply.code(204).send();
   });
 
   // To check from the PWA that notices arrive.
-  app.post('/api/push/test', async (_request, reply) => {
-    await push.notify({
-      title: 'DevPod',
-      body: 'Las notificaciones funcionan.',
-      url: '#/',
-      tag: 'devpod-test',
-    });
+  app.post('/api/push/test', async (request, reply) => {
+    await push.notify(
+      {
+        title: 'DevPod',
+        body: 'Las notificaciones funcionan.',
+        url: '#/',
+        tag: 'devpod-test',
+      },
+      [currentUser(request).id],
+    );
     return reply.code(204).send();
   });
 }

@@ -134,6 +134,11 @@ export const projectDtoSchema = z.object({
   createdAt: z.string(),
   /** The principal first, then the others in the order they were added. */
   repos: z.array(projectRepoDtoSchema),
+  /**
+   * How the person asking reaches it (F11-02): owner, shared with them, or admin. Only in
+   * GET /api/projects; absent elsewhere, the PWA keeps what it had.
+   */
+  access: z.enum(['owner', 'shared', 'admin']).optional(),
 });
 export type ProjectDto = z.infer<typeof projectDtoSchema>;
 

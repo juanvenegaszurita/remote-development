@@ -57,7 +57,8 @@ export function parseTools(text: string): string[] | null {
 }
 
 /** List and editor of the global agents. */
-export function AgentsPanel() {
+/** readOnly: members use them but only admins change them (F11-02). */
+export function AgentsPanel({ readOnly = false }: { readOnly?: boolean } = {}) {
   const { state, reload } = useAgents();
   /** null: the list; 'new': a new agent; else the agent being edited. */
   const [editing, setEditing] = useState<AgentDto | 'new' | null>(null);
@@ -89,14 +90,18 @@ export function AgentsPanel() {
           encaja, o cuando se lo pides en el chat («usa el agente reviewer para…»). También son los
           pasos de las orquestaciones.
         </p>
-        <button
-          type="button"
-          onClick={() => setEditing('new')}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-medium text-emerald-950"
-        >
-          <Icon name="plus" className="size-4" />
-          Nuevo agente
-        </button>
+        {readOnly ? (
+          <p className="shrink-0 text-xs text-zinc-500">Solo un administrador los cambia.</p>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setEditing('new')}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-medium text-emerald-950"
+          >
+            <Icon name="plus" className="size-4" />
+            Nuevo agente
+          </button>
+        )}
       </div>
       {state.agents.length === 0 ? (
         <EmptyState icon="agent" title="Aún no hay agentes">
@@ -106,24 +111,41 @@ export function AgentsPanel() {
         <ul className="divide-y divide-zinc-800 rounded-xl ring-1 ring-zinc-800">
           {state.agents.map((agent) => (
             <li key={agent.id}>
-              <button
-                type="button"
-                onClick={() => setEditing(agent)}
-                className="flex w-full flex-col items-start gap-0.5 px-4 py-3 text-left hover:bg-zinc-900"
-              >
-                <span className="flex w-full items-center gap-2">
-                  <span className="font-mono text-sm text-zinc-100">{agent.name}</span>
-                  <span className="ml-auto shrink-0 text-xs text-zinc-500">
-                    {modelLabels[agent.model]}
+              {readOnly ? (
+                <div className="flex w-full flex-col items-start gap-0.5 px-4 py-3 text-left">
+                  <span className="flex w-full items-center gap-2">
+                    <span className="font-mono text-sm text-zinc-100">{agent.name}</span>
+                    <span className="ml-auto shrink-0 text-xs text-zinc-500">
+                      {modelLabels[agent.model]}
+                    </span>
                   </span>
-                </span>
-                <span className="line-clamp-2 text-sm text-zinc-400">{agent.description}</span>
-                <span className="text-xs text-zinc-600">
-                  {agent.tools === null
-                    ? 'Todas las herramientas'
-                    : `Herramientas: ${agent.tools.join(', ')}`}
-                </span>
-              </button>
+                  <span className="line-clamp-2 text-sm text-zinc-400">{agent.description}</span>
+                  <span className="text-xs text-zinc-600">
+                    {agent.tools === null
+                      ? 'Todas las herramientas'
+                      : `Herramientas: ${agent.tools.join(', ')}`}
+                  </span>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setEditing(agent)}
+                  className="flex w-full flex-col items-start gap-0.5 px-4 py-3 text-left hover:bg-zinc-900"
+                >
+                  <span className="flex w-full items-center gap-2">
+                    <span className="font-mono text-sm text-zinc-100">{agent.name}</span>
+                    <span className="ml-auto shrink-0 text-xs text-zinc-500">
+                      {modelLabels[agent.model]}
+                    </span>
+                  </span>
+                  <span className="line-clamp-2 text-sm text-zinc-400">{agent.description}</span>
+                  <span className="text-xs text-zinc-600">
+                    {agent.tools === null
+                      ? 'Todas las herramientas'
+                      : `Herramientas: ${agent.tools.join(', ')}`}
+                  </span>
+                </button>
+              )}
             </li>
           ))}
         </ul>

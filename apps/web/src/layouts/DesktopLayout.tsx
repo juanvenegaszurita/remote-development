@@ -12,6 +12,7 @@ import { NotificationsButton } from '../components/NotificationsButton.js';
 import { ProjectList, repoLabel } from '../components/ProjectList.js';
 import { ProjectStatus } from '../components/ProjectStatus.js';
 import { PublishButton } from '../components/PublishButton.js';
+import { canManage, ProjectMembers } from '../components/ProjectMembers.js';
 import { PreviewPanel } from '../components/PreviewPanel.js';
 import { SpecPanel } from '../components/SpecPanel.js';
 import { UserBadge, UsersOrNothing } from '../components/UsersPage.js';
@@ -125,7 +126,11 @@ export function DesktopLayout(props: LayoutProps) {
 
       {props.route.name === 'agents' ? (
         <main className="col-span-2 min-h-0">
-          <AgentsPage tab={props.route.tab} navigate={props.navigate} />
+          <AgentsPage
+            tab={props.route.tab}
+            navigate={props.navigate}
+            readOnly={props.user.role !== 'admin'}
+          />
         </main>
       ) : props.route.name === 'users' ? (
         <main className="col-span-2 min-h-0">
@@ -160,6 +165,7 @@ export function DesktopLayout(props: LayoutProps) {
                       props.navigate({ name: 'project', projectId: project.id, tab: 'chat' })
                     }
                   />
+                  {canManage(project) && <ProjectMembers project={project} />}
                 </div>
               </div>
             ) : project ? (

@@ -285,4 +285,27 @@ export const migrations: readonly Migration[] = [
       CREATE INDEX auth_sessions_user_idx ON auth_sessions (user_id);
     `,
   },
+  {
+    id: 12,
+    name: 'project_access',
+    // Projects per person (F11-02): an owner, and the people it was shared with. Projects
+    // made before belong to the owner of the password; a removed owner leaves the project to
+    // the admins. Push subscriptions belong to whoever turned notices on.
+    sql: `
+      ALTER TABLE projects ADD COLUMN owner_id TEXT REFERENCES users(id) ON DELETE SET NULL;
+      UPDATE projects SET owner_id = 'owner';
+      CREATE INDEX projects_owner_idx ON projects (owner_id);
+
+      CREATE TABLE project_members (
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL DEFAULT ${now},
+        PRIMARY KEY (project_id, user_id)
+      );
+      CREATE INDEX project_members_user_idx ON project_members (user_id);
+
+      ALTER TABLE push_subscriptions ADD COLUMN user_id TEXT REFERENCES users(id) ON DELETE CASCADE;
+      UPDATE push_subscriptions SET user_id = 'owner';
+    `,
+  },
 ];

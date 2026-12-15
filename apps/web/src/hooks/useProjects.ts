@@ -73,7 +73,11 @@ export function useProjects() {
       const list = current.status === 'ready' ? current.projects : [];
       return {
         status: 'ready',
-        projects: [project, ...list.filter((p) => p.id !== project.id)],
+        // A PATCH answers without `access`: keep the one the list had.
+        projects: [
+          { ...project, access: project.access ?? list.find((p) => p.id === project.id)?.access },
+          ...list.filter((p) => p.id !== project.id),
+        ],
       };
     });
   }, []);

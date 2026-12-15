@@ -14,6 +14,7 @@ import { Icon } from './Icon.js';
 import { repoLabel } from './ProjectList.js';
 import { Field, inputClass, modes, RoleSelect } from './NewProjectForm.js';
 import { ProjectRepos } from './ProjectRepos.js';
+import { canManage } from './ProjectMembers.js';
 
 /** Settings of a ready project: the same fields as the new-project form, minus the repo. */
 export function EditProjectForm(props: {
@@ -249,7 +250,7 @@ export function EditProjectButton(props: {
   onClick: () => void;
   className?: string | undefined;
 }) {
-  if (props.project.status !== 'ready') return null;
+  if (props.project.status !== 'ready' || !canManage(props.project)) return null;
   return (
     <button
       type="button"

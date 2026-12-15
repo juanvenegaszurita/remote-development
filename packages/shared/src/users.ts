@@ -64,3 +64,15 @@ export const loginErrorMessages: Record<LoginError, string> = {
 
 export const isLoginError = (value: string | null): value is LoginError =>
   (LOGIN_ERRORS as readonly string[]).includes(value ?? '');
+
+/** Someone who can open a project (F11-02): its owner or a person it was shared with. */
+export const projectMemberDtoSchema = z.object({
+  userId: z.string(),
+  email: z.string().nullable(),
+  name: z.string(),
+  role: z.enum(['owner', 'member']),
+});
+export type ProjectMemberDto = z.infer<typeof projectMemberDtoSchema>;
+
+export const addMemberInputSchema = z.object({ email });
+export type AddMemberInput = z.infer<typeof addMemberInputSchema>;

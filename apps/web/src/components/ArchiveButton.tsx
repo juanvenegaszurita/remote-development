@@ -4,6 +4,7 @@ import { ApiError } from '../api.js';
 import { useDiff } from '../hooks/useDiff.js';
 import { ConfirmDialog } from './ConfirmDialog.js';
 import { Icon } from './Icon.js';
+import { canManage } from './ProjectMembers.js';
 
 /** Warns about changes that were never published (they stay in the folder only). */
 function PendingChanges({ projectId }: { projectId: string }) {
@@ -43,7 +44,7 @@ export function ArchiveButton(props: {
     }
   }
 
-  if (props.project.status !== 'ready') return null;
+  if (props.project.status !== 'ready' || !canManage(props.project)) return null;
   return (
     <>
       <button

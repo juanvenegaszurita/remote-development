@@ -22,10 +22,14 @@ import type { PushService } from './push/service.js';
 import { registerPushRoutes } from './routes/push.js';
 import { registerStatusRoutes, type StatusOptions } from './routes/status.js';
 import { registerUserRoutes } from './routes/users.js';
+import { registerMemberRoutes } from './routes/members.js';
+import { registerAccessCheck, registerRoutePolicies, type ProjectAccess } from './auth/access.js';
 
 export interface AppDeps {
   /** Required: there is no way to build the app without an access layer. */
   auth: Auth;
+  /** Projects per person (F11-02). Omitted (tests of other routes): every project is open. */
+  access?: ProjectAccess;
   loginLimiter?: LoginLimiter;
   /** Proxies in front (request.ip is read past them, for the login limiter). Default 0. */
   trustProxyHops?: number;
@@ -67,7 +71,10 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     trustProxy: (_address: string, hop: number) => hop < (deps.trustProxyHops ?? 0),
   });
 
+  // Before any route: each one gets its policy, and one without a policy fails here.
+  registerRoutePolicies(app);
   registerAuth(app, deps.auth, deps.loginLimiter);
+  registerAccessCheck(app, deps.access);
   app.get('/api/health', { config: { public: true } }, async () => ({ status: 'ok' }));
   app.addHook('onSend', async (_request, reply) => {
     reply.header('x-content-type-options', 'nosniff');
@@ -76,7 +83,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   });
   registerStatusRoutes(app, deps.status ?? {});
   registerUserRoutes(app, deps.auth);
-  registerProjectRoutes(app, deps.projects);
+  registerProjectRoutes(app, deps.projects, deps.access);
+  if (deps.access) registerMemberRoutes(app, deps.access, deps.auth);
   if (deps.repos) registerRepoRoutes(app, deps.repos);
   if (deps.changes) registerChangesRoutes(app, deps.changes);
   if (deps.agents) registerAgentRoutes(app, deps.agents);
@@ -86,7 +94,18 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   if (deps.push) registerPushRoutes(app, deps.push);
   if (deps.sessions) {
     registerSessionRoutes(app, deps.sessions);
-    registerSessionSocket(app, deps.sessions, deps.auth, deps.socket);
+    const { access } = deps;
+    registerSessionSocket(app, deps.sessions, deps.auth, {
+      ...deps.socket,
+      ...(access
+        ? {
+            canOpen: (user, sessionId) => {
+              const projectId = access.projectOf('session', sessionId);
+              return projectId !== undefined && access.level(user, projectId) !== null;
+            },
+          }
+        : {}),
+    });
   }
 
   if (deps.webDist !== undefined) registerWebApp(app, deps.webDist);

@@ -61,10 +61,14 @@ const webPushSender: PushSender = async (subscription, payload, vapid) => {
 
 export interface PushService {
   publicKey(): string;
-  subscribe(input: unknown): void;
-  unsubscribe(endpoint: string): void;
-  /** Sends to every subscribed browser; drops the ones the push service says are gone. */
-  notify(payload: PushPayload): Promise<void>;
+  /** The browser of a person; one already subscribed by someone else becomes theirs. */
+  subscribe(input: unknown, userId: string): void;
+  unsubscribe(endpoint: string, userId: string): void;
+  /**
+   * Sends to the browsers of these people (every browser if omitted); drops the ones the push
+   * service says are gone.
+   */
+  notify(payload: PushPayload, userIds?: readonly string[]): Promise<void>;
   count(): number;
 }
 
@@ -76,6 +80,7 @@ export interface PushServiceDeps {
   onError?: (error: unknown) => void;
 }
 
+/** Browsers per person. */
 const MAX_SUBSCRIPTIONS = 20;
 const VAPID_KEY = 'vapid';
 const VAPID_CONTEXT = 'push:vapid';
@@ -98,15 +103,22 @@ export function createPushService(deps: PushServiceDeps): PushService {
     saveSetting: db.prepare<[string, string]>(
       'INSERT OR IGNORE INTO app_settings (key, value) VALUES (?, ?)',
     ),
-    all: db.prepare<[], { endpoint: string; p256dh: string; auth: string }>(
-      'SELECT endpoint, p256dh, auth FROM push_subscriptions ORDER BY created_at',
+    all: db.prepare<[], { endpoint: string; p256dh: string; auth: string; user_id: string | null }>(
+      'SELECT endpoint, p256dh, auth, user_id FROM push_subscriptions ORDER BY created_at',
     ),
     count: db.prepare<[], { n: number }>('SELECT COUNT(*) AS n FROM push_subscriptions'),
-    upsert: db.prepare<[string, string, string]>(
-      `INSERT INTO push_subscriptions (endpoint, p256dh, auth) VALUES (?, ?, ?)
-       ON CONFLICT (endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth`,
+    countOf: db.prepare<[string, string], { n: number }>(
+      'SELECT COUNT(*) AS n FROM push_subscriptions WHERE user_id = ? AND endpoint != ?',
+    ),
+    upsert: db.prepare<[string, string, string, string]>(
+      `INSERT INTO push_subscriptions (endpoint, p256dh, auth, user_id) VALUES (?, ?, ?, ?)
+       ON CONFLICT (endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth,
+         user_id = excluded.user_id`,
     ),
     remove: db.prepare<[string]>('DELETE FROM push_subscriptions WHERE endpoint = ?'),
+    removeOf: db.prepare<[string, string]>(
+      'DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?',
+    ),
   };
 
   /** The key pair is made once and kept: browsers subscribed with its public key. */
@@ -142,28 +154,30 @@ export function createPushService(deps: PushServiceDeps): PushService {
   return {
     publicKey: () => vapid().publicKey,
 
-    subscribe(input) {
+    subscribe(input, userId) {
       const parsed = pushSubscriptionInputSchema.safeParse(input);
       if (!parsed.success) throw new PushError('invalid_subscription', 'invalid subscription');
       const { endpoint, keys } = parsed.data;
       if (!isPushEndpoint(endpoint)) {
         throw new PushError('unknown_push_service', 'not a known push service');
       }
-      const known = q.all.all().some((s) => s.endpoint === endpoint);
-      if (!known && (q.count.get()?.n ?? 0) >= MAX_SUBSCRIPTIONS) {
+      if ((q.countOf.get(userId, endpoint)?.n ?? 0) >= MAX_SUBSCRIPTIONS) {
         throw new PushError('too_many_subscriptions', 'too many subscriptions');
       }
-      q.upsert.run(endpoint, keys.p256dh, keys.auth);
+      q.upsert.run(endpoint, keys.p256dh, keys.auth, userId);
     },
 
-    unsubscribe(endpoint) {
-      q.remove.run(endpoint);
+    unsubscribe(endpoint, userId) {
+      q.removeOf.run(endpoint, userId);
     },
 
     count: () => q.count.get()?.n ?? 0,
 
-    async notify(payload) {
-      const subscriptions = q.all.all();
+    async notify(payload, userIds) {
+      const to = userIds === undefined ? null : new Set(userIds);
+      const subscriptions = q.all
+        .all()
+        .filter((s) => to === null || (s.user_id !== null && to.has(s.user_id)));
       if (subscriptions.length === 0) return;
       const keys = vapid();
       const body = JSON.stringify(payload);

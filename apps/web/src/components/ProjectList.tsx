@@ -61,7 +61,14 @@ export function ProjectList(props: {
               }`}
             >
               <span className="flex w-full items-center justify-between gap-2">
-                <span className="truncate font-medium">{project.name}</span>
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="truncate font-medium">{project.name}</span>
+                  {project.access === 'shared' && (
+                    <span className="shrink-0 rounded-md bg-sky-950/60 px-1.5 py-0.5 text-[11px] text-sky-300 ring-1 ring-sky-900">
+                      Compartido
+                    </span>
+                  )}
+                </span>
                 <ProjectStatus status={project.status} />
               </span>
               <span className="truncate font-mono text-xs text-zinc-500">

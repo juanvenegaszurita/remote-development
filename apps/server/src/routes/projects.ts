@@ -9,6 +9,8 @@ import {
 } from '../projects/service.js';
 import { RepoError, type RepoErrorCode, type RepoService } from '../projects/repoService.js';
 import { repoDto } from '../projects/repos.js';
+import type { ProjectAccess } from '../auth/access.js';
+import { currentUser } from '../auth/index.js';
 
 // User-facing texts in Spanish (UI language); codes stay in English.
 type ErrorCode = GitHubErrorCode | ProjectErrorCode | RepoErrorCode;
@@ -77,13 +79,28 @@ function sendError(reply: FastifyReply, code: ErrorCode, fieldOverride?: string)
   return reply.code(status).send({ error: code, message, ...(field ? { field } : {}) });
 }
 
-export function registerProjectRoutes(app: FastifyInstance, projects: ProjectService): void {
-  app.get('/api/projects', async () => projects.list());
+export function registerProjectRoutes(
+  app: FastifyInstance,
+  projects: ProjectService,
+  /** Projects per person (F11-02); without it, everyone sees every project. */
+  access?: ProjectAccess,
+): void {
+  app.get('/api/projects', async (request) => {
+    const all = projects.list();
+    if (!access) return all;
+    const user = currentUser(request);
+    return all.flatMap((project) => {
+      const level = access.level(user, project.id);
+      return level === null ? [] : [{ ...project, access: level }];
+    });
+  });
 
   app.post('/api/projects', async (request, reply) => {
     try {
       const { project } = await projects.create(request.body as never);
-      return reply.code(202).send(project);
+      if (!access) return reply.code(202).send(project);
+      access.setOwner(project.id, currentUser(request).id);
+      return reply.code(202).send({ ...project, access: 'owner' });
     } catch (error) {
       if (error instanceof z.ZodError) {
         const first = error.issues[0];

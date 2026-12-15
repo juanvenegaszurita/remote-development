@@ -10,6 +10,7 @@ import {
   SOCKET_CLOSE_UNAUTHORIZED,
   type ServerMessage,
   type TurnSummary,
+  type CurrentUser,
 } from '@devpod/shared';
 import {
   SessionError,
@@ -26,6 +27,8 @@ export interface SessionSocketOptions {
   heartbeatMs?: number;
   /** Close a client that falls this far behind (bytes queued in its socket). */
   maxBufferedBytes?: number;
+  /** Whether a person may open a chat (F11-02); checked on connect and on every re-check. */
+  canOpen?: (user: CurrentUser, sessionId: string) => boolean;
 }
 
 export { SOCKET_CLOSE_UNAUTHORIZED as CLOSE_UNAUTHORIZED };
@@ -81,13 +84,20 @@ export function registerSessionSocket(
   const alive = new WeakMap<WebSocket, boolean>();
   /** The headers each socket was opened with: its access is re-checked with them. */
   const credentials = new WeakMap<WebSocket, IncomingHttpHeaders>();
+  const chatOf = new WeakMap<WebSocket, string>();
+  const canOpen = options.canOpen ?? (() => true);
 
   async function recheck(ws: WebSocket): Promise<void> {
     const headers = credentials.get(ws);
-    const ok =
-      headers !== undefined && (await auth.authenticate(headers).catch(() => null)) !== null;
-    if (!ok && ws.readyState === WebSocket.OPEN)
+    const sessionId = chatOf.get(ws);
+    const user = headers === undefined ? null : await auth.authenticate(headers).catch(() => null);
+    if (ws.readyState !== WebSocket.OPEN) return;
+    if (user === null) {
       ws.close(SOCKET_CLOSE_UNAUTHORIZED, 'unauthorized');
+    } else if (sessionId === undefined || !canOpen(user, sessionId)) {
+      // Still logged in, but the project is no longer shared with them: like an archived one.
+      ws.close(SOCKET_CLOSE_GONE, 'project gone');
+    }
   }
   const recheckAll = () => {
     for (const ws of wss.clients) void recheck(ws);
@@ -104,13 +114,17 @@ export function registerSessionSocket(
   async function upgrade(request: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
     // Access first: nothing about sessions is revealed to a stranger.
     if (!sameOrigin(request.headers)) return reject(socket, 403, 'Forbidden');
-    if (!(await auth.authenticate(request.headers))) return reject(socket, 401, 'Unauthorized');
+    const user = await auth.authenticate(request.headers);
+    if (!user) return reject(socket, 401, 'Unauthorized');
     const pathname = new URL(request.url ?? '/', 'http://localhost').pathname;
     const match = SOCKET_PATH.exec(pathname);
     const sessionId = match?.[1] === undefined ? undefined : decodeURIComponent(match[1]);
     if (sessionId === undefined) return reject(socket, 404, 'Not Found');
-    if (!sessions.get(sessionId)) return reject(socket, 404, 'Not Found');
+    if (!sessions.get(sessionId) || !canOpen(user, sessionId)) {
+      return reject(socket, 404, 'Not Found');
+    }
     wss.handleUpgrade(request, socket, head, (ws) => {
+      chatOf.set(ws, sessionId);
       credentials.set(ws, {
         cookie: request.headers.cookie,
         [CF_ACCESS_HEADER]: request.headers[CF_ACCESS_HEADER],
