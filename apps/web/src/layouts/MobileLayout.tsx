@@ -14,6 +14,7 @@ import { PreviewPanel } from '../components/PreviewPanel.js';
 import { PublishButton } from '../components/PublishButton.js';
 import { canManage, ProjectMembers } from '../components/ProjectMembers.js';
 import { SpecPanel } from '../components/SpecPanel.js';
+import { UsagePanel } from '../components/UsagePanel.js';
 import { UserBadge, UsersOrNothing } from '../components/UsersPage.js';
 import { ConnectorsPage } from '../components/ConnectorsPage.js';
 import type { ProjectTab } from '../route.js';
@@ -86,6 +87,7 @@ export function MobileLayout(props: LayoutProps) {
           />
         </main>
         <div className="pb-safe border-t border-zinc-800 px-4 pt-3">
+          <UsagePanel status={props.status} className="mb-4" />
           <NewProjectButton
             className="mb-3 w-full py-3"
             onClick={() => props.navigate({ name: 'new' })}

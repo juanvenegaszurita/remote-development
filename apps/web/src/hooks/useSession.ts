@@ -13,6 +13,7 @@ import { chatReducer, initialChatState } from '../chat/state.js';
 import {
   notifyDeploy,
   notifyDiff,
+  notifyUsage,
   notifyProjectsChanged,
   notifySessionsChanged,
   notifyWorkflow,
@@ -101,6 +102,7 @@ export function useSession(sessionId: string | null) {
           if (frame.data.type === 'workflow_updated' && projectId.current !== null) {
             notifyWorkflow(projectId.current, frame.data.workflow);
           }
+          if (frame.data.type === 'stream' && frame.data.event.type === 'rate_limit') notifyUsage();
           if (frame.data.type === 'snapshot') projectId.current = frame.data.session.projectId;
           dispatch(frame.data);
         } else console.warn('frame inválido del servidor', frame.error.issues);

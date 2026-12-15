@@ -41,6 +41,7 @@ describe('GET /api/status', () => {
     expect(res.statusCode).toBe(200);
     expect(appStatusSchema.parse(res.json())).toEqual({
       claudeToken: { expiresAt: '2027-01-02', daysLeft: 20 },
+      claudeUsage: null,
     });
   });
 
@@ -48,6 +49,7 @@ describe('GET /api/status', () => {
     const open = buildApp({ auth: openAccess, projects: noProjects });
     expect((await open.inject({ method: 'GET', url: '/api/status' })).json()).toEqual({
       claudeToken: { expiresAt: null, daysLeft: null },
+      claudeUsage: null,
     });
     const closed: Auth = { ...openAccess, authenticate: () => Promise.resolve(null) };
     const app = buildApp({ auth: closed, projects: noProjects });

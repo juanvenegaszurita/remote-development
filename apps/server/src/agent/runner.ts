@@ -149,6 +149,8 @@ export interface RunnerOptions {
    * (under /workspace/data in the pod). Defaults to the system temp folder.
    */
   privateDir?: string;
+  /** Each report of the subscription's quota, from any turn (F13-01). */
+  onRateLimit?: (event: Extract<StreamEvent, { type: 'rate_limit' }>) => void;
 }
 
 export interface Runner {
@@ -314,6 +316,7 @@ export function createRunner(options: RunnerOptions = {}): Runner {
             if (isClaudeSessionId(event.claudeSessionId)) claudeSessionId = event.claudeSessionId;
             result = event;
           }
+          if (event.type === 'rate_limit') options.onRateLimit?.(event);
           onEvent(event);
           if (event.type === 'sandbox_unavailable' && !sandboxBroken) {
             sandboxBroken = true;

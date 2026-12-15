@@ -34,6 +34,7 @@ import { createWorkflowEngine } from './workflows/engine.js';
 import { createGraphRebuilder } from './graphify/rebuild.js';
 import { createPushService } from './push/service.js';
 import { turnNotice } from './push/notices.js';
+import { createUsageStore } from './status/usage.js';
 
 const config = loadConfig();
 await mkdir(config.projectsRoot, { recursive: true });
@@ -113,6 +114,7 @@ const agents = createAgentStore(db);
 const connectors = createConnectorStore(db, vault);
 /** Connector files of a turn or a probe: under /workspace/data, which Claude's Bash cannot read. */
 const privateDir = join(dirname(config.databasePath), 'tmp');
+const usage = createUsageStore(db);
 const sessions: SessionService = createSessionService({
   db,
   paths,
@@ -122,6 +124,14 @@ const sessions: SessionService = createSessionService({
   connectors: (userId, dir) => connectors.forTurn(userId, users.get(userId)?.role === 'admin', dir),
   runner: createRunner({
     privateDir,
+    onRateLimit: (event) => {
+      try {
+        usage.record(event);
+      } catch (error) {
+        // Only a number on the screen: the turn goes on.
+        app.log.warn({ err: error }, 'usage not saved');
+      }
+    },
     ...(config.devTools ? { devTools: createDevTools(config.devTools) } : {}),
   }),
   queue,
@@ -209,7 +219,7 @@ const app = buildApp({
   deploy,
   workflows,
   push,
-  status: { claudeTokenExpiresAt: config.claudeTokenExpiresAt },
+  status: { claudeTokenExpiresAt: config.claudeTokenExpiresAt, usage: () => usage.get() },
   repos,
   projects: createProjectService({
     db,

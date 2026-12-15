@@ -98,6 +98,10 @@ describe('real fixtures (captured in the pod, CLI 2.1.332)', () => {
       rateLimitType: 'five_hour',
       resetsAt: 1797192600,
       utilization: 0.11,
+      windows: {
+        fiveHour: { utilization: 0.11, resetsAt: 1797192600 },
+        sevenDay: { utilization: 0.08, resetsAt: 1797555600 },
+      },
     });
     expect(ofType(events, 'sandbox_unavailable')).toEqual([]);
   });

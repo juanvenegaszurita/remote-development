@@ -46,6 +46,18 @@ export function onDeploy(
   return () => window.removeEventListener(DEPLOY, handler);
 }
 
+/** A turn reported the use of the subscription (from the chat socket): reload the status. */
+const USAGE = 'devpod:usage';
+
+export function notifyUsage(): void {
+  window.dispatchEvent(new Event(USAGE));
+}
+
+export function onUsage(listener: () => void): () => void {
+  window.addEventListener(USAGE, listener);
+  return () => window.removeEventListener(USAGE, listener);
+}
+
 /** The project list changed elsewhere (a project was archived): reload it. */
 const PROJECTS = 'devpod:projects';
 

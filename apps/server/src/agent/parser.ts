@@ -1,4 +1,9 @@
-import { TOOL_IMAGE_TYPES, type StreamEvent, type ToolImage } from '@devpod/shared';
+import {
+  TOOL_IMAGE_TYPES,
+  type StreamEvent,
+  type ToolImage,
+  type UsageWindow,
+} from '@devpod/shared';
 import { z } from 'zod';
 
 /** Max characters of a tool output sent to the PWA. */
@@ -81,16 +86,22 @@ const apiRetrySchema = z.looseObject({
   error: z.unknown(),
 });
 
+const windowSchema = z
+  .looseObject({ utilization: z.number().optional(), resetsAt: z.number().optional() })
+  .optional()
+  .catch(undefined);
+
+const usageWindow = (window: z.infer<typeof windowSchema>): UsageWindow | null =>
+  window?.utilization === undefined
+    ? null
+    : { utilization: window.utilization, resetsAt: window.resetsAt ?? null };
+
 const rateLimitSchema = z.looseObject({
   rate_limit_info: z.looseObject({
     status: z.string(),
     rateLimitType: z.string().optional(),
     resetsAt: z.number().optional(),
-    unifiedWindows: z
-      .looseObject({
-        five_hour: z.looseObject({ utilization: z.number().optional() }).optional(),
-      })
-      .optional(),
+    unifiedWindows: z.looseObject({ five_hour: windowSchema, seven_day: windowSchema }).optional(),
   }),
 });
 
@@ -415,6 +426,10 @@ export class StreamParser {
         rateLimitType: info.rateLimitType ?? null,
         resetsAt: info.resetsAt ?? null,
         utilization: info.unifiedWindows?.five_hour?.utilization ?? null,
+        windows: {
+          fiveHour: usageWindow(info.unifiedWindows?.five_hour),
+          sevenDay: usageWindow(info.unifiedWindows?.seven_day),
+        },
       },
     ];
   }

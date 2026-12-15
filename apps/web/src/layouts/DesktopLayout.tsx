@@ -16,6 +16,7 @@ import { canManage, ProjectMembers } from '../components/ProjectMembers.js';
 import { PreviewPanel } from '../components/PreviewPanel.js';
 import { SpecPanel } from '../components/SpecPanel.js';
 import { ConnectorsPage } from '../components/ConnectorsPage.js';
+import { UsagePanel } from '../components/UsagePanel.js';
 import { UserBadge, UsersOrNothing } from '../components/UsersPage.js';
 import type { ProjectDto } from '@devpod/shared';
 import type { Route } from '../route.js';
@@ -98,6 +99,7 @@ export function DesktopLayout(props: LayoutProps) {
             onSelect={(p) => props.navigate({ name: 'project', projectId: p.id, tab: 'chat' })}
           />
         </nav>
+        <UsagePanel status={props.status} className="border-t border-zinc-800 px-4 py-3" />
         <div className="space-y-2 border-t border-zinc-800 p-3">
           <button
             type="button"

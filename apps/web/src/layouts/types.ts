@@ -1,4 +1,4 @@
-import type { CurrentUser, ProjectDto } from '@devpod/shared';
+import type { AppStatus, CurrentUser, ProjectDto } from '@devpod/shared';
 import type { ProjectsState } from '../hooks/useProjects.js';
 import type { Route } from '../route.js';
 
@@ -17,4 +17,6 @@ export interface LayoutProps {
   onLogout: (() => void) | undefined;
   /** Who is logged in (F11-01). */
   user: CurrentUser;
+  /** State of the pod, with the use of the subscription; null until it loads. */
+  status: AppStatus | null;
 }

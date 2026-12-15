@@ -69,6 +69,7 @@ function Shell({ onLogout, user }: { onLogout: (() => void) | undefined; user: C
     navigate,
     onLogout,
     user,
+    status,
   };
   return (
     <div className="flex h-dvh flex-col">

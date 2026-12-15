@@ -320,7 +320,7 @@ devpod/
 | `GET /api/projects/:id/orchestration-runs`, `POST /api/orchestration-runs/:id/stop` | Las 20 últimas ejecuciones del proyecto con el estado y el resumen de cada paso; detener una |
 | `GET /api/projects/:id/publishes` | Historial de publicaciones (las 50 últimas): repo y su carpeta, commit, mensaje, rama, resultado del push (con el motivo si falló) y último estado del deploy |
 | `POST /api/projects/:id/publish/suggestion` | Mensaje de commit sugerido por Claude (`claude -p` sin herramientas ni sesión) a partir del diff |
-| `GET /api/status` | Estado del pod para la PWA: fecha de vencimiento del token de Claude y días que faltan |
+| `GET /api/status` | Estado del pod para la PWA: fecha de vencimiento del token de Claude y días que faltan, y uso de la suscripción (`claudeUsage`: sesión de 5 horas y semana, con su hora de reinicio; `null` hasta el primer turno) |
 | `GET /api/push/key` | Clave pública VAPID para suscribir el navegador a notificaciones |
 | `POST /api/push/subscriptions` / `DELETE` | Suscribe (o quita) este navegador; solo se aceptan servicios push conocidos (FCM, Mozilla, Apple, Windows) |
 | `POST /api/push/test` | Manda un aviso de prueba a los navegadores suscritos |
@@ -347,7 +347,7 @@ Un WebSocket por chat abierto: `GET /api/sessions/:id/ws`. Cada frame es un obje
 | `sandbox_unavailable` | Servidor → PWA | Bash no pudo iniciar el sandbox: todos los comandos fallarán hasta arreglar el pod |
 | Aviso `auth_failed` | Servidor → PWA | El CLI falló por autenticación (`api_retry` con 401 o `Failed to authenticate`): renovar el token con `claude setup-token` y actualizarlo en Coolify |
 | `api_retry` | Servidor → PWA | Reintento de la API de Anthropic (intento, espera, código) |
-| `rate_limit` | Servidor → PWA | Estado de la cuota de la suscripción (permitido o no, cuándo se renueva) |
+| `rate_limit` | Servidor → PWA | Estado de la cuota de la suscripción (permitido o no, cuándo se renueva) y uso de las ventanas de 5 horas y 7 días. El servidor guarda el último en `app_settings` para `GET /api/status` |
 | `turn_result` | Servidor → PWA | Fin del turno, costo estimado, session\_id |
 | `diff_updated` | Servidor → PWA | Resumen de archivos cambiados (+/− por archivo) |
 | `deploy_status` | Servidor → PWA | Cada cambio del deploy de una publicación (building, running o failed) con la URL, a todas las sesiones del proyecto. En un workspace, cada repo con app de Coolify tiene el suyo, marcado con `repo` |

@@ -9,6 +9,7 @@ afterEach(cleanup);
 
 const token = (daysLeft: number | null) => ({
   claudeToken: { expiresAt: daysLeft === null ? null : '2027-01-01', daysLeft },
+  claudeUsage: null,
 });
 
 describe('tokenWarning', () => {

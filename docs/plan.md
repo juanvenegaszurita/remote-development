@@ -208,3 +208,10 @@ Objetivo: conectar Claude con otros servicios por MCP, como los conectores de Cl
 - [x] **F12-02 Pantalla Conectores.** `#/connectors` en escritorio y celular para todas las personas: lista con Activo, Probar y Quitar; agregar por plantilla (Jira, Gmail y, para administradores, por URL y por comando) con ayuda de dónde sacar el token o la contraseña de aplicación, y prueba al agregar. El chat avisa si un conector no conectó. *Listo:* una persona agrega Jira y Gmail desde el celular y ve si funcionan.
   - *Notas:* las credenciales no se vuelven a mostrar: para cambiarlas se quita y se agrega de nuevo. Encabezados y variables se escriben uno por línea (`Nombre: valor`, `NOMBRE=valor`).
 - [ ] **F12-03 Prueba real.** En el pod, con un token de API de Atlassian (con el acceso por token habilitado en la organización) y una contraseña de aplicación de Gmail: «Probar» da bien con las credenciales correctas y mal con unas erradas, y en un chat Claude busca un ticket y lee un correo. *Listo:* funciona desde el celular.
+
+## Fase 13: uso de la suscripción
+
+Objetivo: ver cuánto queda de la suscripción de Claude sin salir de DevPod. Pedido por el usuario.
+
+- [x] **F13-01 Uso de la sesión y de la semana.** En la barra lateral (escritorio) y en la lista de proyectos (celular), el porcentaje usado de la sesión de 5 horas y de los 7 días, con barra y hora de reinicio, como lo muestra Claude. *Listo:* después de un turno se ve el mismo porcentaje que reporta el CLI, y sigue ahí al reiniciar el servidor.
+  - *Notas:* sale del `rate_limit_event` que el CLI 2.1.332 manda en cada turno (`unifiedWindows`), sin llamadas extra. El CLI solo da porcentajes, no tokens. `status/usage.ts` guarda el último en `app_settings`, sin migración, y lo entrega `GET /api/status`; la PWA lo vuelve a pedir al llegar el evento, cada minuto con la app visible y al volver a ella. Es el dato del último turno de DevPod: lo gastado en otro lado aparece en el turno siguiente, y una ventana vencida se muestra en 0 %. Verificado con un turno real en el navegador y tras reiniciar el servidor.

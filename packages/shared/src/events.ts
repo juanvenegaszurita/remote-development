@@ -68,6 +68,15 @@ export const apiRetryEventSchema = z.object({
   error: z.string(),
 });
 
+/** One window of the subscription's quota. */
+export const usageWindowSchema = z.object({
+  /** 0..1 of the window used. */
+  utilization: z.number(),
+  /** Epoch seconds; null when not reported. */
+  resetsAt: z.number().nullable(),
+});
+export type UsageWindow = z.infer<typeof usageWindowSchema>;
+
 export const rateLimitEventSchema = z.object({
   type: z.literal('rate_limit'),
   status: z.string(),
@@ -76,6 +85,11 @@ export const rateLimitEventSchema = z.object({
   resetsAt: z.number().nullable(),
   /** 0..1 use of the five-hour window, when reported. */
   utilization: z.number().nullable(),
+  /** The subscription's windows, null when not reported. */
+  windows: z.object({
+    fiveHour: usageWindowSchema.nullable(),
+    sevenDay: usageWindowSchema.nullable(),
+  }),
 });
 
 export const turnResultEventSchema = z.object({
