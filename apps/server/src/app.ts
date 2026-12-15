@@ -21,6 +21,7 @@ import type { WorkflowEngine } from './workflows/engine.js';
 import type { PushService } from './push/service.js';
 import { registerPushRoutes } from './routes/push.js';
 import { registerStatusRoutes, type StatusOptions } from './routes/status.js';
+import { registerUserRoutes } from './routes/users.js';
 
 export interface AppDeps {
   /** Required: there is no way to build the app without an access layer. */
@@ -74,6 +75,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     reply.header('x-frame-options', 'DENY');
   });
   registerStatusRoutes(app, deps.status ?? {});
+  registerUserRoutes(app, deps.auth);
   registerProjectRoutes(app, deps.projects);
   if (deps.repos) registerRepoRoutes(app, deps.repos);
   if (deps.changes) registerChangesRoutes(app, deps.changes);

@@ -1,22 +1,22 @@
 import { useCallback, useEffect, useState } from 'react';
 import { z } from 'zod';
+import { authModeSchema, meSchema, type AuthMode, type CurrentUser } from '@devpod/shared';
 import { api, ApiError } from '../api.js';
 import { onUnauthorized } from '../authEvents.js';
 
-const modesSchema = z.array(z.enum(['password', 'cloudflare']));
-const meSchema = z.object({ authenticated: z.literal(true), modes: modesSchema });
+const modesSchema = z.array(authModeSchema);
 const unauthorizedSchema = z.object({ modes: modesSchema });
 
 export type AuthState =
   | { status: 'loading' }
-  | { status: 'in'; modes: z.infer<typeof modesSchema> }
-  | { status: 'out'; modes: z.infer<typeof modesSchema> }
+  | { status: 'in'; modes: AuthMode[]; user: CurrentUser }
+  | { status: 'out'; modes: AuthMode[] }
   | { status: 'error'; message: string };
 
 async function fetchAuth(): Promise<AuthState> {
   try {
     const me = await api('/api/auth/me', meSchema);
-    return { status: 'in', modes: me.modes };
+    return { status: 'in', modes: me.modes, user: me.user };
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
       const body = unauthorizedSchema.safeParse(error.body);

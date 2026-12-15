@@ -36,6 +36,10 @@ services:
       APP_PASSWORD: ${APP_PASSWORD:-}
       CF_ACCESS_AUD: ${CF_ACCESS_AUD:-}
       CF_ACCESS_TEAM_DOMAIN: ${CF_ACCESS_TEAM_DOMAIN:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
       TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
       # Never define ANTHROPIC_API_KEY: in -p mode it replaces the subscription.
 

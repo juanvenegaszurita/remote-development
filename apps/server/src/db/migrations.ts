@@ -252,4 +252,37 @@ export const migrations: readonly Migration[] = [
       CREATE INDEX orchestration_runs_project_idx ON orchestration_runs (project_id, created_at);
     `,
   },
+  {
+    id: 11,
+    name: 'users',
+    // Several people (F11-01). Google accounts are invited by email; 'owner' is the user of
+    // APP_PASSWORD (and of a Cloudflare-only pod). Every login session now has a user; the
+    // ones made before are the password's.
+    sql: `
+      CREATE TABLE users (
+        id            TEXT PRIMARY KEY,
+        email         TEXT UNIQUE COLLATE NOCASE,
+        name          TEXT NOT NULL DEFAULT '',
+        role          TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('admin', 'member')),
+        google_sub    TEXT UNIQUE,
+        created_at    TEXT NOT NULL DEFAULT ${now},
+        last_login_at TEXT
+      );
+      INSERT INTO users (id, name, role) VALUES ('owner', 'Acceso con contraseña', 'admin');
+
+      CREATE TABLE auth_sessions_new (
+        token_hash TEXT PRIMARY KEY,
+        user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        method     TEXT NOT NULL CHECK (method IN ('password', 'google')),
+        created_at TEXT NOT NULL DEFAULT ${now},
+        expires_at TEXT NOT NULL
+      );
+      INSERT INTO auth_sessions_new (token_hash, user_id, method, created_at, expires_at)
+        SELECT token_hash, 'owner', 'password', created_at, expires_at FROM auth_sessions;
+      DROP TABLE auth_sessions;
+      ALTER TABLE auth_sessions_new RENAME TO auth_sessions;
+      CREATE INDEX auth_sessions_expires_idx ON auth_sessions (expires_at);
+      CREATE INDEX auth_sessions_user_idx ON auth_sessions (user_id);
+    `,
+  },
 ];

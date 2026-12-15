@@ -44,6 +44,8 @@ Cada proyecto tiene su carpeta, sus repos de GitHub (uno principal y, si quieres
 
 **Orquestación con Mermaid:** una orquestación es un `flowchart` de Mermaid cuyos nodos son agentes globales: `id[agente: instrucción]`, `id[agente]` o el nombre del agente como id; las flechas (`-->`, `-->|texto|`, `a --> b & c`) marcan el orden. El parser está en `packages/shared` (el servidor y la PWA validan igual): cada nodo debe nombrar un agente que exista, no puede haber ciclos y son de 1 a 20 nodos. Al correrla en un proyecto, el servidor abre una conversación «Orquestación: <nombre>» y ejecuta un nodo por turno en orden topológico (empates por orden de aparición), cada uno como su agente (`--agent`) en una sesión nueva de Claude, porque con `--resume` el CLI conserva el agente con el que empezó la sesión. Cada paso recibe la tarea, su instrucción y el resumen final de los nodos que apuntan a él (con el texto de la flecha). Todos usan la cola del proyecto. Si un paso falla o se detiene, los siguientes no corren; hay una sola ejecución activa por proyecto, y un reinicio del servidor la marca como fallida. La PWA dibuja el diagrama con la librería `mermaid` (versión fijada, cargada solo al mostrar un diagrama, `securityLevel: 'strict'`) y lo colorea según el estado de cada paso.
 
+**Varias personas con Google:** además de la contraseña (`APP_PASSWORD`), se puede entrar con una cuenta de Google (OAuth 2.0 / OpenID Connect). Solo entran los correos que un administrador invitó en la pantalla Personas, más los de `ADMIN_EMAILS`, que son administradores siempre. El primer login ata el correo invitado a esa cuenta de Google (su `sub`): después se reconoce por la cuenta, no por el correo, y otra cuenta con el mismo correo no entra. La contraseña sigue siendo un usuario más, «Acceso con contraseña» (`owner`), administrador; un pod solo con Cloudflare Access también entra como ese usuario. Todos los turnos siguen corriendo con la misma suscripción de Claude del pod (ver Riesgos).
+
 **Aislamiento:** cada turno corre el CLI con la carpeta del proyecto como directorio de trabajo y reglas que bloquean leer fuera de ella. Para un aislamiento total, la fase 5 pasa a un contenedor por proyecto.
 
 ## Flujos de trabajo: chat libre o Spec-Driven
@@ -170,7 +172,7 @@ Son dos servicios en Coolify: el pod de desarrollo (siempre encendido) y la app 
 | Base de datos local | Volumen persistente del pod, en `/workspace/data/devpod.sqlite`, fuera de `/workspace/projects/` para que Claude no la alcance | Proyectos, tokens cifrados, sesiones, mensajes, publicaciones | SQLite (better-sqlite3) |
 | Repos remotos | GitHub | Un repo por proyecto, con ramas `main` y `preview` | Git + webhook |
 | Apps de preview | Coolify (un servicio por proyecto) | Build y deploy automático de `preview` en su propio dominio | Coolify + Nixpacks o Dockerfile |
-| Capa de acceso | Delante del pod | Que solo tú entres a la PWA | Tailscale, Cloudflare Access o auth propia |
+| Capa de acceso | Delante del pod y en el backend | Que solo entren las personas invitadas | Tailscale o Cloudflare Access delante; contraseña o Google (OpenID Connect) en el backend |
 
 ## Flujo de una tarea
 
@@ -247,8 +249,14 @@ devpod/
 | Método y ruta | Qué hace |
 | --- | --- |
 | `POST /api/auth/login` | Inicia sesión con `APP_PASSWORD` y deja la cookie `devpod_session` |
+| `GET /api/auth/google` | Empieza el login con Google: deja la cookie `devpod_oauth` (`SameSite=Lax`, 10 minutos) y redirige a Google con `state`, `nonce` y PKCE (S256) |
+| `GET /api/auth/google/callback` | Vuelta de Google: comprueba que el `state` sea de un login empezado en ese navegador (una sola vez), canjea el código, valida el ID token (firma de Google, emisor, audiencia, `nonce`, correo verificado) y, si el correo fue invitado, deja `devpod_session` y redirige a `/`. Si no, a `/?login_error=<motivo>` |
 | `POST /api/auth/logout` | Cierra la sesión |
-| `GET /api/auth/me` | 200 con sesión; 401 con las capas de acceso activas (`modes`) |
+| `GET /api/auth/me` | 200 con sesión, las capas activas (`modes`) y el usuario (`user`: id, correo, nombre, rol); 401 con las capas de acceso activas |
+| `GET /api/users` | Solo administradores: las personas con acceso (sin el usuario de la contraseña) |
+| `POST /api/users` | Solo administradores: invita un correo con rol `member` o `admin` (máximo 100) |
+| `PATCH /api/users/:id` | Solo administradores: cambia el rol. Nadie cambia el suyo ni el de un correo de `ADMIN_EMAILS` |
+| `DELETE /api/users/:id` | Solo administradores: quita a una persona y cierra sus sesiones (también sus chats abiertos) |
 | `GET /api/projects` | Lista los proyectos, cada uno con `repos` (el principal primero; sin tokens) |
 | `POST /api/projects` | Crea un proyecto: nombre, link de GitHub, token, UUID de Coolify, modo de flujo, rol del repo (`repoRole`) y hasta 5 repos adicionales (`repos`: link, carpeta, rol, token opcional). Cada token se verifica con GitHub antes de crear nada. Los errores traen `field` cuando se deben a un campo del formulario (`repos.<n>.<campo>` para un repo adicional) |
 | `POST /api/projects/:id/repos` | Agrega un repo adicional a un proyecto listo: link, carpeta (por defecto el nombre del repo), rol, token (vacío reusa el del principal), rama de preview y app de Coolify. Verifica el push con GitHub y responde 202 con el repo en `creating`; el clonado corre en la cola del proyecto. 409 si hay un turno o un trabajo de git en curso, si la carpeta está tomada o si el repo ya está en el proyecto |
@@ -350,6 +358,7 @@ Ya tienes el servidor con Coolify y la cuenta de Claude; falta la imagen del pod
 - [ ] Por cada proyecto: token de GitHub de grano fino (fine-grained) con permiso Contents de lectura y escritura, solo para su repo
 - [ ] Token de API de Coolify, para leer el estado del deploy
 - [ ] Cuenta de Tailscale o Cloudflare Zero Trust, si usas esa capa de acceso
+- [ ] Para entrar con Google: un cliente OAuth «Aplicación web» en Google Cloud (pantalla de consentimiento con los alcances `openid`, `email` y `profile`), con `<PUBLIC_URL>/api/auth/google/callback` como URI de redirección autorizada
 
 ### Imagen del pod (Dockerfile)
 
@@ -382,7 +391,10 @@ Ya tienes el servidor con Coolify y la cuenta de Claude; falta la imagen del pod
 | `MASTER_KEY` | Clave de 32 bytes para cifrar los tokens de GitHub de cada proyecto |
 | `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL` | Autor de los commits |
 | `COOLIFY_API_URL`, `COOLIFY_API_TOKEN` | Estado de los deploys. Opcionales, pero van juntas: la dirección de Coolify (con o sin `/api/v1`) y un token de solo lectura (`read`). Sin ellas la preview sale como "Sin Coolify" |
-| `APP_PASSWORD` o `CF_ACCESS_AUD` | Acceso a la PWA (al menos una; con las dos se exigen ambas). `APP_PASSWORD` necesita 12 caracteres o más |
+| `APP_PASSWORD`, `GOOGLE_CLIENT_ID` o `CF_ACCESS_AUD` | Acceso a la PWA (al menos una). Cloudflare se exige además de la sesión; contraseña y Google son dos formas de abrir sesión. `APP_PASSWORD` necesita 12 caracteres o más |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Cliente OAuth de Google Cloud (tipo «Aplicación web»), juntas. Su URI de redirección autorizada es `<PUBLIC_URL>/api/auth/google/callback` |
+| `PUBLIC_URL` | Dirección con que se abre la PWA (`https://dev.tudominio.cl`), obligatoria con Google |
+| `ADMIN_EMAILS` | Correos separados por comas que son administradores siempre; con Google y sin `APP_PASSWORD` hace falta al menos uno |
 | `CF_ACCESS_TEAM_DOMAIN` | Dominio del equipo de Cloudflare Zero Trust (`miequipo.cloudflareaccess.com`), obligatorio con `CF_ACCESS_AUD` |
 | `PUSH_SUBJECT` | Opcional. Contacto que ven los servicios push en el token VAPID: `mailto:tu@correo` o `https://dev.tudominio.cl` (por defecto `mailto:devpod@example.com`) |
 | `TRUST_PROXY_HOPS` | Proxies delante del servidor (por defecto `1`, el Traefik de Coolify). El límite de logins cuenta por la IP que vio el proxy más lejano en el que se confía; `0` si el servidor recibe conexiones directas |
@@ -405,7 +417,7 @@ No definas `ANTHROPIC_API_KEY` en el pod: en `-p` se usa siempre y reemplaza a l
 La PWA puede ejecutar comandos en tu servidor, así que trata su acceso como si fuera SSH.
 
 - **Acceso:** la PWA solo es accesible por Tailscale o detrás de Cloudflare Access; nunca abierta a internet con solo una contraseña.
-- **Control en el backend:** el servidor no arranca sin `APP_PASSWORD` ni `CF_ACCESS_AUD`. Toda ruta de la API, incluidas las desconocidas, y el WebSocket responden 401 sin acceso; solo `/api/health` (healthcheck de Docker) y el login quedan fuera, y el login igual exige Cloudflare si está activo. Con contraseña, la cookie es `HttpOnly`, `Secure` y `SameSite=Strict`, dura 30 días y en SQLite solo queda un HMAC del token (con `MASTER_KEY` y la contraseña: cambiar cualquiera cierra todas las sesiones); los intentos fallidos se limitan a 10 cada 15 minutos por IP de cliente (detrás de `TRUST_PROXY_HOPS` proxies) y a 100 cada 15 minutos entre todas, para que alguien probando desde fuera no deje afuera al dueño. Con Cloudflare se valida la firma RS256, el emisor y el AUD del JWT de `Cf-Access-Jwt-Assertion`. Las peticiones que no son GET y el WebSocket se rechazan con 403 si el navegador indica otro origen.
+- **Control en el backend:** el servidor no arranca sin `APP_PASSWORD`, `GOOGLE_CLIENT_ID` ni `CF_ACCESS_AUD`. Toda ruta de la API, incluidas las desconocidas, y el WebSocket responden 401 sin acceso; solo `/api/health` (healthcheck de Docker) y el login quedan fuera, y el login igual exige Cloudflare si está activo. Con contraseña, la cookie es `HttpOnly`, `Secure` y `SameSite=Strict`, dura 30 días y en SQLite solo queda un HMAC del token (con `MASTER_KEY` y la contraseña: cambiar cualquiera cierra todas las sesiones); los intentos fallidos se limitan a 10 cada 15 minutos por IP de cliente (detrás de `TRUST_PROXY_HOPS` proxies) y a 100 cada 15 minutos entre todas, para que alguien probando desde fuera no deje afuera al dueño. Con Google, la sesión es la misma cookie y en SQLite queda un HMAC del token con una clave derivada de `MASTER_KEY`; cada sesión tiene su usuario, y quitar a una persona borra sus sesiones y cierra sus sockets. El login con Google usa el flujo de código con PKCE, un `state` de un solo uso atado a una cookie del navegador que lo empezó (contra el login forzado desde otro sitio) y un `nonce` en el ID token; los logins rechazados cuentan para el mismo límite por IP. Las fotos de perfil de Google no se cargan (la CSP solo permite imágenes propias): la PWA muestra iniciales. Con Cloudflare se valida la firma RS256, el emisor y el AUD del JWT de `Cf-Access-Jwt-Assertion`. Las peticiones que no son GET y el WebSocket se rechazan con 403 si el navegador indica otro origen.
 - **Aislamiento:** el pod no monta el socket de Docker ni volúmenes de otros servicios de Coolify.
 - **Usuario sin root** dentro del contenedor y sandbox del CLI activado en `claude-settings.json`. Las reglas `Read(...)` no frenan un `cat` por Bash: el límite real de lectura lo pone el sandbox. El sandbox (bubblewrap) bloquea la lectura de `/workspace/projects`, `/workspace/data` y `/home/dev/.claude`, y el runner reabre en cada turno solo la carpeta del proyecto con `--settings` (`sandbox.filesystem.allowRead`). Si el sandbox no arranca, el CLI no corre (`failIfUnavailable`).
 - **Seccomp y AppArmor del pod:** bubblewrap necesita namespaces de usuario, que el seccomp por defecto de Docker bloquea, y operaciones de `mount`, que el perfil AppArmor `docker-default` prohíbe (en hosts con AppArmor, como el servidor de Coolify). El pod corre con `security_opt: [seccomp=unconfined, apparmor=unconfined, systempaths=unconfined]` y el CLI con `enableWeakerNestedSandbox`. `systempaths=unconfined` quita las rutas de `/proc` que Docker tapa: sin eso, los sandboxes de las apps y del navegador (F7) no pueden montar su propio `/proc`; el usuario sin root igual no lee las rutas sensibles de `/proc` del host. Es una concesión aceptada para uso personal: el contenedor pierde esos dos filtros frente al host a cambio de que Claude no lea otros proyectos; quedan el usuario sin root, sin socket de Docker y el sandbox. Para más usuarios, la fase 5 reemplaza `apparmor=unconfined` por un perfil AppArmor propio que solo permita lo que necesita bubblewrap.
@@ -432,7 +444,7 @@ El MVP (fases 0 a 2) ya permite programar desde el celular y ver el resultado de
 
 | Riesgo | Efecto | Mitigación |
 | --- | --- | --- |
-| Política de uso de la suscripción | Anthropic no permite ofrecer el login de claude.ai en productos de terceros sin aprobación | Uso solo personal, con tu cuenta; si algún día lo usa tu equipo, pasar a API key o a plan Team |
+| Política de uso de la suscripción | Anthropic no permite ofrecer el login de claude.ai en productos de terceros sin aprobación, y con varias personas (F11) todas usan la suscripción del pod | Revisar los términos del plan antes de invitar a otras personas; si lo usa un equipo, pasar a un plan que lo permita (Team o API) es una decisión aparte, que hoy choca con la regla de no definir `ANTHROPIC_API_KEY` |
 | Límites del plan | Los turnos descuentan de tu cuota; si se agota, el chat se detiene | Mostrar el error en la PWA; elegir modelo por tarea |
 | Sin prompts interactivos en `-p` | Una acción no permitida se deniega en vez de preguntar | Mostrar `permission_denied` y ajustar reglas desde la PWA |
 | Token vence en un año | El agente deja de responder | Banner en la PWA cuando falten 30 días (`CLAUDE_TOKEN_EXPIRES_AT`) y aviso `auth_failed` en el chat si el CLI ya no se autentica |

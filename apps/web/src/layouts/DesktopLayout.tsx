@@ -14,6 +14,7 @@ import { ProjectStatus } from '../components/ProjectStatus.js';
 import { PublishButton } from '../components/PublishButton.js';
 import { PreviewPanel } from '../components/PreviewPanel.js';
 import { SpecPanel } from '../components/SpecPanel.js';
+import { UserBadge, UsersOrNothing } from '../components/UsersPage.js';
 import type { ProjectDto } from '@devpod/shared';
 import type { Route } from '../route.js';
 import { selectedProject } from './selected.js';
@@ -44,7 +45,9 @@ export function DesktopLayout(props: LayoutProps) {
               ? 'Nuevo proyecto'
               : props.route.name === 'agents'
                 ? 'Agentes'
-                : 'Ningún proyecto abierto'}
+                : props.route.name === 'users'
+                  ? 'Personas'
+                  : 'Ningún proyecto abierto'}
           </span>
         )}
         <div className="flex shrink-0 items-center gap-2">
@@ -64,6 +67,7 @@ export function DesktopLayout(props: LayoutProps) {
             </>
           )}
           <NotificationsButton className="grid size-9 place-items-center rounded-lg text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100" />
+          <UserBadge user={props.user} />
           {props.onLogout && (
             <button
               type="button"
@@ -100,6 +104,17 @@ export function DesktopLayout(props: LayoutProps) {
             <Icon name="agent" className="size-4 text-zinc-500" />
             Agentes
           </button>
+          {props.user.role === 'admin' && (
+            <button
+              type="button"
+              onClick={() => props.navigate({ name: 'users' })}
+              aria-current={props.route.name === 'users' ? 'page' : undefined}
+              className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-900 aria-[current=page]:bg-zinc-900 aria-[current=page]:text-zinc-100"
+            >
+              <Icon name="users" className="size-4 text-zinc-500" />
+              Personas
+            </button>
+          )}
           <NewProjectButton
             className="w-full"
             active={props.route.name === 'new'}
@@ -111,6 +126,10 @@ export function DesktopLayout(props: LayoutProps) {
       {props.route.name === 'agents' ? (
         <main className="col-span-2 min-h-0">
           <AgentsPage tab={props.route.tab} navigate={props.navigate} />
+        </main>
+      ) : props.route.name === 'users' ? (
+        <main className="col-span-2 min-h-0">
+          <UsersOrNothing user={props.user} />
         </main>
       ) : (
         <>

@@ -21,6 +21,7 @@ const TABLES = [
   'push_subscriptions',
   'sessions',
   'tool_images',
+  'users',
   'workflow_runs',
 ];
 

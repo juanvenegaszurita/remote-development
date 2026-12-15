@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { createAuth } from '../src/auth/index.js';
 import { createPasswordAuth } from '../src/auth/password.js';
+import { createUserStore } from '../src/auth/users.js';
 import type { Database } from '../src/db/index.js';
 import { migrate } from '../src/db/migrate.js';
 import type { ProjectService } from '../src/projects/service.js';
@@ -44,6 +45,7 @@ beforeEach(() => {
   db = new BetterSqlite3(':memory:');
   migrate(db);
   const auth = createAuth({
+    users: createUserStore(db),
     password: createPasswordAuth({
       db,
       password: 'clave-larga-de-prueba',
@@ -127,6 +129,7 @@ describe('PWA files', () => {
 
   it('serves only the API when the build is missing', async () => {
     const auth = createAuth({
+      users: createUserStore(db),
       password: createPasswordAuth({
         db,
         password: 'clave-larga-de-prueba',

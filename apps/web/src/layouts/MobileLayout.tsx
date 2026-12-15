@@ -13,6 +13,7 @@ import { ProjectStatus } from '../components/ProjectStatus.js';
 import { PreviewPanel } from '../components/PreviewPanel.js';
 import { PublishButton } from '../components/PublishButton.js';
 import { SpecPanel } from '../components/SpecPanel.js';
+import { UserBadge, UsersOrNothing } from '../components/UsersPage.js';
 import type { ProjectTab } from '../route.js';
 import { selectedProject } from './selected.js';
 import type { LayoutProps } from './types.js';
@@ -31,8 +32,8 @@ export function MobileLayout(props: LayoutProps) {
     return (
       <div className="flex h-full flex-col">
         <header className="pt-safe flex items-center justify-between border-b border-zinc-800 px-4">
-          <div className="flex h-14 items-center gap-2">
-            <img src="/favicon.svg" alt="" className="size-6" />
+          <div className="flex h-14 min-w-0 items-center gap-2">
+            <UserBadge user={props.user} />
             <h1 className="text-lg font-semibold tracking-tight">Proyectos</h1>
           </div>
           <div className="flex items-center">
@@ -44,6 +45,16 @@ export function MobileLayout(props: LayoutProps) {
             >
               <Icon name="agent" />
             </button>
+            {props.user.role === 'admin' && (
+              <button
+                type="button"
+                onClick={() => props.navigate({ name: 'users' })}
+                aria-label="Personas"
+                className="grid size-11 place-items-center rounded-xl text-zinc-400 active:bg-zinc-900"
+              >
+                <Icon name="users" />
+              </button>
+            )}
             <NotificationsButton className="grid size-11 place-items-center rounded-xl text-zinc-400 active:bg-zinc-900" />
             {props.onLogout && (
               <button
@@ -92,6 +103,27 @@ export function MobileLayout(props: LayoutProps) {
         </header>
         <main className="pb-safe min-h-0 flex-1">
           <AgentsPage tab={route.tab} navigate={props.navigate} />
+        </main>
+      </div>
+    );
+  }
+
+  if (route.name === 'users') {
+    return (
+      <div className="flex h-full flex-col">
+        <header className="pt-safe flex items-center gap-1 border-b border-zinc-800 pr-4 pl-1">
+          <button
+            type="button"
+            onClick={back}
+            aria-label="Volver a proyectos"
+            className="grid size-11 shrink-0 place-items-center rounded-xl text-zinc-300 active:bg-zinc-900"
+          >
+            <Icon name="back" />
+          </button>
+          <h1 className="flex h-14 items-center font-semibold">Personas</h1>
+        </header>
+        <main className="pb-safe min-h-0 flex-1">
+          <UsersOrNothing user={props.user} />
         </main>
       </div>
     );

@@ -19,6 +19,24 @@ const envSchema = z
     APP_PASSWORD: z.string().min(12, 'APP_PASSWORD must have at least 12 characters').optional(),
     CF_ACCESS_AUD: z.string().min(1).optional(),
     CF_ACCESS_TEAM_DOMAIN: z.string().min(1).optional(),
+    /** Google sign-in (F11-01): the OAuth client of Google Cloud, both or neither. */
+    GOOGLE_CLIENT_ID: z.string().min(1).optional(),
+    GOOGLE_CLIENT_SECRET: z.string().min(1).optional(),
+    /** Address the PWA is opened at: Google returns to <PUBLIC_URL>/api/auth/google/callback. */
+    PUBLIC_URL: z
+      .url({ protocol: /^https?$/, error: 'PUBLIC_URL must be an http(s) URL' })
+      .optional(),
+    /** Comma-separated emails that are always admins (the first people in). */
+    ADMIN_EMAILS: z
+      .string()
+      .transform((value) =>
+        value
+          .split(',')
+          .map((email) => email.trim().toLowerCase())
+          .filter(Boolean),
+      )
+      .pipe(z.array(z.email({ error: 'ADMIN_EMAILS must be emails separated by commas' })))
+      .optional(),
     WEB_DIST: z.string().min(1).optional(),
     /** Proxies in front of the server (Coolify's Traefik = 1): the client IP is read past them. */
     TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(1),
@@ -51,9 +69,32 @@ const envSchema = z
     /** mise binary, absolute: the shims point to it. */
     MISE_BIN: z.string().startsWith('/').default('/usr/local/bin/mise'),
   })
-  .refine((env) => env.APP_PASSWORD !== undefined || env.CF_ACCESS_AUD !== undefined, {
-    message: 'Set APP_PASSWORD or CF_ACCESS_AUD: the API never runs without an access layer',
+  .refine(
+    (env) =>
+      env.APP_PASSWORD !== undefined ||
+      env.CF_ACCESS_AUD !== undefined ||
+      env.GOOGLE_CLIENT_ID !== undefined,
+    {
+      message:
+        'Set APP_PASSWORD, GOOGLE_CLIENT_ID or CF_ACCESS_AUD: the API never runs without an access layer',
+    },
+  )
+  .refine(
+    (env) => (env.GOOGLE_CLIENT_ID === undefined) === (env.GOOGLE_CLIENT_SECRET === undefined),
+    {
+      message: 'Set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or neither',
+    },
+  )
+  .refine((env) => env.GOOGLE_CLIENT_ID === undefined || env.PUBLIC_URL !== undefined, {
+    message: 'GOOGLE_CLIENT_ID needs PUBLIC_URL (e.g. https://devpod.example.com)',
   })
+  .refine(
+    (env) =>
+      env.GOOGLE_CLIENT_ID === undefined ||
+      env.APP_PASSWORD !== undefined ||
+      (env.ADMIN_EMAILS?.length ?? 0) > 0,
+    { message: 'GOOGLE_CLIENT_ID needs ADMIN_EMAILS (or APP_PASSWORD): someone must get in first' },
+  )
   .refine((env) => (env.COOLIFY_API_URL === undefined) === (env.COOLIFY_API_TOKEN === undefined), {
     message: 'Set both COOLIFY_API_URL and COOLIFY_API_TOKEN, or neither',
   })
@@ -86,7 +127,10 @@ export interface Config {
   access: {
     password?: string;
     cloudflare?: { audience: string; teamDomain: string };
+    google?: { clientId: string; clientSecret: string; redirectUri: string };
   };
+  /** Always admins (ADMIN_EMAILS), lowercase. */
+  adminEmails: string[];
 }
 
 /** Validates the environment once at startup; the process exits if it is invalid. */
@@ -129,8 +173,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
               : {}),
           },
         }),
+    adminEmails: parsed.ADMIN_EMAILS ?? [],
     access: {
       ...(parsed.APP_PASSWORD === undefined ? {} : { password: parsed.APP_PASSWORD }),
+      ...(parsed.GOOGLE_CLIENT_ID === undefined ||
+      parsed.GOOGLE_CLIENT_SECRET === undefined ||
+      parsed.PUBLIC_URL === undefined
+        ? {}
+        : {
+            google: {
+              clientId: parsed.GOOGLE_CLIENT_ID,
+              clientSecret: parsed.GOOGLE_CLIENT_SECRET,
+              redirectUri: new URL('/api/auth/google/callback', parsed.PUBLIC_URL).toString(),
+            },
+          }),
       ...(parsed.CF_ACCESS_AUD === undefined || parsed.CF_ACCESS_TEAM_DOMAIN === undefined
         ? {}
         : {

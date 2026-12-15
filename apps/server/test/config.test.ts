@@ -76,15 +76,47 @@ describe('loadConfig', () => {
     });
   });
 
+  it('reads Google sign-in and the admins', () => {
+    const config = loadConfig({
+      MASTER_KEY: key.toString('base64'),
+      GOOGLE_CLIENT_ID: 'cliente.apps.googleusercontent.com',
+      GOOGLE_CLIENT_SECRET: 'secreto',
+      PUBLIC_URL: 'https://devpod.example.com/',
+      ADMIN_EMAILS: ' Yo@Example.com , otra@example.com,',
+    });
+    expect(config.access.google).toEqual({
+      clientId: 'cliente.apps.googleusercontent.com',
+      clientSecret: 'secreto',
+      redirectUri: 'https://devpod.example.com/api/auth/google/callback',
+    });
+    expect(config.adminEmails).toEqual(['yo@example.com', 'otra@example.com']);
+  });
+
   it.each([
-    ['no access layer', {}, /APP_PASSWORD or CF_ACCESS_AUD/],
+    ['no access layer', {}, /APP_PASSWORD, GOOGLE_CLIENT_ID or CF_ACCESS_AUD/],
     [
       'empty access variables',
       { APP_PASSWORD: '', CF_ACCESS_AUD: ' ' },
-      /APP_PASSWORD or CF_ACCESS_AUD/,
+      /APP_PASSWORD, GOOGLE_CLIENT_ID or CF_ACCESS_AUD/,
     ],
     ['a short password', { APP_PASSWORD: 'corta' }, /at least 12/],
     ['an AUD without team domain', { CF_ACCESS_AUD: 'aud-tag' }, /CF_ACCESS_TEAM_DOMAIN/],
+    ['a Google id without secret', { GOOGLE_CLIENT_ID: 'id' }, /GOOGLE_CLIENT_SECRET/],
+    [
+      'Google without PUBLIC_URL',
+      { GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 's', ADMIN_EMAILS: 'a@b.co' },
+      /PUBLIC_URL/,
+    ],
+    [
+      'Google without anyone to get in',
+      { GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 's', PUBLIC_URL: 'https://d.example.com' },
+      /ADMIN_EMAILS/,
+    ],
+    [
+      'a bad admin email',
+      { APP_PASSWORD: 'clave-larga-de-prueba', ADMIN_EMAILS: 'yo@example.com, no-es-correo' },
+      /ADMIN_EMAILS/,
+    ],
   ])('refuses to start with %s', (_name, env, error) => {
     expect(() => loadConfig({ MASTER_KEY: key.toString('base64'), ...env })).toThrow(error);
   });

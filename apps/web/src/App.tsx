@@ -1,4 +1,4 @@
-import type { ProjectDto } from '@devpod/shared';
+import type { CurrentUser, ProjectDto } from '@devpod/shared';
 import { TokenBanner } from './components/TokenBanner.js';
 import { useAppStatus } from './hooks/useAppStatus.js';
 import { useAuth } from './hooks/useAuth.js';
@@ -33,12 +33,15 @@ export function App() {
     return <LoginPage modes={state.modes} onLogin={auth.login} />;
   }
   // Cloudflare-only sessions end at Cloudflare, not here.
-  const onLogout = state.modes.includes('password') ? () => void auth.logout() : undefined;
-  return <Shell onLogout={onLogout} />;
+  const onLogout =
+    state.modes.includes('password') || state.modes.includes('google')
+      ? () => void auth.logout()
+      : undefined;
+  return <Shell onLogout={onLogout} user={state.user} />;
 }
 
 /** One layout mounted at a time, so a chat never opens two WebSockets. */
-function Shell({ onLogout }: { onLogout: (() => void) | undefined }) {
+function Shell({ onLogout, user }: { onLogout: (() => void) | undefined; user: CurrentUser }) {
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const { state, reload, upsert, remove } = useProjects();
   const [route, navigate] = useRoute();
@@ -65,6 +68,7 @@ function Shell({ onLogout }: { onLogout: (() => void) | undefined }) {
     route,
     navigate,
     onLogout,
+    user,
   };
   return (
     <div className="flex h-dvh flex-col">

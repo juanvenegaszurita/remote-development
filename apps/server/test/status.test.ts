@@ -49,7 +49,7 @@ describe('GET /api/status', () => {
     expect((await open.inject({ method: 'GET', url: '/api/status' })).json()).toEqual({
       claudeToken: { expiresAt: null, daysLeft: null },
     });
-    const closed: Auth = { ...openAccess, authenticate: () => Promise.resolve(false) };
+    const closed: Auth = { ...openAccess, authenticate: () => Promise.resolve(null) };
     const app = buildApp({ auth: closed, projects: noProjects });
     expect((await app.inject({ method: 'GET', url: '/api/status' })).statusCode).toBe(401);
   });

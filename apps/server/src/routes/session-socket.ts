@@ -84,7 +84,8 @@ export function registerSessionSocket(
 
   async function recheck(ws: WebSocket): Promise<void> {
     const headers = credentials.get(ws);
-    const ok = headers !== undefined && (await auth.authenticate(headers).catch(() => false));
+    const ok =
+      headers !== undefined && (await auth.authenticate(headers).catch(() => null)) !== null;
     if (!ok && ws.readyState === WebSocket.OPEN)
       ws.close(SOCKET_CLOSE_UNAUTHORIZED, 'unauthorized');
   }

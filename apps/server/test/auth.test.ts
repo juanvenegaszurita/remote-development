@@ -12,6 +12,7 @@ import { buildApp } from '../src/app.js';
 import { createAuth, readCookie, SESSION_COOKIE, type Auth } from '../src/auth/index.js';
 import { createCloudflareAccess, type CloudflareAccess } from '../src/auth/cloudflare.js';
 import { createPasswordAuth, LoginLimiter, type PasswordAuth } from '../src/auth/password.js';
+import { createUserStore } from '../src/auth/users.js';
 import type { Database } from '../src/db/index.js';
 import { migrate } from '../src/db/migrate.js';
 import { createProjectPaths } from '../src/projects/paths.js';
@@ -171,7 +172,7 @@ describe('Cloudflare Access', () => {
 
 describe('createAuth', () => {
   it('needs at least one layer', () => {
-    expect(() => createAuth({})).toThrow(/at least one/);
+    expect(() => createAuth({ users: createUserStore(db) })).toThrow(/at least one/);
   });
 
   it('reads cookies', () => {
@@ -194,6 +195,7 @@ describe('HTTP and WebSocket access', () => {
   ) {
     password = createPasswordAuth({ db, password: PASSWORD, masterKey });
     const auth: Auth = createAuth({
+      users: createUserStore(db),
       password: layers.password ? password : undefined,
       cloudflare: layers.cloudflare ? cloudflare : undefined,
     });
@@ -329,7 +331,11 @@ describe('HTTP and WebSocket access', () => {
     }
     const cookie = cookieOf(ok);
     const me = await app.inject({ method: 'GET', url: '/api/auth/me', headers: { cookie } });
-    expect(me.json()).toEqual({ authenticated: true, modes: ['password'] });
+    expect(me.json()).toEqual({
+      authenticated: true,
+      modes: ['password'],
+      user: { id: 'owner', email: null, name: 'Acceso con contraseña', role: 'admin' },
+    });
     const list = await app.inject({ method: 'GET', url: '/api/projects', headers: { cookie } });
     expect(list.statusCode).toBe(200);
     expect(await upgrade({ cookie })).toBe(101);
@@ -404,6 +410,7 @@ describe('HTTP and WebSocket access', () => {
     ).toEqual({
       authenticated: true,
       modes: ['cloudflare'],
+      user: { id: 'owner', email: null, name: 'Acceso con contraseña', role: 'admin' },
     });
     // No password login in this mode.
     expect((await login(PASSWORD, good)).statusCode).toBe(404);

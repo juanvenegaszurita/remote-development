@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { MAIN_REPO_ID } from '@devpod/shared';
 import { mkdir } from 'node:fs/promises';
 import { TurnQueue } from './agent/queue.js';
@@ -8,7 +9,9 @@ import { createCommitMessageSuggester } from './agent/suggest.js';
 import { buildApp } from './app.js';
 import { createAuth } from './auth/index.js';
 import { createCloudflareAccess } from './auth/cloudflare.js';
-import { createPasswordAuth } from './auth/password.js';
+import { createPasswordAuth, createSessionStore } from './auth/password.js';
+import { createGoogleLogin } from './auth/google.js';
+import { createUserStore } from './auth/users.js';
 import { loadConfig } from './config.js';
 import { createGitHubClient } from './credentials/github.js';
 import { createCoolifyClient } from './deploy/coolify.js';
@@ -33,8 +36,20 @@ await mkdir(config.projectsRoot, { recursive: true });
 
 const db = openDatabase(config.databasePath);
 const paths = createProjectPaths(config.projectsRoot);
-const { password, cloudflare } = config.access;
+const { password, cloudflare, google } = config.access;
 const auth = createAuth({
+  users: createUserStore(db, config.adminEmails),
+  google:
+    google === undefined
+      ? undefined
+      : {
+          login: createGoogleLogin(google),
+          sessions: createSessionStore({
+            db,
+            method: 'google',
+            key: createHmac('sha256', config.masterKey).update('devpod-auth-google\0').digest(),
+          }),
+        },
   password:
     password === undefined
       ? undefined
