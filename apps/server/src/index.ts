@@ -1,8 +1,11 @@
+import { dirname, join } from 'node:path';
 import { createHmac } from 'node:crypto';
 import { MAIN_REPO_ID } from '@devpod/shared';
 import { mkdir } from 'node:fs/promises';
 import { TurnQueue } from './agent/queue.js';
 import { createRunner } from './agent/runner.js';
+import { createConnectorStore } from './connectors/store.js';
+import { probeMcpServer } from './connectors/probe.js';
 import { createDevTools } from './devtools/turn.js';
 import { createSessionService, type SessionService } from './agent/sessions.js';
 import { createCommitMessageSuggester } from './agent/suggest.js';
@@ -107,12 +110,20 @@ const projectName = db.prepare<[string], { name: string }>(
   'SELECT name FROM projects WHERE id = ?',
 );
 const agents = createAgentStore(db);
+const connectors = createConnectorStore(db, vault);
+/** Connector files of a turn or a probe: under /workspace/data, which Claude's Bash cannot read. */
+const privateDir = join(dirname(config.databasePath), 'tmp');
 const sessions: SessionService = createSessionService({
   db,
   paths,
   // Every turn gets the global agents: Claude can delegate to them (F10-01).
   agents: () => agents.definitions(),
-  runner: createRunner(config.devTools ? { devTools: createDevTools(config.devTools) } : {}),
+  // The chat turns get the enabled connectors of whoever sent the message (F12).
+  connectors: (userId, dir) => connectors.forTurn(userId, users.get(userId)?.role === 'admin', dir),
+  runner: createRunner({
+    privateDir,
+    ...(config.devTools ? { devTools: createDevTools(config.devTools) } : {}),
+  }),
   queue,
   // After each turn, every open chat of the project gets the new diff.
   afterTurn: async (projectId) => {
@@ -184,6 +195,17 @@ const app = buildApp({
   changes,
   agents,
   orchestrations,
+  connectors: {
+    store: connectors,
+    privateDir,
+    probeEnv: {
+      PATH: process.env['PATH'],
+      HOME: process.env['HOME'],
+      LANG: process.env['LANG'] ?? 'C.UTF-8',
+      TZ: process.env['TZ'],
+    },
+    probe: (server, env, check) => probeMcpServer(server, { env, ...(check ? { check } : {}) }),
+  },
   deploy,
   workflows,
   push,

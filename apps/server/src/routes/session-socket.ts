@@ -129,11 +129,11 @@ export function registerSessionSocket(
         cookie: request.headers.cookie,
         [CF_ACCESS_HEADER]: request.headers[CF_ACCESS_HEADER],
       });
-      connect(ws, sessionId);
+      connect(ws, sessionId, user.id);
     });
   }
 
-  function connect(ws: WebSocket, sessionId: string): void {
+  function connect(ws: WebSocket, sessionId: string, userId: string): void {
     alive.set(ws, true);
     ws.on('pong', () => alive.set(ws, true));
 
@@ -186,7 +186,7 @@ export function registerSessionSocket(
         return;
       }
       try {
-        const { turnId, done } = sessions.send(sessionId, input.data.text);
+        const { turnId, done } = sessions.send(sessionId, input.data.text, { userId });
         done.catch((error: unknown) => {
           app.log.error({ sessionId, turnId, err: error }, 'turn crashed');
           sendError('turn_crashed', 'El turno terminó con un error interno del servidor.');

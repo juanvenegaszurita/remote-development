@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
 import {
+  RESERVED_CONNECTOR_NAMES,
   type DeployStatus,
   type DiffSummary,
   messageContentSchema,
@@ -11,6 +12,7 @@ import {
   type WorkflowRunDto,
 } from '@devpod/shared';
 import type { CliAgents } from '../agents/store.js';
+import type { TurnConnectors } from '../connectors/store.js';
 import type { ProjectPaths } from '../projects/paths.js';
 import { clipToolInput, toolImagesOf } from './parser.js';
 import type { TurnQueue } from './queue.js';
@@ -75,6 +77,8 @@ export interface TurnHooks {
    * a resumed session's agent, so the step never resumes the conversation's one.
    */
   agent?: string;
+  /** Who sent the message: the turn gets their enabled connectors (F12). */
+  userId?: string;
 }
 
 export interface SessionService {
@@ -114,6 +118,8 @@ export interface SessionServiceDeps {
   afterTurn?: (projectId: string) => Promise<void>;
   /** The global agents, read at each turn (F10-01). */
   agents?: () => CliAgents;
+  /** A person's enabled connectors for a turn, built in the turn's private folder (F12). */
+  connectors?: (userId: string, dir: string) => TurnConnectors;
   /** Every finished turn (push notifications). Must not throw. */
   onTurnFinished?: (projectId: string, sessionId: string, outcome: TurnOutcome) => void;
   onError?: (error: unknown, context: string) => void;
@@ -330,6 +336,29 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
       flush,
       onEvent(event: StreamEvent): void {
         switch (event.type) {
+          case 'session_init': {
+            // A connector that did not connect: said in the chat, the turn goes on without it.
+            const failed = (event.mcpServers ?? []).filter(
+              ({ name, status }) =>
+                status !== 'connected' &&
+                status !== 'pending' &&
+                !(RESERVED_CONNECTOR_NAMES as readonly string[]).includes(name),
+            );
+            if (failed.length > 0) {
+              flush();
+              const names = failed.map(({ name }) => `«${name}»`).join(', ');
+              addMessage(sessionId, turnId, 'system', {
+                kind: 'notice',
+                level: 'warning',
+                code: 'connector_failed',
+                message:
+                  failed.length === 1
+                    ? `El conector ${names} no se pudo conectar; Claude sigue sin él. Pruébalo en Conectores.`
+                    : `Los conectores ${names} no se pudieron conectar; Claude sigue sin ellos. Pruébalos en Conectores.`,
+              });
+            }
+            break;
+          }
           case 'text_delta':
             if (pending && pending.messageId !== event.messageId) flush();
             pending ??= { messageId: event.messageId, text: '' };
@@ -414,12 +443,16 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
     const attempt = (resumeSessionId: string | null): Promise<TurnOutcome> => {
       const record = recorder(sessionId, turnId);
       sawAuthRetry = false;
+      const { userId } = hooks;
+      const connectors = deps.connectors;
       const handle = runner.runTurn({
         projectDir,
         prompt: text,
         resumeSessionId: resumeSessionId ?? undefined,
         agents,
         agent: hooks.agent,
+        connectors:
+          userId !== undefined && connectors ? (dir) => connectors(userId, dir) : undefined,
         onEvent: (event) => {
           if (
             event.type === 'api_retry' &&

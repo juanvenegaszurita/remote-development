@@ -61,6 +61,52 @@ const lastCallArgs = (slug: string): string[] =>
   (JSON.parse(readFileSync(join(root, slug, '.fake-claude.json'), 'utf8')) as { argv: string[] })
     .argv;
 
+describe('connectors in a chat turn (F12)', () => {
+  it('the sender gets their connectors, and one that did not connect is said in the chat', async () => {
+    const asked: string[] = [];
+    const withConnectors = createSessionService({
+      db,
+      paths: createProjectPaths(root),
+      runner: createRunner({
+        command: [process.execPath, FAKE],
+        env: { PATH: process.env['PATH'] },
+        privateDir: join(root, '.private'),
+      }),
+      queue: new TurnQueue(),
+      connectors: (userId) => {
+        asked.push(userId);
+        return {
+          servers: {
+            jira: { type: 'http', url: 'https://mcp.example.com/mcp', headers: {} },
+            'broken-mail': { type: 'stdio', command: 'nope', args: [], env: {} },
+          },
+          secrets: [],
+          deny: [],
+        };
+      },
+    });
+    const { id } = withConnectors.create('p1');
+    expect((await withConnectors.send(id, 'mcp-init', { userId: 'u1' }).done).status).toBe(
+      'completed',
+    );
+    expect(asked).toEqual(['u1']);
+    const notices = withConnectors
+      .messages(id)
+      .flatMap((m) => (m.content.kind === 'notice' ? [m.content] : []));
+    expect(notices).toEqual([
+      expect.objectContaining({ code: 'connector_failed', level: 'warning' }),
+    ]);
+    expect(notices[0]?.message).toContain('«broken-mail»');
+    // The test tools' own servers are not connectors: never reported.
+    expect(notices[0]?.message).not.toContain('devpod');
+
+    // A turn nobody sent (merges, workflows, orchestrations) gets no connectors.
+    await withConnectors.send(id, 'mcp-init').done;
+    expect(asked).toEqual(['u1']);
+    expect(lastCallArgs('alpha')).not.toContain('--mcp-config');
+  });
+});
+
 describe('sessions', () => {
   it('creates sessions only in ready projects', () => {
     const session = sessionDtoSchema.parse(sessions.create('p1', 'Primera'));

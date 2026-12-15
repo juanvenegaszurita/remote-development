@@ -339,4 +339,26 @@ export const migrations: readonly Migration[] = [
       );
     `,
   },
+  {
+    id: 14,
+    name: 'connectors',
+    // Each person's MCP connectors (F12). The whole input (with its secrets) is encrypted
+    // by credentials/vault.ts with AAD "connector:<id>"; summary is what the list shows.
+    sql: `
+      CREATE TABLE connectors (
+        id          TEXT PRIMARY KEY,
+        user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name        TEXT NOT NULL,
+        template    TEXT NOT NULL CHECK (template IN ('jira', 'gmail', 'http', 'command')),
+        summary     TEXT NOT NULL,
+        enabled     INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+        ciphertext  BLOB NOT NULL,
+        iv          BLOB NOT NULL,
+        auth_tag    BLOB NOT NULL,
+        key_version INTEGER NOT NULL DEFAULT 1,
+        created_at  TEXT NOT NULL DEFAULT ${now},
+        UNIQUE (user_id, name)
+      );
+    `,
+  },
 ];

@@ -160,6 +160,27 @@ Claude puede levantar la app del proyecto y probarla en un navegador dentro del 
 | Capturas | Las imágenes que devuelve una herramienta (las capturas del navegador) se guardan en SQLite con la sesión (tabla `tool_images`; PNG, JPEG, WebP o GIF, hasta 5 MB y 4 por resultado) y la tarjeta de la herramienta las muestra en miniatura, sin abrirla, y en grande al tocarlas; se piden con `GET /api/tool-images/:id`. El parser las saca del `tool_result` fuera del JSON del evento: no viajan por el WebSocket ni en el mensaje, que solo lleva sus ids |
 | Pod | Montar el `/proc` propio de un sandbox dentro de Docker exige `security_opt: systempaths=unconfined` (verificado con Docker 27: sin eso bubblewrap falla con "Can't mount proc"). Si falta, las herramientas responden con ese aviso y no corren nada; no hay un modo sin `/proc` (Chromium lo necesita y montar el `/proc` del pod expondría el entorno del servidor) |
 
+## Conectores MCP
+
+Como los conectores de Claude: cada persona agrega servicios que Claude puede usar por MCP (pantalla Conectores, `#/connectors`). Son de quien los agrega: los turnos de chat que esa persona envía cargan sus conectores activos, y nadie más los ve ni los usa, ni siquiera un administrador. Los turnos que no manda una persona (Traer de GitHub, flujos Spec-Driven y orquestaciones) no cargan conectores.
+
+| Tipo | Quién lo agrega | Cómo se conecta |
+| --- | --- | --- |
+| Jira | Cualquiera | Servidor MCP oficial de Atlassian (`https://mcp.atlassian.com/v1/mcp`, Jira y Confluence Cloud) con `Authorization: Basic` de correo y token de API. El administrador de la organización de Atlassian debe permitir entrar a Rovo MCP con token; sin eso, Atlassian solo acepta OAuth |
+| Gmail | Cualquiera | `mcp-email-server` (fijado en la imagen) por IMAP y SMTP con una contraseña de aplicación de Google, sin crear una aplicación en Google Cloud. Lee, busca, etiqueta, mueve y escribe borradores; envía solo a los destinatarios o patrones que la persona permitió (vacío: nunca envía). Nunca borra |
+| Servidor MCP por URL | Administradores | HTTP «streamable», con los encabezados que se indiquen (por ejemplo `Authorization: Bearer ...`) |
+| Comando local | Administradores | Un servidor MCP por stdio que corre en el pod (por ejemplo `uvx paquete==1.2.3`), con sus variables |
+
+| Qué | Cómo |
+| --- | --- |
+| Guardado | Tabla `connectors`: lo que no es secreto (nombre, tipo, cuenta o URL) en claro y la configuración completa cifrada con `MASTER_KEY` (AES-256-GCM, AAD `connector:<id>`). La API nunca devuelve un secreto |
+| En el turno | El runner escribe los servidores en un archivo de una carpeta del turno bajo `/workspace/data/tmp` (el sandbox de Bash de Claude no la lee), lo pasa con `--mcp-config` junto a `--strict-mcp-config` y borra la carpeta al terminar. Así los secretos no aparecen en `argv` ni en `ps`. En `-p` no se puede preguntar, así que `--settings` agrega `mcp__<nombre>` a `permissions.allow`; a Gmail además se le niegan `delete_emails`, `email_command` y `download_attachment`. Los secretos se tapan en el stderr que se guarda |
+| Si falla | Si un conector no conecta, el turno sigue sin él y el chat muestra un aviso (`connector_failed`, del estado de `mcp_servers` del evento `init`) |
+| Probar | «Probar» conecta como lo haría Claude (`initialize` y `tools/list`) y muestra las herramientas. Para Jira y Gmail llama además a una herramienta que solo lee y necesita la cuenta (`atlassianUserInfo` y `list_mailboxes`), porque conectarse no comprueba el token ni la contraseña. Se agrega y se prueba en un paso |
+| Rol | Si un administrador pasa a miembro, sus conectores por URL o comando quedan guardados pero sus turnos dejan de cargarlos |
+
+No hay OAuth para servidores MCP remotos: los que solo aceptan OAuth (sin token ni clave) no se pueden conectar todavía.
+
 ## Componentes
 
 Son dos servicios en Coolify: el pod de desarrollo (siempre encendido) y la app que despliega la rama de preview.
@@ -291,6 +312,9 @@ devpod/
 | `POST /api/projects/:id/sync` | Traer de GitHub: lee la rama de preview de cada repo con su token desde un repo temporal limpio. Responde `repos` (por repo: `up_to_date`, `fast_forwarded`, `needs_merge`, `no_remote_branch` o `failed`, con el commit de GitHub y cuántos commits faltaban), `sessionId` (la conversación donde Claude hace el merge, si hizo falta) y el diff. 409 si Claude está trabajando; con un solo repo, un fallo al leer GitHub es la respuesta (`fetch_rejected` o `fetch_failed`) |
 | `GET /api/agents`, `POST /api/agents` | Agentes globales: lista (por nombre) y alta. Máximo 30; 409 `agent_exists` si el nombre ya existe |
 | `PATCH /api/agents/:id`, `DELETE /api/agents/:id` | Edita (todo menos el nombre) o borra un agente |
+| `GET /api/connectors`, `POST /api/connectors` | Conectores MCP de quien pregunta: lista (sin secretos) y alta (`template` `jira`, `gmail`, `http` o `command`; los dos últimos solo administradores). Máximo 20 por persona; 409 `connector_exists` si el nombre ya es suyo |
+| `PATCH /api/connectors/:id`, `DELETE /api/connectors/:id` | Lo activa o lo apaga (`{enabled}`) o lo borra. El de otra persona es 404 |
+| `POST /api/connectors/:id/probe` | Lo prueba: `{ok, tools, message}`. Una prueba a la vez por persona |
 | `GET /api/orchestrations`, `POST /api/orchestrations`, `PATCH`/`DELETE /api/orchestrations/:id` | Orquestaciones globales (nombre único, descripción y diagrama). 422 `invalid_orchestration` con `errors` si el diagrama no es válido |
 | `POST /api/projects/:id/orchestrations/:orchestrationId/run` | Corre una orquestación en el proyecto con una tarea: crea su conversación y lanza el primer paso. 409 si ya hay una corriendo |
 | `GET /api/projects/:id/orchestration-runs`, `POST /api/orchestration-runs/:id/stop` | Las 20 últimas ejecuciones del proyecto con el estado y el resumen de cada paso; detener una |
@@ -377,6 +401,7 @@ Ya tienes el servidor con Coolify y la cuenta de Claude; falta la imagen del pod
 | ripgrep, jq | Herramientas que Claude usa al trabajar |
 | bubblewrap, socat | Sandbox del CLI en Linux; sandbox y puentes por socket de las apps y del navegador (Fase 7) |
 | Playwright MCP y Chromium | Navegador headless con el que Claude prueba la app (versión fijada en `PLAYWRIGHT_MCP_VERSION`; Chromium en `/opt/ms-playwright`) |
+| `mcp-email-server` | Servidor MCP del conector de Gmail (IMAP y SMTP), fijado en `MCP_EMAIL_SERVER_VERSION` |
 | `mise` | Runtimes por proyecto (binario fijado con su SHA-256); los runtimes van al volumen en `/workspace/tools/mise` |
 | Usuario sin root | Que el CLI no corra como root |
 
@@ -432,6 +457,7 @@ La PWA puede ejecutar comandos en tu servidor, así que trata su acceso como si 
 - **Git del servidor endurecido:** el servidor y `claude` corren con el mismo usuario, y Claude puede escribir el `.git` del proyecto. Todo git que corre el servidor (`git/exec.ts`, `runGit`) ignora la configuración global y de sistema (`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`) y desactiva hooks, fsmonitor y credential helpers (`-c core.hooksPath=/dev/null` y similares); con token, además corre sin `HOME`. El script de `GIT_ASKPASS` está en la imagen como root (`/usr/local/libexec/devpod/git-askpass`), así que ese usuario no puede reemplazarlo. Sobre la carpeta de un proyecto, además (`git/project.ts`): anula cada filtro `clean`/`smudge` que declare su configuración, fija `GIT_DIR` y `GIT_WORK_TREE`, exige que `.git` sea una carpeta real y apaga la firma de commits y los submódulos. Para Publicar, el push no sale de la carpeta del proyecto, donde `.git/config` (por ejemplo `url.*.insteadOf`) podría desviarlo: sale de un repo temporal limpio que trae los commits del proyecto sin token.
 - **Secretos fuera del repo:** variables en Coolify y `.env` en `.gitignore`. Claude lee lo que haya en el workspace, así que no guardes ahí claves de producción.
 - **Token OAuth:** guárdalo solo como secreto de Coolify; si se filtra, revócalo y genera otro.
+- **Conectores:** cada persona solo ve y usa los suyos, y la API nunca devuelve un secreto. Los secretos van cifrados en SQLite y, durante un turno, en un archivo de `/workspace/data/tmp` que el sandbox de Bash no lee; nunca en `argv`, en el entorno de `claude` ni en los logs. Un servidor MCP corre fuera del sandbox de Bash (lo lanza el CLI), así que agregar uno por URL o por comando queda para los administradores; Jira y Gmail apuntan a servidores fijos. Claude puede usar las herramientas de un conector de la persona que escribe con lo que diga el contenido que lea (correos, tickets): un correo malicioso puede pedirle cosas, así que Gmail no envía salvo a los destinatarios permitidos y nunca borra.
 - **Notificaciones push:** el aviso viaja cifrado de punta a punta por el servicio push del navegador (Google, Apple o Mozilla) y solo dice el proyecto y cómo terminó el turno, nunca texto del chat. El servidor solo envía a hosts de esos servicios (una suscripción no puede apuntarlo a otra dirección), guarda la clave privada VAPID cifrada con `MASTER_KEY` y olvida las suscripciones que el servicio da por caducadas (404/410). El service worker no muestra el aviso si la app está abierta y visible.
 
 ## Plan por fases

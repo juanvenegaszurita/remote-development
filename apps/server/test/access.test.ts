@@ -275,6 +275,7 @@ describe('route policies', () => {
       changes: stub,
       agents: stub,
       orchestrations: stub,
+      connectors: { store: stub, probe: stub },
       deploy: stub,
       workflows: stub,
       push: stub,

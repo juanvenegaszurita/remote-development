@@ -22,6 +22,8 @@ import type { PushService } from './push/service.js';
 import { registerPushRoutes } from './routes/push.js';
 import { registerStatusRoutes, type StatusOptions } from './routes/status.js';
 import { registerUserRoutes } from './routes/users.js';
+import { registerConnectorRoutes, type ConnectorRouteOptions } from './routes/connectors.js';
+import type { ConnectorStore } from './connectors/store.js';
 import { registerMemberRoutes } from './routes/members.js';
 import { registerAccessCheck, registerRoutePolicies, type ProjectAccess } from './auth/access.js';
 
@@ -42,6 +44,8 @@ export interface AppDeps {
   agents?: AgentStore;
   /** Orchestrations of the agents (F10-02). */
   orchestrations?: OrchestrationEngine;
+  /** Each person's MCP connectors (F12). */
+  connectors?: ConnectorRouteOptions & { store: ConnectorStore };
   deploy?: DeployService;
   workflows?: WorkflowEngine;
   push?: PushService;
@@ -88,6 +92,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   if (deps.repos) registerRepoRoutes(app, deps.repos);
   if (deps.changes) registerChangesRoutes(app, deps.changes);
   if (deps.agents) registerAgentRoutes(app, deps.agents);
+  if (deps.connectors) registerConnectorRoutes(app, deps.connectors.store, deps.connectors);
   if (deps.orchestrations) registerOrchestrationRoutes(app, deps.orchestrations);
   if (deps.deploy) registerDeployRoutes(app, deps.deploy);
   if (deps.workflows) registerWorkflowRoutes(app, deps.workflows);

@@ -204,6 +204,12 @@ export const ROUTE_POLICIES: Readonly<Record<string, RoutePolicy>> = {
   'POST /api/agents': 'admin',
   'PATCH /api/agents/:id': 'admin',
   'DELETE /api/agents/:id': 'admin',
+  // Each person only reaches their own connectors (the store filters by user).
+  'GET /api/connectors': 'user',
+  'POST /api/connectors': 'user',
+  'PATCH /api/connectors/:id': 'user',
+  'DELETE /api/connectors/:id': 'user',
+  'POST /api/connectors/:id/probe': 'user',
   'GET /api/orchestrations': 'user',
   'POST /api/orchestrations': 'admin',
   'PATCH /api/orchestrations/:id': 'admin',

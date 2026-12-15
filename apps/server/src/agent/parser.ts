@@ -30,6 +30,10 @@ const initSchema = z.looseObject({
   permissionMode: z.string().default(''),
   sandbox_enabled: z.boolean().default(false),
   apiKeySource: z.string().default(''),
+  mcp_servers: z
+    .array(z.looseObject({ name: z.string(), status: z.string().default('') }))
+    .optional()
+    .catch(undefined),
 });
 
 const streamEventLineSchema = z.looseObject({
@@ -299,6 +303,11 @@ export class StreamParser {
             permissionMode: init.permissionMode,
             sandboxEnabled: init.sandbox_enabled,
             apiKeySource: init.apiKeySource,
+            ...(init.mcp_servers
+              ? {
+                  mcpServers: init.mcp_servers.map(({ name, status }) => ({ name, status })),
+                }
+              : {}),
           },
         ];
       }

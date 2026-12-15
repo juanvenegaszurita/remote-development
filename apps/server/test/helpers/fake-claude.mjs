@@ -14,6 +14,8 @@
 //                      the real CLI 2.1.332 ("No conversation found with session ID")
 //   (--output-format json) answers a commit message suggestion
 //   (--agent <name>)   answers "agente <name>: <prompt>" (a prompt with FAIL-STEP fails)
+//   mcp-init           init with mcp_servers (connectors named broken* failed), then a result
+//   leak-mcp           prints its --mcp-config files to stderr and exits 1 (redaction tests)
 // Every call is recorded in <cwd>/.fake-claude.json (argv, env, prompt, signals).
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -32,6 +34,11 @@ for await (const chunk of process.stdin) prompt += chunk;
 const agentsIndex = process.argv.indexOf('--agents');
 const agentsFile =
   agentsIndex > 0 ? JSON.parse(readFileSync(process.argv[agentsIndex + 1], 'utf8')) : null;
+// The --mcp-config values that are files (the connectors' one, F12), as read at start.
+const mcpFiles = process.argv
+  .flatMap((arg, i) => (arg === '--mcp-config' ? [process.argv[i + 1]] : []))
+  .filter((value) => value !== undefined && existsSync(value));
+const mcp = mcpFiles.map((file) => ({ file, config: JSON.parse(readFileSync(file, 'utf8')) }));
 const agentIndex = process.argv.indexOf('--agent');
 const agentName = agentIndex > 0 ? process.argv[agentIndex + 1] : null;
 writeFileSync(
@@ -42,6 +49,7 @@ writeFileSync(
     prompt,
     cwd: process.cwd(),
     agents: agentsFile,
+    mcp,
   }),
 );
 // Every orchestration step, in order (the record above keeps only the last call).
@@ -126,6 +134,21 @@ if (process.argv.includes('json')) {
     `${JSON.stringify({ type: 'result', subtype: 'success', session_id: id, result: answer, num_turns: 1, duration_ms: 5, total_cost_usd: 0.001 })}\n`,
   );
   process.exit(0);
+} else if (prompt.startsWith('mcp-init')) {
+  // Its connectors in init: names starting with "broken" did not connect; devpod neither.
+  const servers = mcp.flatMap(({ config }) => Object.keys(config.mcpServers));
+  const mcpServers = [...servers, 'devpod'].map((name) => ({
+    name,
+    status: name.startsWith('broken') || name === 'devpod' ? 'failed' : 'connected',
+  }));
+  const line = JSON.parse(init(sessionId));
+  process.stdout.write(
+    `${JSON.stringify({ ...line, mcp_servers: mcpServers })}\n${result(sessionId)}\n`,
+  );
+  process.exit(0);
+} else if (prompt.startsWith('leak-mcp')) {
+  process.stderr.write(mcp.map(({ config }) => JSON.stringify(config)).join('\n'));
+  process.exit(1);
 } else if (prompt.startsWith('orphan')) {
   const { spawn } = await import('node:child_process');
   const child = spawn('sleep', ['60'], { stdio: 'ignore' });

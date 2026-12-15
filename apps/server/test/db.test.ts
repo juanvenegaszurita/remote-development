@@ -10,6 +10,7 @@ import { migrations, type Migration } from '../src/db/migrations.js';
 const TABLES = [
   'agents',
   'app_settings',
+  'connectors',
   'auth_sessions',
   'credentials',
   'login_codes',

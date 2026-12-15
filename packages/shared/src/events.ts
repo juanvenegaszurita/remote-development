@@ -15,6 +15,8 @@ export const sessionInitEventSchema = z.object({
   sandboxEnabled: z.boolean(),
   /** "none" means the subscription (OAuth token) is used. */
   apiKeySource: z.string(),
+  /** The MCP servers of the turn and whether they connected (F12: connectors that failed). */
+  mcpServers: z.array(z.object({ name: z.string(), status: z.string() })).optional(),
 });
 
 export const textDeltaEventSchema = z.object({

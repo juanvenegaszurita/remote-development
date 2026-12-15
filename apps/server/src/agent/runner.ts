@@ -1,9 +1,10 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { AGENT_NAME, type StreamEvent } from '@devpod/shared';
 import type { CliAgents } from '../agents/store.js';
+import type { TurnConnectors } from '../connectors/store.js';
 import { redact } from '../git/exec.js';
 import type { DevTools, TurnTools } from '../devtools/turn.js';
 import { LineBuffer, StreamParser, type ParserWarning } from './parser.js';
@@ -59,12 +60,25 @@ export function claudeArgs(
   projectDir: string,
   resumeSessionId?: string,
   extra: readonly string[] = [],
+  /** Permission rules added for the turn (`mcp__<connector>`): in -p nothing can ask. */
+  allow: readonly string[] = [],
+  deny: readonly string[] = [],
 ): string[] {
   if (resumeSessionId !== undefined && !isClaudeSessionId(resumeSessionId)) {
     throw new Error('resume session id must be a UUID');
   }
   // The sandbox denies /workspace/projects; each turn re-opens only its own project.
-  const settings = { sandbox: { filesystem: { allowRead: [projectDir] } } };
+  const settings = {
+    sandbox: { filesystem: { allowRead: [projectDir] } },
+    ...(allow.length > 0 || deny.length > 0
+      ? {
+          permissions: {
+            ...(allow.length > 0 ? { allow: [...allow] } : {}),
+            ...(deny.length > 0 ? { deny: [...deny] } : {}),
+          },
+        }
+      : {}),
+  };
   return [
     '-p',
     '--output-format',
@@ -110,6 +124,12 @@ export interface RunTurnOptions {
   agents?: CliAgents | undefined;
   /** Runs the turn as this agent (--agent): one of `agents`. Only in a new session. */
   agent?: string | undefined;
+  /**
+   * The connectors of the person who sent the message (F12), built in a private folder of
+   * the turn. Their servers go in a file of that folder (`--mcp-config`) and their tools
+   * are allowed with `mcp__<name>`.
+   */
+  connectors?: ((dir: string) => TurnConnectors) | undefined;
   onEvent: (event: StreamEvent) => void;
 }
 
@@ -124,6 +144,11 @@ export interface RunnerOptions {
   maxTurnMs?: number;
   /** Test tools for each turn (F7): MCP servers for the apps and the browser. */
   devTools?: DevTools;
+  /**
+   * Where the turn's connector files go: a folder the sandbox of Claude's Bash cannot read
+   * (under /workspace/data in the pod). Defaults to the system temp folder.
+   */
+  privateDir?: string;
 }
 
 export interface Runner {
@@ -176,7 +201,7 @@ export function createRunner(options: RunnerOptions = {}): Runner {
   const oauthToken = env['CLAUDE_CODE_OAUTH_TOKEN'];
 
   return {
-    runTurn({ projectDir, prompt, resumeSessionId, onEvent, agents, agent }) {
+    runTurn({ projectDir, prompt, resumeSessionId, onEvent, agents, agent, connectors }) {
       if (!isAbsolute(projectDir)) throw new Error('projectDir must be absolute');
       if (agent !== undefined && (!AGENT_NAME.test(agent) || !agents || !(agent in agents))) {
         throw new Error('the turn agent must be one of the agents passed');
@@ -191,6 +216,36 @@ export function createRunner(options: RunnerOptions = {}): Runner {
         writeFileSync(file, JSON.stringify(agents), { mode: 0o600 });
         agentArgs.push('--agents', file);
         if (agent !== undefined) agentArgs.push('--agent', agent);
+      }
+
+      // Connectors: their secrets go in a file only the server reads, never in argv.
+      let connectorsDir: string | null = null;
+      const connectorArgs: string[] = [];
+      const allow: string[] = [];
+      const deny: string[] = [];
+      let secrets: string[] = [];
+      if (connectors) {
+        const base = options.privateDir ?? tmpdir();
+        mkdirSync(base, { recursive: true, mode: 0o700 });
+        connectorsDir = mkdtempSync(join(base, 'devpod-mcp-'));
+        try {
+          const turn = connectors(connectorsDir);
+          const names = Object.keys(turn.servers);
+          secrets = turn.secrets.filter((secret) => secret.length >= 4);
+          if (names.length > 0) {
+            const file = join(connectorsDir, 'mcp.json');
+            writeFileSync(file, JSON.stringify({ mcpServers: turn.servers }), { mode: 0o600 });
+            // --strict-mcp-config also without test tools: a repo's .mcp.json adds nothing.
+            connectorArgs.push('--mcp-config', file, '--strict-mcp-config');
+            allow.push(...names.map((name) => `mcp__${name}`));
+            deny.push(...turn.deny);
+          }
+        } catch {
+          // Without its connectors the turn still runs.
+          connectorArgs.length = 0;
+          allow.length = 0;
+          deny.length = 0;
+        }
       }
 
       const parser = new StreamParser();
@@ -213,7 +268,13 @@ export function createRunner(options: RunnerOptions = {}): Runner {
         file,
         [
           ...prefix,
-          ...claudeArgs(projectDir, resumeSessionId, [...(tools?.args ?? []), ...agentArgs]),
+          ...claudeArgs(
+            projectDir,
+            resumeSessionId,
+            [...(tools?.args ?? []), ...agentArgs, ...connectorArgs],
+            allow,
+            deny,
+          ),
         ],
         {
           cwd: projectDir,
@@ -283,6 +344,7 @@ export function createRunner(options: RunnerOptions = {}): Runner {
           try {
             tools?.cleanup();
             if (agentsDir !== null) rmSync(agentsDir, { recursive: true, force: true });
+            if (connectorsDir !== null) rmSync(connectorsDir, { recursive: true, force: true });
           } catch {
             // A folder of /tmp left behind is harmless.
           }
@@ -300,7 +362,7 @@ export function createRunner(options: RunnerOptions = {}): Runner {
             signal,
             claudeSessionId,
             result,
-            stderr: oauthToken ? redact(stderr, [oauthToken]) : stderr,
+            stderr: redact(stderr, [...(oauthToken ? [oauthToken] : []), ...secrets]),
             warnings: parser.warnings,
             ...(spawnError ? { error: spawnError } : {}),
           });

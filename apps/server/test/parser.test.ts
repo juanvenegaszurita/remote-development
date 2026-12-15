@@ -54,6 +54,7 @@ describe('real fixtures (captured in the pod, CLI 2.1.332)', () => {
       claudeSessionId: '6361a41b-5d19-4228-baeb-7c99e68eb18a',
       model: 'claude-sonnet-5-5',
       cwd: '/workspace/projects/prueba',
+      mcpServers: [],
       claudeCodeVersion: '2.1.332',
       permissionMode: 'acceptEdits',
       sandboxEnabled: true,

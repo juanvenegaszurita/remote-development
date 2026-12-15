@@ -16,7 +16,7 @@ import { TurnQueue } from '../src/agent/queue.js';
 import { createRunner } from '../src/agent/runner.js';
 import { createSessionService, type SessionService } from '../src/agent/sessions.js';
 import { buildApp } from '../src/app.js';
-import { openAccess } from './helpers/auth.js';
+import { openAccess, testAdmin } from './helpers/auth.js';
 import type { Database } from '../src/db/index.js';
 import { migrate } from '../src/db/migrate.js';
 import { createProjectPaths } from '../src/projects/paths.js';
@@ -42,6 +42,8 @@ let sessions: SessionService;
 let app: FastifyInstance;
 let base: string;
 const clients: WebSocket[] = [];
+/** Whose connectors each turn asked for (F12). */
+let connectorsAskedFor: string[];
 
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'devpod-socket-'));
@@ -52,7 +54,12 @@ beforeEach(async () => {
     "INSERT INTO projects (id, slug, name, repo_url, status) VALUES ('p1', 'alpha', 'alpha', 'u', 'ready')",
   ).run();
   mkdirSync(join(root, 'alpha'));
+  connectorsAskedFor = [];
   sessions = createSessionService({
+    connectors: (userId) => {
+      connectorsAskedFor.push(userId);
+      return { servers: {}, secrets: [], deny: [] };
+    },
     db,
     paths: createProjectPaths(root),
     runner: createRunner({ command: [process.execPath, FAKE], env: { PATH: process.env['PATH'] } }),
@@ -205,6 +212,8 @@ describe('session WebSocket', () => {
     client.send({ type: 'user_message', text: 'replay:explain-repo.jsonl' });
     const finished = await client.waitFor('turn_finished');
     expect(finished.outcome.status).toBe('completed');
+    // The turn gets the connectors of whoever opened the socket.
+    expect(connectorsAskedFor).toEqual([testAdmin.id]);
 
     const types = client.frames.map((f) =>
       f.type === 'stream' ? `stream:${f.event.type}` : f.type,

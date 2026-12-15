@@ -38,6 +38,8 @@ ARG MISE_SHA256_ARM64=75b611916d658173af128abce62c8b9ed1614e1e902d65b036098db036
 ARG TARGETARCH
 ARG SPEC_KIT_VERSION=v1.5.0
 ARG GRAPHIFYY_VERSION=0.9.129
+# MCP server of the Gmail connector (IMAP/SMTP with an app password, F12).
+ARG MCP_EMAIL_SERVER_VERSION=1.20.2
 
 # Debian trixie ships Python 3.13 (graphifyy needs >= 3.11.5).
 # bubblewrap + socat are the prerequisites of the Claude Code sandbox on Linux (F0-03).
@@ -66,7 +68,8 @@ ENV UV_TOOL_DIR=/opt/uv/tools \
     UV_NO_CACHE=1
 
 RUN uv tool install "graphifyy==${GRAPHIFYY_VERSION}" \
-    && uv tool install specify-cli --from "git+https://github.com/github/spec-kit.git@${SPEC_KIT_VERSION}"
+    && uv tool install specify-cli --from "git+https://github.com/github/spec-kit.git@${SPEC_KIT_VERSION}" \
+    && uv tool install "mcp-email-server==${MCP_EMAIL_SERVER_VERSION}"
 
 # Claude Code CLI, pinned; the auto-updater stays off so the version only changes here.
 RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
