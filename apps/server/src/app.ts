@@ -4,9 +4,11 @@ import { registerAuth, type Auth } from './auth/index.js';
 import type { LoginLimiter } from './auth/password.js';
 import type { ProjectService } from './projects/service.js';
 import type { ProjectChanges } from './projects/changes.js';
+import type { ProjectFiles } from './projects/files.js';
 import type { DeployService } from './deploy/status.js';
 import { registerDeployRoutes } from './routes/deploy.js';
 import { registerChangesRoutes } from './routes/changes.js';
+import { registerFileRoutes } from './routes/files.js';
 import { registerAgentRoutes } from './routes/agents.js';
 import type { AgentStore } from './agents/store.js';
 import { registerOrchestrationRoutes } from './routes/orchestrations.js';
@@ -40,6 +42,8 @@ export interface AppDeps {
   repos?: RepoService;
   sessions?: SessionService;
   changes?: ProjectChanges;
+  /** The file explorer (F14). */
+  files?: ProjectFiles;
   /** Global agents (F10-01). */
   agents?: AgentStore;
   /** Orchestrations of the agents (F10-02). */
@@ -91,6 +95,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   if (deps.access) registerMemberRoutes(app, deps.access, deps.auth);
   if (deps.repos) registerRepoRoutes(app, deps.repos);
   if (deps.changes) registerChangesRoutes(app, deps.changes);
+  if (deps.files) registerFileRoutes(app, deps.files);
   if (deps.agents) registerAgentRoutes(app, deps.agents);
   if (deps.connectors) registerConnectorRoutes(app, deps.connectors.store, deps.connectors);
   if (deps.orchestrations) registerOrchestrationRoutes(app, deps.orchestrations);

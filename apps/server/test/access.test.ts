@@ -273,6 +273,7 @@ describe('route policies', () => {
       repos: stub,
       sessions: stub,
       changes: stub,
+      files: stub,
       agents: stub,
       orchestrations: stub,
       connectors: { store: stub, probe: stub },

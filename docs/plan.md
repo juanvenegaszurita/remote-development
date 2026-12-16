@@ -225,3 +225,11 @@ Objetivo: ver cuánto queda de la suscripción de Claude sin salir de DevPod. Pe
 
 - [x] **F13-01 Uso de la sesión y de la semana.** En la barra lateral (escritorio) y en la lista de proyectos (celular), el porcentaje usado de la sesión de 5 horas y de los 7 días, con barra y hora de reinicio, como lo muestra Claude. *Listo:* después de un turno se ve el mismo porcentaje que reporta el CLI, y sigue ahí al reiniciar el servidor.
   - *Notas:* sale del `rate_limit_event` que el CLI 2.1.332 manda en cada turno (`unifiedWindows`), sin llamadas extra. El CLI solo da porcentajes, no tokens. `status/usage.ts` guarda el último en `app_settings`, sin migración, y lo entrega `GET /api/status`; la PWA lo vuelve a pedir al llegar el evento, cada minuto con la app visible y al volver a ella. Es el dato del último turno de DevPod: lo gastado en otro lado aparece en el turno siguiente, y una ventana vencida se muestra en 0 %. Verificado con un turno real en el navegador y tras reiniciar el servidor.
+
+## Fase 14: explorador de archivos
+
+Objetivo: ver los archivos del proyecto sin salir de DevPod, en una pestaña a la izquierda de Specs. Pedido por el usuario sin consultar.
+
+- [x] **F14-01 Leer archivos en el servidor.** `GET /api/projects/:id/files` (una carpeta) y `/files/content` (un archivo), solo lectura y para quien tiene el proyecto. *Listo:* ninguna ruta ni enlace saca contenido de fuera del proyecto o de `.git`.
+  - *Notas:* `projects/files.ts` y, en `paths.ts`, `realPathInProject` y `openInProject`. No corre git ni espera la cola: se puede mirar mientras Claude trabaja. Texto hasta 512 KB, imágenes hasta 5 MB.
+- [ ] **F14-02 Pestaña Archivos.** Entre Cambios y Specs, en escritorio y celular: árbol de carpetas y el contenido con el formato de su extensión (código con colores, Markdown, imágenes, SVG y CSV). *Listo:* se abre un archivo de cada tipo desde el celular y el escritorio, y se actualiza cuando Claude termina un turno.

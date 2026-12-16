@@ -1,4 +1,5 @@
-import { realpath } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { open, readlink, realpath, type FileHandle } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 export const DEFAULT_PROJECTS_ROOT = '/workspace/projects';
@@ -7,7 +8,12 @@ const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const MAX_RELATIVE_PATH = 4096;
 
 export type PathErrorCode =
-  'invalid_slug' | 'invalid_path' | 'absolute_path' | 'parent_segment' | 'outside_project';
+  | 'invalid_slug'
+  | 'invalid_path'
+  | 'absolute_path'
+  | 'parent_segment'
+  | 'outside_project'
+  | 'git_folder';
 
 export class PathError extends Error {
   override name = 'PathError';
@@ -54,6 +60,16 @@ export interface ProjectPaths {
    */
   resolveInProject(slug: string, relativePath: string): Promise<string>;
   /**
+   * The real location (no symlinks left) of something that exists in the project, to read
+   * it. Rejects what is inside a `.git` folder, also through a symlink.
+   */
+  realPathInProject(slug: string, relativePath: string): Promise<string>;
+  /**
+   * Opens a file of the project to read it. Claude may be changing the folder meanwhile, so
+   * what was opened is checked again: a symlink swapped in between does not get through.
+   */
+  openInProject(slug: string, relativePath: string): Promise<FileHandle>;
+  /**
    * Where the repos removed from a project go: <root>/.trash/<slug>. Outside every project
    * folder, so Claude's sandbox (which opens only the project folder) no longer sees them.
    * `.trash` is never a valid slug.
@@ -91,10 +107,42 @@ export function createProjectPaths(root: string = DEFAULT_PROJECTS_ROOT): Projec
     return target;
   }
 
+  async function readable(slug: string, real: string): Promise<string> {
+    const realDir = join(await realpath(absoluteRoot), slug);
+    if (!isInside(realDir, real)) {
+      throw new PathError('outside_project', 'path leaves the project folder through a symlink');
+    }
+    const segments = relative(realDir, real).split(sep);
+    if (segments.some((segment) => segment.toLowerCase() === '.git')) {
+      throw new PathError('git_folder', 'the .git folder is not readable');
+    }
+    return real;
+  }
+
+  async function realPathInProject(slug: string, relativePath: string): Promise<string> {
+    return readable(slug, await realpath(await resolveInProject(slug, relativePath)));
+  }
+
+  async function openInProject(slug: string, relativePath: string): Promise<FileHandle> {
+    const real = await realPathInProject(slug, relativePath);
+    // O_NONBLOCK: opening a named pipe must not wait for a writer.
+    const file = await open(real, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      if (process.platform === 'linux')
+        await readable(slug, await readlink(`/proc/self/fd/${file.fd}`));
+      return file;
+    } catch (error) {
+      await file.close();
+      throw error;
+    }
+  }
+
   return {
     root: absoluteRoot,
     projectDir,
     resolveInProject,
+    realPathInProject,
+    openInProject,
     trashDir: (slug) => join(absoluteRoot, '.trash', validateSlug(slug)),
   };
 }

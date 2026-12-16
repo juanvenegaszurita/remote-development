@@ -27,6 +27,7 @@ import { bootstrapProject } from './projects/bootstrap.js';
 import { createProjectChanges } from './projects/changes.js';
 import { createAgentStore } from './agents/store.js';
 import { createOrchestrationEngine } from './orchestrations/engine.js';
+import { createProjectFiles } from './projects/files.js';
 import { createProjectPaths } from './projects/paths.js';
 import { createProjectService } from './projects/service.js';
 import { createRepoService } from './projects/repoService.js';
@@ -203,6 +204,7 @@ const app = buildApp({
   webDist: config.webDist,
   sessions,
   changes,
+  files: createProjectFiles({ db, paths }),
   agents,
   orchestrations,
   connectors: {

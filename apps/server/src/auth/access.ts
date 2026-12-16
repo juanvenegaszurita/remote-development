@@ -176,6 +176,8 @@ export const ROUTE_POLICIES: Readonly<Record<string, RoutePolicy>> = {
 
   'GET /api/projects/:id/diff': use('project'),
   'GET /api/projects/:id/diff/file': use('project'),
+  'GET /api/projects/:id/files': use('project'),
+  'GET /api/projects/:id/files/content': use('project'),
   'POST /api/projects/:id/discard': use('project'),
   'POST /api/projects/:id/publish': use('project'),
   'POST /api/projects/:id/sync': use('project'),
