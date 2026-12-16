@@ -1,11 +1,12 @@
 /** The PWA keeps its place in the URL hash, so the back button and reloads work. */
-export const PROJECT_TABS = ['chat', 'changes', 'specs', 'preview'] as const;
+export const PROJECT_TABS = ['chat', 'changes', 'files', 'specs', 'preview'] as const;
 export type ProjectTab = (typeof PROJECT_TABS)[number];
 
 export type Route =
   | { name: 'projects' }
   | { name: 'new' }
-  | { name: 'project'; projectId: string; tab: ProjectTab }
+  /** `file`: the open one in the Archivos tab, #/p/<id>/files/<path> (F14). */
+  | { name: 'project'; projectId: string; tab: ProjectTab; file?: string }
   /** #/p/<id>/edit: the project's settings form. */
   | { name: 'edit'; projectId: string }
   /** #/agents and #/agents/orchestrations: the global agents and orchestrations (F10). */
@@ -37,6 +38,13 @@ export function parseRoute(hash: string): Route {
       return { name: 'projects' };
     }
     if (parts[2] === 'edit' && parts.length === 3) return { name: 'edit', projectId };
+    if (parts[2] === 'files' && parts[3]) {
+      try {
+        return { name: 'project', projectId, tab: 'files', file: decodeURIComponent(parts[3]) };
+      } catch {
+        return { name: 'project', projectId, tab: 'files' };
+      }
+    }
     return { name: 'project', projectId, tab: isTab(parts[2]) ? parts[2] : 'chat' };
   }
   return { name: 'projects' };
@@ -50,5 +58,8 @@ export function routeHash(route: Route): string {
   if (route.name === 'edit') return `#/p/${encodeURIComponent(route.projectId)}/edit`;
   if (route.name === 'agents')
     return route.tab === 'agents' ? '#/agents' : '#/agents/orchestrations';
-  return `#/p/${encodeURIComponent(route.projectId)}/${route.tab}`;
+  const tab = `#/p/${encodeURIComponent(route.projectId)}/${route.tab}`;
+  return route.tab === 'files' && route.file !== undefined
+    ? `${tab}/${encodeURIComponent(route.file)}`
+    : tab;
 }

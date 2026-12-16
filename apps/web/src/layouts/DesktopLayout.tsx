@@ -13,13 +13,14 @@ import { ProjectList, repoLabel } from '../components/ProjectList.js';
 import { ProjectStatus } from '../components/ProjectStatus.js';
 import { PublishButton } from '../components/PublishButton.js';
 import { canManage, ProjectMembers } from '../components/ProjectMembers.js';
+import { FilesPanel, filesRoute } from '../components/FilesPanel.js';
 import { PreviewPanel } from '../components/PreviewPanel.js';
 import { SpecPanel } from '../components/SpecPanel.js';
 import { ConnectorsPage } from '../components/ConnectorsPage.js';
 import { UsagePanel } from '../components/UsagePanel.js';
 import { UserBadge, UsersOrNothing } from '../components/UsersPage.js';
 import type { ProjectDto } from '@devpod/shared';
-import type { Route } from '../route.js';
+import type { ProjectTab, Route } from '../route.js';
 import { selectedProject } from './selected.js';
 import type { LayoutProps } from './types.js';
 
@@ -219,7 +220,7 @@ export function DesktopLayout(props: LayoutProps) {
   );
 }
 
-/** Right column: the diff, the Spec-Driven panel or the preview (its tab lives in the URL). */
+/** Right column: the diff, the files, the Spec-Driven panel or the preview (its tab lives in the URL). */
 function RightColumn({
   project,
   route,
@@ -229,12 +230,13 @@ function RightColumn({
   route: Route;
   navigate: (route: Route) => void;
 }) {
-  const tab =
-    route.name === 'project' && (route.tab === 'specs' || route.tab === 'preview')
-      ? route.tab
-      : 'changes';
-  const go = (next: 'changes' | 'specs' | 'preview') =>
-    navigate({ name: 'project', projectId: project.id, tab: next });
+  const tab = route.name === 'project' && route.tab !== 'chat' ? route.tab : 'changes';
+  const go = (next: Exclude<ProjectTab, 'chat'>) =>
+    navigate(
+      next === 'files'
+        ? filesRoute(project.id)
+        : { name: 'project', projectId: project.id, tab: next },
+    );
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div
@@ -245,6 +247,7 @@ function RightColumn({
         {(
           [
             ['changes', 'Cambios'],
+            ['files', 'Archivos'],
             ['specs', 'Specs'],
             ['preview', 'Preview'],
           ] as const
@@ -266,7 +269,13 @@ function RightColumn({
         ))}
       </div>
       <div className="min-h-0 flex-1">
-        {tab === 'specs' ? (
+        {tab === 'files' ? (
+          <FilesPanel
+            project={project}
+            file={route.name === 'project' ? route.file : undefined}
+            navigate={navigate}
+          />
+        ) : tab === 'specs' ? (
           <SpecPanel project={project} />
         ) : tab === 'preview' ? (
           <PreviewPanel project={project} />

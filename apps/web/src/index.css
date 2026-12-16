@@ -70,3 +70,61 @@
     @apply border-zinc-800;
   }
 }
+
+/* The file explorer's code. Lines out of view are not laid out: long files stay quick. */
+@layer components {
+  .code-line {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 1.25rem;
+  }
+  .hljs-comment,
+  .hljs-quote,
+  .hljs-meta {
+    @apply text-zinc-500;
+  }
+  .hljs-keyword,
+  .hljs-selector-tag,
+  .hljs-literal,
+  .hljs-section,
+  .hljs-doctag {
+    @apply text-violet-300;
+  }
+  .hljs-string,
+  .hljs-regexp,
+  .hljs-addition,
+  .hljs-char {
+    @apply text-emerald-300;
+  }
+  .hljs-number,
+  .hljs-symbol,
+  .hljs-bullet,
+  .hljs-variable,
+  .hljs-template-variable {
+    @apply text-amber-300;
+  }
+  .hljs-title,
+  .hljs-name,
+  .hljs-selector-id,
+  .hljs-selector-class {
+    @apply text-sky-300;
+  }
+  .hljs-attr,
+  .hljs-attribute,
+  .hljs-property,
+  .hljs-type,
+  .hljs-built_in {
+    @apply text-teal-200;
+  }
+  .hljs-deletion {
+    @apply text-red-300;
+  }
+  .hljs-strong {
+    @apply font-semibold;
+  }
+  .hljs-emphasis {
+    @apply italic;
+  }
+  .hljs-subst {
+    @apply text-zinc-300;
+  }
+}

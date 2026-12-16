@@ -10,6 +10,7 @@ import { NewProjectForm } from '../components/NewProjectForm.js';
 import { NotificationsButton } from '../components/NotificationsButton.js';
 import { ProjectList } from '../components/ProjectList.js';
 import { ProjectStatus } from '../components/ProjectStatus.js';
+import { FilesPanel, filesRoute } from '../components/FilesPanel.js';
 import { PreviewPanel } from '../components/PreviewPanel.js';
 import { PublishButton } from '../components/PublishButton.js';
 import { canManage, ProjectMembers } from '../components/ProjectMembers.js';
@@ -24,11 +25,12 @@ import type { LayoutProps } from './types.js';
 const tabs: { id: ProjectTab; label: string; icon: IconName }[] = [
   { id: 'chat', label: 'Chat', icon: 'chat' },
   { id: 'changes', label: 'Cambios', icon: 'diff' },
+  { id: 'files', label: 'Archivos', icon: 'folder' },
   { id: 'specs', label: 'Specs', icon: 'spec' },
   { id: 'preview', label: 'Preview', icon: 'globe' },
 ];
 
-/** < 1024 px: the project list first; inside a project, Chat | Cambios | Specs | Preview tabs. */
+/** < 1024 px: the project list first; inside a project, Chat | Cambios | Archivos | Specs | Preview tabs. */
 export function MobileLayout(props: LayoutProps) {
   const { route } = props;
   if (route.name === 'projects') {
@@ -294,6 +296,13 @@ export function MobileLayout(props: LayoutProps) {
               props.navigate({ name: 'project', projectId: route.projectId, tab: 'chat' })
             }
           />
+        ) : route.tab === 'files' ? (
+          <FilesPanel
+            key={project.id}
+            project={project}
+            file={route.file}
+            navigate={props.navigate}
+          />
         ) : route.tab === 'specs' ? (
           <SpecPanel
             key={project.id}
@@ -307,7 +316,7 @@ export function MobileLayout(props: LayoutProps) {
         )}
       </main>
 
-      {project && route.tab !== 'chat' && (
+      {project && route.tab !== 'chat' && route.tab !== 'files' && (
         <div className="border-t border-zinc-800 p-3">
           <PublishButton key={project.id} project={project} className="w-full py-3" />
         </div>
@@ -317,7 +326,7 @@ export function MobileLayout(props: LayoutProps) {
         aria-label="Secciones del proyecto"
         className="pb-safe border-t border-zinc-800 bg-zinc-950"
       >
-        <ul className="grid grid-cols-4">
+        <ul className="grid grid-cols-5">
           {tabs.map((tab) => {
             const active = route.tab === tab.id;
             return (
@@ -326,7 +335,12 @@ export function MobileLayout(props: LayoutProps) {
                   type="button"
                   aria-current={active ? 'page' : undefined}
                   onClick={() =>
-                    props.navigate({ name: 'project', projectId: route.projectId, tab: tab.id })
+                    props.navigate(
+                      // The tab again, with a file open: back to the tree.
+                      tab.id === 'files' && !active
+                        ? filesRoute(route.projectId)
+                        : { name: 'project', projectId: route.projectId, tab: tab.id },
+                    )
                   }
                   className={`flex h-14 w-full flex-col items-center justify-center gap-0.5 text-xs ${
                     active ? 'text-emerald-400' : 'text-zinc-500 active:text-zinc-300'

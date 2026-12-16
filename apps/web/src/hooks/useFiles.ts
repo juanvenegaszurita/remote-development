@@ -1,0 +1,53 @@
+import { useEffect, useState } from 'react';
+import {
+  fileContentSchema,
+  folderListingSchema,
+  type FileContent,
+  type FolderListing,
+} from '@devpod/shared';
+import type { z } from 'zod';
+import { api, ApiError } from '../api.js';
+
+export type Loaded<T> =
+  { status: 'loading' } | { status: 'ready'; data: T } | { status: 'error'; message: string };
+
+/** GET `url`; a new `version` asks again, showing the previous answer meanwhile. */
+function useLoaded<T>(url: string, schema: z.ZodType<T>, version: number): Loaded<T> {
+  const [state, setState] = useState<{ url: string; value: Loaded<T> } | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    const finish = (value: Loaded<T>) => {
+      if (!controller.signal.aborted) setState({ url, value });
+    };
+    api(url, schema, { signal: controller.signal }).then(
+      (data) => finish({ status: 'ready', data }),
+      (error: unknown) =>
+        finish({
+          status: 'error',
+          message: error instanceof ApiError ? error.message : 'No se pudo leer.',
+        }),
+    );
+    return () => controller.abort();
+  }, [url, schema, version]);
+  return state?.url === url ? state.value : { status: 'loading' };
+}
+
+const filesUrl = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/files`;
+
+export const useFolder = (
+  projectId: string,
+  path: string,
+  version: number,
+): Loaded<FolderListing> =>
+  useLoaded(
+    `${filesUrl(projectId)}?path=${encodeURIComponent(path)}`,
+    folderListingSchema,
+    version,
+  );
+
+export const useFile = (projectId: string, path: string, version: number): Loaded<FileContent> =>
+  useLoaded(
+    `${filesUrl(projectId)}/content?path=${encodeURIComponent(path)}`,
+    fileContentSchema,
+    version,
+  );

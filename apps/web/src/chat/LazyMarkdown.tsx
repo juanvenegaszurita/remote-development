@@ -1,7 +1,8 @@
 import { lazy, Suspense } from 'react';
+import type { MarkdownProps } from './Markdown.js';
 
 /** Plain text while the Markdown chunk loads, or if it cannot load (offline, first visit). */
-function PlainText({ text }: { text: string }) {
+function PlainText({ text }: MarkdownProps) {
   return <div className="md break-words whitespace-pre-wrap">{text}</div>;
 }
 
@@ -13,10 +14,10 @@ const Markdown = lazy(() =>
   ),
 );
 
-export function LazyMarkdown({ text }: { text: string }) {
+export function LazyMarkdown(props: MarkdownProps) {
   return (
-    <Suspense fallback={<PlainText text={text} />}>
-      <Markdown text={text} />
+    <Suspense fallback={<PlainText {...props} />}>
+      <Markdown {...props} />
     </Suspense>
   );
 }
