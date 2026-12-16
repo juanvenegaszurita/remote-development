@@ -107,7 +107,7 @@ export function ConversationPicker(props: {
   }
 
   return (
-    <div className="relative min-w-0 flex-1">
+    <div className="relative min-w-0 grow basis-28">
       <button
         type="button"
         onClick={toggle}

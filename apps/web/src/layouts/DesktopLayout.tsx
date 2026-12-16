@@ -1,3 +1,5 @@
+import { useRef } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { AgentsPage } from '../components/AgentsPage.js';
 import { ArchiveButton } from '../components/ArchiveButton.js';
 import { ChangesPanel } from '../components/ChangesPanel.js';
@@ -21,17 +23,59 @@ import { UsagePanel } from '../components/UsagePanel.js';
 import { UserBadge, UsersOrNothing } from '../components/UsersPage.js';
 import type { ProjectDto } from '@devpod/shared';
 import type { ProjectTab, Route } from '../route.js';
+import { ColumnButtons, ColumnRail, ColumnResizer } from './ColumnControls.js';
+import { cssWidth, minimize, minimizedNow, open, toggleMaximized, useColumns } from './columns.js';
+import type { Column, SizedColumn } from './columns.js';
 import { selectedProject } from './selected.js';
 import type { LayoutProps } from './types.js';
 
 /** ≥ 1024 px: projects | chat | changes, with the project's publish bar on top. */
 export function DesktopLayout(props: LayoutProps) {
   const project = selectedProject(props.projects, props.route);
+  const grid = useRef<HTMLDivElement>(null);
+  const [columns, setColumns] = useColumns();
+  const { name } = props.route;
+  const fullPage = name === 'agents' || name === 'users' || name === 'connectors';
+  // Forms and notices live in the chat's column: it opens for them, whatever was saved.
+  const chatNeeded = !fullPage && (name !== 'project' || project?.status !== 'ready');
+  const minimized = minimizedNow(columns, chatNeeded);
+  const onMinimize = (column: Column) => () => setColumns(minimize(columns, column, chatNeeded));
+  const onOpen = (column: Column) => () => setColumns(open(columns, column, chatNeeded));
+  const onMaximize = (column: 'chat' | 'panel') => () =>
+    setColumns(toggleMaximized(columns, column));
+  const resizer = (column: SizedColumn, label: string) => (
+    <ColumnResizer
+      column={column}
+      name={label}
+      width={columns.width[column]}
+      grid={grid}
+      onResize={(px) => setColumns({ ...columns, width: { ...columns.width, [column]: px } })}
+    />
+  );
+  const rest = 'minmax(0, 1fr)';
+  const template = [
+    'var(--projects)',
+    ...(fullPage
+      ? [rest, '0px']
+      : minimized.chat
+        ? ['3rem', rest]
+        : [rest, minimized.panel ? '3rem' : 'var(--panel)']),
+  ].join(' ');
+  const style = {
+    '--projects': minimized.projects ? '3rem' : cssWidth('projects', columns.width.projects),
+    '--panel': cssWidth('panel', columns.width.panel),
+    gridTemplateColumns: template,
+  } as CSSProperties;
+
   return (
-    <div className="grid h-full grid-cols-[18rem_minmax(0,1fr)_minmax(26rem,40%)] grid-rows-[3.5rem_minmax(0,1fr)]">
-      <div className="flex items-center gap-2 border-r border-b border-zinc-800 px-4">
+    <div ref={grid} style={style} className="grid h-full grid-rows-[3.5rem_minmax(0,1fr)]">
+      <div
+        className={`flex min-w-0 items-center gap-2 border-r border-b border-zinc-800 ${
+          minimized.projects ? 'justify-center' : 'px-4'
+        }`}
+      >
         <img src="/favicon.svg" alt="" className="size-6" />
-        <span className="font-semibold tracking-tight">DevPod</span>
+        {!minimized.projects && <span className="font-semibold tracking-tight">DevPod</span>}
       </div>
 
       <header className="col-span-2 flex min-w-0 items-center justify-between gap-4 border-b border-zinc-800 px-5">
@@ -88,55 +132,63 @@ export function DesktopLayout(props: LayoutProps) {
         </div>
       </header>
 
-      <aside aria-label="Proyectos" className="flex min-h-0 flex-col border-r border-zinc-800">
-        <h2 className="px-4 pt-4 pb-1 text-xs font-medium tracking-wide text-zinc-500 uppercase">
-          Proyectos
-        </h2>
-        <nav className="min-h-0 flex-1 overflow-y-auto">
-          <ProjectList
-            state={props.projects}
-            selectedId={project?.id}
-            onRetry={props.reloadProjects}
-            onSelect={(p) => props.navigate({ name: 'project', projectId: p.id, tab: 'chat' })}
-          />
-        </nav>
-        <UsagePanel status={props.status} className="border-t border-zinc-800 px-4 py-3" />
-        <div className="space-y-2 border-t border-zinc-800 p-3">
-          <button
-            type="button"
-            onClick={() => props.navigate({ name: 'agents', tab: 'agents' })}
-            aria-current={props.route.name === 'agents' ? 'page' : undefined}
-            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-900 aria-[current=page]:bg-zinc-900 aria-[current=page]:text-zinc-100"
-          >
-            <Icon name="agent" className="size-4 text-zinc-500" />
-            Agentes
-          </button>
-          <button
-            type="button"
-            onClick={() => props.navigate({ name: 'connectors' })}
-            aria-current={props.route.name === 'connectors' ? 'page' : undefined}
-            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-900 aria-[current=page]:bg-zinc-900 aria-[current=page]:text-zinc-100"
-          >
-            <Icon name="plug" className="size-4 text-zinc-500" />
-            Conectores
-          </button>
-          {props.user.role === 'admin' && (
+      <aside aria-label="Proyectos" className="relative min-h-0 min-w-0 border-r border-zinc-800">
+        {minimized.projects ? (
+          <ColumnRail label="Proyectos" name="los proyectos" onOpen={onOpen('projects')} />
+        ) : (
+          resizer('projects', 'los proyectos')
+        )}
+        <ColumnBody hidden={minimized.projects}>
+          <div className="flex items-center justify-between pt-2 pr-2 pl-4">
+            <h2 className="text-xs font-medium tracking-wide text-zinc-500 uppercase">Proyectos</h2>
+            <ColumnButtons name="los proyectos" onMinimize={onMinimize('projects')} />
+          </div>
+          <nav className="min-h-0 flex-1 overflow-y-auto">
+            <ProjectList
+              state={props.projects}
+              selectedId={project?.id}
+              onRetry={props.reloadProjects}
+              onSelect={(p) => props.navigate({ name: 'project', projectId: p.id, tab: 'chat' })}
+            />
+          </nav>
+          <UsagePanel status={props.status} className="border-t border-zinc-800 px-4 py-3" />
+          <div className="space-y-2 border-t border-zinc-800 p-3">
             <button
               type="button"
-              onClick={() => props.navigate({ name: 'users' })}
-              aria-current={props.route.name === 'users' ? 'page' : undefined}
+              onClick={() => props.navigate({ name: 'agents', tab: 'agents' })}
+              aria-current={props.route.name === 'agents' ? 'page' : undefined}
               className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-900 aria-[current=page]:bg-zinc-900 aria-[current=page]:text-zinc-100"
             >
-              <Icon name="users" className="size-4 text-zinc-500" />
-              Personas
+              <Icon name="agent" className="size-4 text-zinc-500" />
+              Agentes
             </button>
-          )}
-          <NewProjectButton
-            className="w-full"
-            active={props.route.name === 'new'}
-            onClick={() => props.navigate({ name: 'new' })}
-          />
-        </div>
+            <button
+              type="button"
+              onClick={() => props.navigate({ name: 'connectors' })}
+              aria-current={props.route.name === 'connectors' ? 'page' : undefined}
+              className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-900 aria-[current=page]:bg-zinc-900 aria-[current=page]:text-zinc-100"
+            >
+              <Icon name="plug" className="size-4 text-zinc-500" />
+              Conectores
+            </button>
+            {props.user.role === 'admin' && (
+              <button
+                type="button"
+                onClick={() => props.navigate({ name: 'users' })}
+                aria-current={props.route.name === 'users' ? 'page' : undefined}
+                className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-900 aria-[current=page]:bg-zinc-900 aria-[current=page]:text-zinc-100"
+              >
+                <Icon name="users" className="size-4 text-zinc-500" />
+                Personas
+              </button>
+            )}
+            <NewProjectButton
+              className="w-full"
+              active={props.route.name === 'new'}
+              onClick={() => props.navigate({ name: 'new' })}
+            />
+          </div>
+        </ColumnBody>
       </aside>
 
       {props.route.name === 'agents' ? (
@@ -157,62 +209,88 @@ export function DesktopLayout(props: LayoutProps) {
         </main>
       ) : (
         <>
-          <main className="min-h-0 border-r border-zinc-800">
-            {props.route.name === 'new' ? (
-              <div className="h-full overflow-y-auto">
-                <div className="mx-auto max-w-xl px-6 py-8">
-                  <h2 className="mb-1 text-lg font-semibold">Nuevo proyecto</h2>
-                  <p className="mb-6 text-sm text-zinc-500">
-                    Se clona el repo en el pod y se prepara Graphify. Tarda un minuto.
-                  </p>
-                  <NewProjectForm
-                    onCreated={props.onProjectCreated}
-                    onCancel={() => props.navigate({ name: 'projects' })}
-                  />
+          <main className="min-h-0 min-w-0 border-r border-zinc-800">
+            {minimized.chat && <ColumnRail label="Chat" name="el chat" onOpen={onOpen('chat')} />}
+            <ColumnBody hidden={minimized.chat}>
+              {props.route.name === 'new' ? (
+                <div className="h-full overflow-y-auto">
+                  <div className="mx-auto max-w-xl px-6 py-8">
+                    <h2 className="mb-1 text-lg font-semibold">Nuevo proyecto</h2>
+                    <p className="mb-6 text-sm text-zinc-500">
+                      Se clona el repo en el pod y se prepara Graphify. Tarda un minuto.
+                    </p>
+                    <NewProjectForm
+                      onCreated={props.onProjectCreated}
+                      onCancel={() => props.navigate({ name: 'projects' })}
+                    />
+                  </div>
                 </div>
-              </div>
-            ) : props.route.name === 'edit' && project?.status === 'ready' ? (
-              <div className="h-full overflow-y-auto">
-                <div className="mx-auto max-w-xl px-6 py-8">
-                  <h2 className="mb-6 text-lg font-semibold">Editar proyecto</h2>
-                  <EditProjectForm
-                    key={project.id}
-                    project={project}
-                    onSaved={props.onProjectUpdated}
-                    onReposChanged={props.reloadProjects}
-                    onCancel={() =>
-                      props.navigate({ name: 'project', projectId: project.id, tab: 'chat' })
-                    }
-                  />
-                  {canManage(project) && <ProjectMembers project={project} />}
+              ) : props.route.name === 'edit' && project?.status === 'ready' ? (
+                <div className="h-full overflow-y-auto">
+                  <div className="mx-auto max-w-xl px-6 py-8">
+                    <h2 className="mb-6 text-lg font-semibold">Editar proyecto</h2>
+                    <EditProjectForm
+                      key={project.id}
+                      project={project}
+                      onSaved={props.onProjectUpdated}
+                      onReposChanged={props.reloadProjects}
+                      onCancel={() =>
+                        props.navigate({ name: 'project', projectId: project.id, tab: 'chat' })
+                      }
+                    />
+                    {canManage(project) && <ProjectMembers project={project} />}
+                  </div>
                 </div>
-              </div>
-            ) : project ? (
-              <ChatPanel
-                key={project.id}
-                project={project}
-                onRemoveFailed={props.removeFailedProject}
-              />
-            ) : (
-              <EmptyState icon="folder" title="Elige un proyecto">
-                Cada proyecto tiene su repo, su conversación y su preview.
-              </EmptyState>
-            )}
+              ) : project ? (
+                <ChatPanel
+                  key={project.id}
+                  project={project}
+                  onRemoveFailed={props.removeFailedProject}
+                  actions={
+                    <ColumnButtons
+                      name="el chat"
+                      maximized={columns.maximized === 'chat'}
+                      onMinimize={onMinimize('chat')}
+                      onMaximize={onMaximize('chat')}
+                    />
+                  }
+                />
+              ) : (
+                <EmptyState icon="folder" title="Elige un proyecto">
+                  Cada proyecto tiene su repo, su conversación y su preview.
+                </EmptyState>
+              )}
+            </ColumnBody>
           </main>
 
-          <aside className="min-h-0">
-            {project ? (
-              <RightColumn
-                key={project.id}
-                project={project}
-                route={props.route}
-                navigate={props.navigate}
-              />
+          <aside aria-label="Panel del proyecto" className="relative min-h-0 min-w-0">
+            {minimized.panel ? (
+              <ColumnRail label="Panel" name="el panel" onOpen={onOpen('panel')} />
             ) : (
-              <EmptyState icon="diff" title="Cambios">
-                Los cambios del proyecto abierto aparecen aquí.
-              </EmptyState>
+              !minimized.chat && resizer('panel', 'el panel')
             )}
+            <ColumnBody hidden={minimized.panel}>
+              {project ? (
+                <RightColumn
+                  key={project.id}
+                  project={project}
+                  route={props.route}
+                  navigate={props.navigate}
+                  actions={
+                    <ColumnButtons
+                      name="el panel"
+                      maximized={columns.maximized === 'panel' && !chatNeeded}
+                      onMinimize={onMinimize('panel')}
+                      {...(!chatNeeded && { onMaximize: onMaximize('panel') })}
+                    />
+                  }
+                />
+              ) : (
+                <EmptyState icon="diff" title="Cambios">
+                  Los cambios del proyecto abierto aparecen aquí.
+                </EmptyState>
+              )}
+            </ColumnBody>
           </aside>
         </>
       )}
@@ -220,15 +298,23 @@ export function DesktopLayout(props: LayoutProps) {
   );
 }
 
+/** Stays mounted while minimized: the chat keeps its connection and the preview its page. */
+function ColumnBody({ hidden, children }: { hidden: boolean; children: ReactNode }) {
+  return <div className={hidden ? 'hidden' : 'flex h-full min-h-0 flex-col'}>{children}</div>;
+}
+
 /** Right column: the diff, the files, the Spec-Driven panel or the preview (its tab lives in the URL). */
 function RightColumn({
   project,
   route,
   navigate,
+  actions,
 }: {
   project: ProjectDto;
   route: Route;
   navigate: (route: Route) => void;
+  /** Buttons of the column, after the tabs. */
+  actions: ReactNode;
 }) {
   const tab = route.name === 'project' && route.tab !== 'chat' ? route.tab : 'changes';
   const go = (next: Exclude<ProjectTab, 'chat'>) =>
@@ -239,34 +325,37 @@ function RightColumn({
     );
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div
-        role="tablist"
-        aria-label="Panel derecho"
-        className="flex gap-1 border-b border-zinc-800 px-3 pt-2"
-      >
-        {(
-          [
-            ['changes', 'Cambios'],
-            ['files', 'Archivos'],
-            ['specs', 'Specs'],
-            ['preview', 'Preview'],
-          ] as const
-        ).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={tab === id}
-            onClick={() => go(id)}
-            className={`-mb-px border-b-2 px-3 py-1.5 text-sm ${
-              tab === id
-                ? 'border-emerald-400 text-zinc-100'
-                : 'border-transparent text-zinc-500 hover:text-zinc-300'
-            }`}
-          >
-            {label}
-          </button>
-        ))}
+      <div className="flex items-center justify-between border-b border-zinc-800 pr-2">
+        <div
+          role="tablist"
+          aria-label="Panel derecho"
+          className="flex min-w-0 gap-1 self-end pt-2 pl-2"
+        >
+          {(
+            [
+              ['changes', 'Cambios'],
+              ['files', 'Archivos'],
+              ['specs', 'Specs'],
+              ['preview', 'Preview'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={tab === id}
+              onClick={() => go(id)}
+              className={`-mb-px border-b-2 px-2.5 py-1.5 text-sm ${
+                tab === id
+                  ? 'border-emerald-400 text-zinc-100'
+                  : 'border-transparent text-zinc-500 hover:text-zinc-300'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {actions}
       </div>
       <div className="min-h-0 flex-1">
         {tab === 'files' ? (

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { MessageDto } from '@devpod/shared';
 import { LazyMarkdown as Markdown } from './LazyMarkdown.js';
 import { Notice } from './Notice.js';
@@ -52,12 +52,26 @@ export function ChatStream(props: {
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
+  /** Width of the last layout handled: a scroll at another one comes from the reflow, not the user. */
+  const width = useRef(0);
 
   // After each render: follow the conversation unless the user scrolled up to read.
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && pinned.current) el.scrollTop = el.scrollHeight;
   });
+
+  // The column changed its width, or it is shown again after being minimized.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => {
+      width.current = el.clientWidth;
+      if (pinned.current) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const last = props.messages.at(-1);
   const toolRunning = last?.content.kind === 'tool' && last.content.result === null;
@@ -67,6 +81,7 @@ export function ChatStream(props: {
       ref={scroller}
       onScroll={(e) => {
         const el = e.currentTarget;
+        if (el.clientWidth !== width.current) return;
         pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < STICK_PX;
       }}
       className="h-full overflow-y-auto overscroll-contain"

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import type { ProjectDto } from '@devpod/shared';
 import { ApiError } from '../api.js';
 import { ChatStream } from '../chat/ChatStream.js';
@@ -12,10 +13,13 @@ import { EmptyState } from './EmptyState.js';
 export function ChatPanel({
   project,
   onRemoveFailed,
+  actions,
 }: {
   project: ProjectDto;
   /** Deletes the failed project; the layout then opens the form again. */
   onRemoveFailed: (id: string) => Promise<void>;
+  /** Buttons of the column, at the end of the chat's bar (desktop). */
+  actions?: ReactNode;
 }) {
   const ready = project.status === 'ready';
   if (project.status === 'error') {
@@ -33,7 +37,7 @@ export function ChatPanel({
       </EmptyState>
     );
   }
-  return <Chat project={project} />;
+  return <Chat project={project} actions={actions} />;
 }
 
 function FailedProject({
@@ -79,7 +83,7 @@ function FailedProject({
   );
 }
 
-function Chat({ project }: { project: ProjectDto }) {
+function Chat({ project, actions }: { project: ProjectDto; actions: ReactNode }) {
   const conversation = useProjectSession(project.id, true);
   const sessionId = conversation.state.status === 'ready' ? conversation.state.sessionId : null;
   const { state, connection, send, stop, dismissError } = useSession(sessionId);
@@ -146,7 +150,7 @@ function Chat({ project }: { project: ProjectDto }) {
         />
         <OrchestrateButton project={project} />
         <span
-          className="flex shrink-0 items-center gap-1.5 px-2 text-xs text-zinc-500"
+          className="flex min-w-6 shrink-[999] items-center gap-1.5 px-2 text-xs text-zinc-500"
           title={
             sessionId === null
               ? 'Conversación nueva'
@@ -159,19 +163,22 @@ function Chat({ project }: { project: ProjectDto }) {
         >
           {sessionId === null ? null : connection === 'open' ? (
             <>
-              <span className="size-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
-              <span className="hidden sm:inline">Conectado</span>
+              <span className="size-1.5 shrink-0 rounded-full bg-emerald-400" aria-hidden="true" />
+              <span className="hidden truncate sm:inline">Conectado</span>
             </>
           ) : (
             <>
               <span
-                className="size-1.5 animate-pulse rounded-full bg-amber-400"
+                className="size-1.5 shrink-0 animate-pulse rounded-full bg-amber-400"
                 aria-hidden="true"
               />
-              {connection === 'reconnecting' ? 'Reconectando…' : 'Conectando…'}
+              <span className="truncate">
+                {connection === 'reconnecting' ? 'Reconectando…' : 'Conectando…'}
+              </span>
             </>
           )}
         </span>
+        {actions}
       </div>
 
       {orchestration.run && (
