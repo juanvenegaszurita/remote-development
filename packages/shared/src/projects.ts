@@ -46,7 +46,14 @@ const previewBranchSchema = z
   .trim()
   .regex(/^[A-Za-z0-9._/-]{1,100}$/, 'Nombre de rama inválido');
 
-const tokenSchema = z.string().trim().min(20, 'El token de GitHub parece incompleto').max(255);
+export const githubTokenSchema = z
+  .string()
+  .trim()
+  .min(20, 'El token de GitHub parece incompleto')
+  .max(255);
+
+/** A token the person saved (F16), instead of pasting one. It wins over `token`. */
+const tokenIdSchema = z.string().trim().min(1).max(64);
 
 /** Folder of an extra repo inside the project folder. */
 export const repoFolderSchema = z
@@ -60,13 +67,14 @@ export const repoFolderSchema = z
 /** Folders an extra repo can never use: they belong to the principal or to the tools. */
 export const RESERVED_REPO_FOLDERS: readonly string[] = ['specs', 'graphify-out', 'node_modules'];
 
-/** An extra repo of the project (F5). Without a token, the principal's is reused. */
+/** An extra repo of the project (F5). Without `token` or `tokenId`, the principal's is reused. */
 export const addRepoInputSchema = z.object({
   repoUrl: githubRepoUrlSchema,
   /** Default: the repo name, as a slug. */
   folder: repoFolderSchema.optional(),
   role: z.enum(['frontend', 'backend', 'other']).default('other'),
-  token: tokenSchema.optional(),
+  token: githubTokenSchema.optional(),
+  tokenId: tokenIdSchema.optional(),
   previewBranch: previewBranchSchema.default('preview'),
   coolifyAppUuid: z.string().trim().min(1).max(64).optional(),
 });
@@ -82,10 +90,11 @@ export const updateRepoInputSchema = z
   .refine((input) => Object.values(input).some((v) => v !== undefined), 'No hay nada que cambiar');
 export type UpdateRepoInput = z.input<typeof updateRepoInputSchema>;
 
-export const createProjectInputSchema = z.object({
+const createProjectFields = z.object({
   name: z.string().trim().min(1, 'Ponle un nombre al proyecto').max(100),
   repoUrl: githubRepoUrlSchema,
-  token: z.string().trim().min(20, 'El token de GitHub parece incompleto').max(255),
+  token: githubTokenSchema.optional(),
+  tokenId: tokenIdSchema.optional(),
   coolifyAppUuid: z.string().trim().min(1).max(64).optional(),
   previewBranch: z
     .string()
@@ -98,6 +107,10 @@ export const createProjectInputSchema = z.object({
   /** Extra repos cloned next to the principal (F5). */
   repos: z.array(addRepoInputSchema).max(5, 'Máximo 5 repos adicionales').default([]),
 });
+export const createProjectInputSchema = createProjectFields.refine(
+  (input) => input.token !== undefined || input.tokenId !== undefined,
+  { path: ['token'], message: 'Falta el token de GitHub' },
+);
 export type CreateProjectInput = z.input<typeof createProjectInputSchema>;
 
 /**
@@ -106,8 +119,9 @@ export type CreateProjectInput = z.input<typeof createProjectInputSchema>;
  */
 export const updateProjectInputSchema = z
   .object({
-    name: createProjectInputSchema.shape.name.optional(),
-    token: createProjectInputSchema.shape.token.optional(),
+    name: createProjectFields.shape.name.optional(),
+    token: githubTokenSchema.optional(),
+    tokenId: tokenIdSchema.optional(),
     coolifyAppUuid: z.string().trim().min(1).max(64).nullable().optional(),
     previewBranch: z
       .string()

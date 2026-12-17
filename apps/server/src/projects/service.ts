@@ -5,6 +5,7 @@ import type { Database } from 'better-sqlite3';
 import type { CreateProjectInput, ProjectDto, UpdateProjectInput } from '@devpod/shared';
 import { createProjectInputSchema, updateProjectInputSchema } from '@devpod/shared';
 import { GitHubError, parseGitHubRepoUrl, type GitHubClient } from '../credentials/github.js';
+import { resolveToken, type GithubTokens } from '../credentials/tokens.js';
 import type { Vault } from '../credentials/vault.js';
 import { redact } from '../git/exec.js';
 import type { TurnQueue } from '../agent/queue.js';
@@ -54,6 +55,8 @@ export interface ProjectServiceDeps {
   vault: Vault;
   paths: ProjectPaths;
   github: GitHubClient;
+  /** Saved tokens (F16): a form can name one instead of bringing its own. */
+  tokens?: Pick<GithubTokens, 'secret'>;
   bootstrap: (input: BootstrapInput) => Promise<BootstrapResult>;
   author: GitAuthor;
   onBootstrapError?: (projectId: string, error: unknown) => void;
@@ -76,7 +79,8 @@ export interface CreatedProject {
 export interface ProjectService {
   list(): ProjectDto[];
   get(id: string): ProjectDto | undefined;
-  create(input: CreateProjectInput): Promise<CreatedProject>;
+  /** `userId`: who creates it, to use one of their saved tokens. */
+  create(input: CreateProjectInput, userId?: string): Promise<CreatedProject>;
   /**
    * Deletes a project whose creation failed: its row, token, sessions and the partial clone.
    * Frees its name for a new try. Other states are refused (archiving is not built yet).
@@ -94,7 +98,7 @@ export interface ProjectService {
    * PATCH /api/projects/:id on a ready project. A new token is checked against GitHub
    * (push permission on the same repo) before it replaces the stored one.
    */
-  update(id: string, input: UpdateProjectInput): Promise<ProjectDto>;
+  update(id: string, input: UpdateProjectInput, userId?: string): Promise<ProjectDto>;
 }
 
 interface ProjectRow {
@@ -154,6 +158,7 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
   const deleteCredentials = db.prepare<[string]>('DELETE FROM credentials WHERE project_id = ?');
   const updateCredential = db.prepare(
     `UPDATE credentials SET ciphertext = ?, iv = ?, auth_tag = ?, key_version = ?,
+       github_token_id = (SELECT id FROM github_tokens WHERE id = ?),
        updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE project_id = ?`,
   );
   const updateSettings = db.prepare(
@@ -172,8 +177,9 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
        @repoRole)`,
   );
   const insertCredential = db.prepare(
-    `INSERT INTO credentials (id, project_id, ciphertext, iv, auth_tag, key_version)
-     VALUES (?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO credentials (id, project_id, ciphertext, iv, auth_tag, key_version,
+       github_token_id)
+     VALUES (?, ?, ?, ?, ?, ?, (SELECT id FROM github_tokens WHERE id = ?))`,
   );
   const deleteProject = db.prepare<[string]>(
     "DELETE FROM projects WHERE id = ? AND status = 'error'",
@@ -251,7 +257,7 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
       else archive(id);
     },
 
-    async update(id, rawInput) {
+    async update(id, rawInput, userId) {
       const input = updateProjectInputSchema.parse(rawInput);
       editable(id);
       if (input.name !== undefined) {
@@ -269,8 +275,9 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
       }
       // Fail fast before asking GitHub; checked again after it, when nothing awaits anymore.
       assertIdle(id);
-      if (input.token !== undefined) {
-        await github.verifyPushAccess(parseGitHubRepoUrl(editable(id).repo_url), input.token);
+      const newToken = resolveToken(deps.tokens, userId, input);
+      if (newToken) {
+        await github.verifyPushAccess(parseGitHubRepoUrl(editable(id).repo_url), newToken.token);
       }
       // Synchronous from here: no turn or publish can start between the checks and the write.
       const project = editable(id);
@@ -279,11 +286,17 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
         throw new ProjectError('name_taken', 'another project has that name');
       }
       const before = dtoOf(project);
-      const token = input.token;
       db.transaction(() => {
-        if (token !== undefined) {
-          const secret = vault.encrypt(token, id);
-          updateCredential.run(secret.ciphertext, secret.iv, secret.authTag, secret.keyVersion, id);
+        if (newToken) {
+          const secret = vault.encrypt(newToken.token, id);
+          updateCredential.run(
+            secret.ciphertext,
+            secret.iv,
+            secret.authTag,
+            secret.keyVersion,
+            newToken.tokenId,
+            id,
+          );
         }
         updateSettings.run({
           id,
@@ -322,7 +335,7 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
       deleteProject.run(id);
     },
 
-    async create(rawInput) {
+    async create(rawInput, userId) {
       const input = createProjectInputSchema.parse(rawInput);
 
       let slug: string;
@@ -346,7 +359,10 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
       }
 
       const repo = parseGitHubRepoUrl(input.repoUrl);
-      await github.verifyPushAccess(repo, input.token);
+      const main = resolveToken(deps.tokens, userId, input);
+      // The schema asks for one of the two.
+      if (!main) throw new GitHubError('invalid_token', 'no token');
+      await github.verifyPushAccess(repo, main.token);
 
       // Extra repos (F5): each one checked before anything is written. A missing token
       // reuses the principal's; push access is still checked on that repo.
@@ -354,6 +370,7 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
         cloneUrl: string;
         folder: string;
         token: string;
+        githubTokenId: string | null;
         role: WorkspaceRepo['role'];
         previewBranch: string;
         coolifyAppUuid: string | null;
@@ -386,9 +403,10 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
           if (error instanceof RepoError) throw new FieldError(error, field('folder'));
           throw error;
         }
-        const token = extra.token ?? input.token;
+        let own: { token: string; tokenId: string | null };
         try {
-          await github.verifyPushAccess(extraRepo, token);
+          own = resolveToken(deps.tokens, userId, extra) ?? main;
+          await github.verifyPushAccess(extraRepo, own.token);
         } catch (error) {
           if (error instanceof GitHubError) {
             const onUrl = error.code === 'repo_not_found' || error.code === 'invalid_url';
@@ -399,7 +417,8 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
         extras.push({
           cloneUrl: extraRepo.cloneUrl,
           folder,
-          token,
+          token: own.token,
+          githubTokenId: own.tokenId,
           role: extra.role,
           previewBranch: extra.previewBranch,
           coolifyAppUuid: extra.coolifyAppUuid ?? null,
@@ -407,7 +426,7 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
       }
 
       const id = randomUUID();
-      const secret = vault.encrypt(input.token, id);
+      const secret = vault.encrypt(main.token, id);
       try {
         db.transaction(() => {
           insertProject.run({
@@ -430,6 +449,7 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
               previewBranch: extra.previewBranch,
               coolifyAppUuid: extra.coolifyAppUuid,
               token: extra.token,
+              githubTokenId: extra.githubTokenId,
             });
           }
           insertCredential.run(
@@ -439,6 +459,7 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
             secret.iv,
             secret.authTag,
             secret.keyVersion,
+            main.tokenId,
           );
         })();
       } catch (error) {
@@ -451,7 +472,7 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
         throw error;
       }
 
-      const token = input.token;
+      const { token } = main;
       const ready = bootstrap({
         dir,
         resolve: (relativePath) => paths.resolveInProject(slug, relativePath),

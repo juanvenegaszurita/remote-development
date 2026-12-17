@@ -361,4 +361,31 @@ export const migrations: readonly Migration[] = [
       );
     `,
   },
+  {
+    id: 15,
+    name: 'github_tokens',
+    // Each person's saved GitHub tokens (F16), encrypted with AAD "github_token:<id>". A repo
+    // keeps its own copy; github_token_id says which saved token it came from, to renew it.
+    sql: `
+      CREATE TABLE github_tokens (
+        id          TEXT PRIMARY KEY,
+        user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name        TEXT NOT NULL COLLATE NOCASE,
+        login       TEXT NOT NULL,
+        expires_at  TEXT,
+        ciphertext  BLOB NOT NULL,
+        iv          BLOB NOT NULL,
+        auth_tag    BLOB NOT NULL,
+        key_version INTEGER NOT NULL DEFAULT 1,
+        created_at  TEXT NOT NULL DEFAULT ${now},
+        UNIQUE (user_id, name)
+      );
+      ALTER TABLE credentials
+        ADD COLUMN github_token_id TEXT REFERENCES github_tokens(id) ON DELETE SET NULL;
+      ALTER TABLE project_repos
+        ADD COLUMN github_token_id TEXT REFERENCES github_tokens(id) ON DELETE SET NULL;
+      CREATE INDEX credentials_github_token_idx ON credentials (github_token_id);
+      CREATE INDEX project_repos_github_token_idx ON project_repos (github_token_id);
+    `,
+  },
 ];

@@ -11,6 +11,7 @@ const TABLES = [
   'agents',
   'app_settings',
   'connectors',
+  'github_tokens',
   'auth_sessions',
   'credentials',
   'login_codes',

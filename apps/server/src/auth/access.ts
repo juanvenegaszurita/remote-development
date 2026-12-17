@@ -212,6 +212,12 @@ export const ROUTE_POLICIES: Readonly<Record<string, RoutePolicy>> = {
   'PATCH /api/connectors/:id': 'user',
   'DELETE /api/connectors/:id': 'user',
   'POST /api/connectors/:id/probe': 'user',
+  // Saved GitHub tokens: the store filters by user too (F16).
+  'GET /api/github/tokens': 'user',
+  'POST /api/github/tokens': 'user',
+  'PATCH /api/github/tokens/:id': 'user',
+  'DELETE /api/github/tokens/:id': 'user',
+  'GET /api/github/tokens/:id/repos': 'user',
   'GET /api/orchestrations': 'user',
   'POST /api/orchestrations': 'admin',
   'PATCH /api/orchestrations/:id': 'admin',

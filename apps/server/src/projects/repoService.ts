@@ -13,6 +13,7 @@ import {
 } from '@devpod/shared';
 import type { TurnQueue } from '../agent/queue.js';
 import { parseGitHubRepoUrl, type GitHubClient } from '../credentials/github.js';
+import { resolveToken, type GithubTokens } from '../credentials/tokens.js';
 import type { Vault } from '../credentials/vault.js';
 import { redact } from '../git/exec.js';
 import {
@@ -151,6 +152,8 @@ export function checkFolder(folder: string, projectDir: string, taken: readonly 
 
 export interface RepoServiceDeps extends WorkspaceDeps {
   github: GitHubClient;
+  /** Saved tokens (F16): a repo can name one instead of bringing its own. */
+  tokens?: Pick<GithubTokens, 'secret'>;
   queue?: Pick<TurnQueue, 'isBusy' | 'waiting' | 'enqueue'>;
   /** After a change of the repos (the server refreshes the project list and deploys). */
   onChanged?: (projectId: string) => void;
@@ -205,8 +208,11 @@ export function createRepoService(deps: RepoServiceDeps) {
   }
 
   return {
-    /** Adds an extra repo: checked now, cloned in the project's slot (status creating). */
-    async add(projectId: string, rawInput: AddRepoInput): Promise<WorkspaceRepo> {
+    /**
+     * Adds an extra repo: checked now, cloned in the project's slot (status creating).
+     * `userId`: who adds it, to use one of their saved tokens.
+     */
+    async add(projectId: string, rawInput: AddRepoInput, userId?: string): Promise<WorkspaceRepo> {
       const input = addRepoInputSchema.parse(rawInput);
       readyProject(projectId);
       assertIdle(projectId);
@@ -225,7 +231,10 @@ export function createRepoService(deps: RepoServiceDeps) {
         paths.projectDir(project.slug),
         current.map((r) => r.path),
       );
-      const token = input.token ?? store.token(projectId, MAIN_REPO_ID);
+      const { token, tokenId } = resolveToken(deps.tokens, userId, input) ?? {
+        token: store.token(projectId, MAIN_REPO_ID),
+        tokenId: store.principalTokenId(projectId),
+      };
       await github.verifyPushAccess(repo, token);
 
       // Synchronous from here: checked again after GitHub, then written.
@@ -242,6 +251,7 @@ export function createRepoService(deps: RepoServiceDeps) {
           previewBranch: input.previewBranch,
           coolifyAppUuid: input.coolifyAppUuid ?? null,
           token,
+          githubTokenId: tokenId,
         });
       } catch (error) {
         if (error instanceof Error && /UNIQUE constraint failed/.test(error.message)) {

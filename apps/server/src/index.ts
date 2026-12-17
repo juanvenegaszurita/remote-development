@@ -4,6 +4,7 @@ import { MAIN_REPO_ID } from '@devpod/shared';
 import { mkdir } from 'node:fs/promises';
 import { TurnQueue } from './agent/queue.js';
 import { createRunner } from './agent/runner.js';
+import { createGithubTokens } from './credentials/tokens.js';
 import { createConnectorStore } from './connectors/store.js';
 import { probeMcpServer } from './connectors/probe.js';
 import { createDevTools } from './devtools/turn.js';
@@ -163,6 +164,7 @@ const workflows = createWorkflowEngine({
   onError: (error, context) => app.log.error({ err: error, context }, 'workflow hook failed'),
 });
 const github = createGitHubClient();
+const githubTokens = createGithubTokens({ db, vault, github });
 const workspaceDeps = {
   db,
   vault,
@@ -187,6 +189,7 @@ function appChanged(projectId: string, repoId: string): void {
 const repos = createRepoService({
   ...workspaceDeps,
   github,
+  tokens: githubTokens,
   queue,
   onAppChanged: (projectId, repoId) => appChanged(projectId, repoId),
 });
@@ -218,6 +221,7 @@ const app = buildApp({
     },
     probe: (server, env, check) => probeMcpServer(server, { env, ...(check ? { check } : {}) }),
   },
+  githubTokens,
   deploy,
   workflows,
   push,
@@ -228,6 +232,7 @@ const app = buildApp({
     vault,
     paths,
     github,
+    tokens: githubTokens,
     workspace: repos.workspace,
     bootstrap: (input) => bootstrapProject(input),
     author: config.gitAuthor,

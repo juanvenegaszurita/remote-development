@@ -62,6 +62,8 @@ export interface NewRepo {
   previewBranch: string;
   coolifyAppUuid: string | null;
   token: string;
+  /** The saved token it was copied from (F16). */
+  githubTokenId?: string | null;
 }
 
 /** Authenticated data of a secondary repo's token: copied to another repo, it does not decrypt. */
@@ -148,9 +150,11 @@ export function createRepoStore(db: Database, vault?: Vault) {
   >('SELECT ciphertext, iv, auth_tag, key_version FROM credentials WHERE project_id = ?');
   const insert = db.prepare(
     `INSERT INTO project_repos (id, project_id, slug, role, repo_url, preview_branch,
-       coolify_app_uuid, token_ciphertext, token_iv, token_auth_tag, token_key_version)
+       coolify_app_uuid, token_ciphertext, token_iv, token_auth_tag, token_key_version,
+       github_token_id)
      VALUES (@id, @projectId, @slug, @role, @repoUrl, @previewBranch, @coolifyAppUuid,
-       @ciphertext, @iv, @authTag, @keyVersion)`,
+       @ciphertext, @iv, @authTag, @keyVersion,
+       (SELECT id FROM github_tokens WHERE id = @githubTokenId))`,
   );
   const setPrincipalBase = db.prepare<[string | null, string]>(
     'UPDATE projects SET base_commit = ? WHERE id = ?',
@@ -165,7 +169,7 @@ export function createRepoStore(db: Database, vault?: Vault) {
   );
   const markRemoved = db.prepare<[string, string]>(
     `UPDATE project_repos SET status = 'removed', token_ciphertext = NULL, token_iv = NULL,
-       token_auth_tag = NULL, token_key_version = NULL,
+       token_auth_tag = NULL, token_key_version = NULL, github_token_id = NULL,
        removed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
        updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
      WHERE project_id = ? AND id = ? AND status != 'removed'`,
@@ -175,7 +179,10 @@ export function createRepoStore(db: Database, vault?: Vault) {
   );
   const forgetTokens = db.prepare<[string]>(
     `UPDATE project_repos SET token_ciphertext = NULL, token_iv = NULL, token_auth_tag = NULL,
-       token_key_version = NULL WHERE project_id = ?`,
+       token_key_version = NULL, github_token_id = NULL WHERE project_id = ?`,
+  );
+  const principalLink = db.prepare<[string], { id: string | null }>(
+    'SELECT github_token_id AS id FROM credentials WHERE project_id = ?',
   );
   const updateSettings = db.prepare(
     `UPDATE project_repos SET role = @role, preview_branch = @previewBranch,
@@ -243,6 +250,10 @@ export function createRepoStore(db: Database, vault?: Vault) {
       );
     },
 
+    /** The saved token the principal's came from, if any (F16). */
+    principalTokenId: (projectId: string): string | null =>
+      principalLink.get(projectId)?.id ?? null,
+
     insert(repo: NewRepo): void {
       if (!vault) throw new Error('no vault: tokens cannot be stored');
       const secret = vault.encrypt(repo.token, repoTokenAad(repo.projectId, repo.id));
@@ -258,6 +269,7 @@ export function createRepoStore(db: Database, vault?: Vault) {
         iv: secret.iv,
         authTag: secret.authTag,
         keyVersion: secret.keyVersion,
+        githubTokenId: repo.githubTokenId ?? null,
       });
     },
 

@@ -15,7 +15,7 @@ import { currentUser } from '../auth/index.js';
 // User-facing texts in Spanish (UI language); codes stay in English.
 type ErrorCode = GitHubErrorCode | ProjectErrorCode | RepoErrorCode;
 
-const messages: Record<ErrorCode, [number, string]> = {
+export const githubMessages: Record<GitHubErrorCode, [number, string]> = {
   invalid_url: [
     400,
     'El link debe ser un repo de GitHub por HTTPS: https://github.com/usuario/repo',
@@ -30,6 +30,11 @@ const messages: Record<ErrorCode, [number, string]> = {
     'El token no puede subir cambios a este repo. Dale el permiso Contents: lectura y escritura.',
   ],
   github_unavailable: [502, 'GitHub no respondió. Intenta de nuevo en un momento.'],
+  saved_token_not_found: [422, 'Ese token guardado ya no existe. Elige otro.'],
+};
+
+const messages: Record<ErrorCode, [number, string]> = {
+  ...githubMessages,
   invalid_name: [400, 'El nombre debe tener al menos una letra o un número.'],
   slug_taken: [409, 'Ya existe un proyecto con ese nombre.'],
   slug_archived: [
@@ -63,6 +68,7 @@ const fields: Partial<Record<ErrorCode, string>> = {
   repo_not_found: 'repoUrl',
   invalid_token: 'token',
   no_push_permission: 'token',
+  saved_token_not_found: 'token',
   invalid_name: 'name',
   slug_taken: 'name',
   slug_archived: 'name',
@@ -97,7 +103,7 @@ export function registerProjectRoutes(
 
   app.post('/api/projects', async (request, reply) => {
     try {
-      const { project } = await projects.create(request.body as never);
+      const { project } = await projects.create(request.body as never, currentUser(request).id);
       if (!access) return reply.code(202).send(project);
       access.setOwner(project.id, currentUser(request).id);
       return reply.code(202).send({ ...project, access: 'owner' });
@@ -120,7 +126,11 @@ export function registerProjectRoutes(
 
   app.patch<{ Params: { id: string } }>('/api/projects/:id', async (request, reply) => {
     try {
-      return await projects.update(request.params.id, request.body as never);
+      return await projects.update(
+        request.params.id,
+        request.body as never,
+        currentUser(request).id,
+      );
     } catch (error) {
       if (error instanceof z.ZodError) {
         const first = error.issues[0];
@@ -167,7 +177,11 @@ export function registerRepoRoutes(app: FastifyInstance, repos: RepoService): vo
 
   app.post<{ Params: { id: string } }>('/api/projects/:id/repos', async (request, reply) => {
     try {
-      const repo = await repos.add(request.params.id, request.body as never);
+      const repo = await repos.add(
+        request.params.id,
+        request.body as never,
+        currentUser(request).id,
+      );
       return reply.code(202).send(repoDto(repo));
     } catch (error) {
       return handle(reply, error);
