@@ -12,7 +12,10 @@ import {
 } from '../editProject.js';
 import { Icon } from './Icon.js';
 import { repoLabel } from './ProjectList.js';
-import { Field, inputClass, modes, RoleSelect } from './NewProjectForm.js';
+import { useGithubTokens } from '../hooks/useGithub.js';
+import { Field, inputClass } from './Field.js';
+import { TokenField } from './GithubFields.js';
+import { modes, RoleSelect } from './NewProjectForm.js';
 import { ProjectRepos } from './ProjectRepos.js';
 import { canManage } from './ProjectMembers.js';
 
@@ -29,6 +32,7 @@ export function EditProjectForm(props: {
   const [errors, setErrors] = useState<EditFieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const tokens = useGithubTokens();
   const uid = useId();
   const id = (field: EditProjectField) => `${uid}-${field}`;
 
@@ -79,7 +83,7 @@ export function EditProjectForm(props: {
 
   const describedBy = (field: EditProjectField, hasHint = false) =>
     errors[field] ? `${id(field)}-error` : hasHint ? `${id(field)}-hint` : undefined;
-  const checkingToken = busy && values.token.trim() !== '';
+  const checkingToken = busy && (values.tokenId !== '' || values.token.trim() !== '');
 
   return (
     <div className="space-y-10">
@@ -120,28 +124,19 @@ export function EditProjectForm(props: {
           />
         </Field>
 
-        <Field
+        <TokenField
           id={id('token')}
           label="Token de GitHub nuevo"
-          optional
+          value={values}
+          onChange={(choice) => {
+            set('tokenId')(choice.tokenId);
+            set('token')(choice.token);
+          }}
+          tokens={tokens}
+          none="Seguir con el actual"
           error={errors.token}
           hint="Déjalo vacío para seguir usando el guardado. Si escribes uno, se verifica con GitHub antes de reemplazarlo."
-        >
-          <input
-            id={id('token')}
-            type="password"
-            value={values.token}
-            onChange={(e) => set('token')(e.target.value)}
-            autoComplete="off"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            placeholder="github_pat_…"
-            aria-invalid={errors.token ? true : undefined}
-            aria-describedby={describedBy('token', true)}
-            className={`${inputClass} font-mono`}
-          />
-        </Field>
+        />
 
         <fieldset>
           <legend className="mb-1.5 text-sm text-zinc-300">Modo de trabajo</legend>

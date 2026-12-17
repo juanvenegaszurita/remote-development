@@ -3,7 +3,7 @@ import { userDtoSchema, type CurrentUser, type UserDto, type UserRole } from '@d
 import { z } from 'zod';
 import { api, ApiError } from '../api.js';
 import { ConfirmDialog } from './ConfirmDialog.js';
-import { inputClass } from './NewProjectForm.js';
+import { inputClass } from './Field.js';
 
 export const roleLabels: Record<UserRole, string> = {
   admin: 'Administrador',

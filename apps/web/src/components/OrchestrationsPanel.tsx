@@ -13,7 +13,7 @@ import { ConfirmDialog } from './ConfirmDialog.js';
 import { EmptyState } from './EmptyState.js';
 import { Icon } from './Icon.js';
 import { MermaidDiagram } from './MermaidDiagram.js';
-import { Field, inputClass } from './NewProjectForm.js';
+import { Field, inputClass } from './Field.js';
 
 export type OrchestrationsState =
   | { status: 'loading' }

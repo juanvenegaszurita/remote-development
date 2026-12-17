@@ -5,11 +5,14 @@ import {
   type UpdateProjectInput,
   type WorkflowMode,
 } from '@devpod/shared';
+import { tokenInput } from './newProject.js';
 
 /** What the edit form holds. The token starts empty: the server never sends it back. */
 export interface EditProjectValues {
   name: string;
   token: string;
+  /** A saved token (F16) to use from now on; empty: `token`. */
+  tokenId: string;
   coolifyAppUuid: string;
   previewBranch: string;
   workflowMode: WorkflowMode;
@@ -35,6 +38,7 @@ export function editValuesOf(project: ProjectDto): EditProjectValues {
   return {
     name: project.name,
     token: '',
+    tokenId: '',
     coolifyAppUuid: project.coolifyAppUuid ?? '',
     previewBranch: project.previewBranch,
     workflowMode: project.workflowMode,
@@ -55,7 +59,7 @@ export function projectChanges(
   | { ok: 'unchanged' } {
   const input: UpdateProjectInput = {};
   if (values.name.trim() !== project.name) input.name = values.name;
-  if (values.token.trim() !== '') input.token = values.token;
+  Object.assign(input, tokenInput(values));
   const coolify = values.coolifyAppUuid.trim();
   if (coolify !== (project.coolifyAppUuid ?? '')) {
     input.coolifyAppUuid = coolify === '' ? null : coolify;

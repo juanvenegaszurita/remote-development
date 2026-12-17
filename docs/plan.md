@@ -241,3 +241,12 @@ Objetivo: ajustar la pantalla principal del escritorio a lo que se está haciend
 
 - [x] **F15-01 Minimizar, maximizar y cambiar el ancho de las columnas.** Proyectos, chat y panel se minimizan a una franja; el chat y el panel se maximizan y se restauran; los bordes se arrastran. *Listo:* los tres gestos funcionan, se conservan al recargar y el chat no se desconecta.
   - *Notas:* `layouts/columns.ts` (estado, en `localStorage`: es de cada navegador) y `layouts/ColumnControls.tsx`. Una columna minimizada sigue montada. Chat y panel nunca quedan minimizados a la vez, y los formularios (que usan la columna del chat) la abren. El borde también se mueve con las flechas, y con doble clic vuelve al ancho normal. El ancho se limita por CSS para que ninguna columna se quede sin espacio. El celular no cambia. Verificado en Chromium a 1440, 1024 y 390 px.
+
+## Fase 16: tokens de GitHub guardados
+
+Objetivo: configurar los tokens de GitHub una vez y elegir el repo de una lista. Pedido por el usuario; cambia la regla «un token por proyecto» de `docs/arquitectura.md`.
+
+- [x] **F16-01 Tokens guardados en el servidor.** `/api/github/tokens` (alta, renovar, quitar) y la lista de repos de cada uno; crear un proyecto, agregar un repo y editar aceptan `tokenId`. *Listo:* nadie alcanza los tokens de otra persona, y renovar uno llega a los repos que lo usan.
+  - *Notas:* son por persona, no de todo el pod. `credentials/tokens.ts` y la migración 15 (`github_tokens`, y `github_token_id` en `credentials` y `project_repos`). Cada repo sigue con su propia copia cifrada, así que clonar, Traer y Publicar no cambian; el enlace sirve para renovar. Quitar uno no rompe los proyectos. El push se sigue verificando al agregar cada repo: la lista refleja el permiso del usuario, no el del token.
+- [x] **F16-02 Pantalla y selector.** `#/github` en escritorio y celular, y en los tres formularios el token guardado y un buscador de sus repos; pegar un token o un link sigue funcionando. *Listo:* se guarda un token y se crea un proyecto eligiendo el repo desde el celular.
+  - *Notas:* `GithubPage.tsx`, `GithubFields.tsx` y `useGithub.ts`. Verificado en Chromium a 390 y 1440 px con un GitHub simulado (124 repos). Falta probarlo con un token real en el pod.

@@ -11,7 +11,7 @@ import { api, ApiError } from '../api.js';
 import { ConfirmDialog } from './ConfirmDialog.js';
 import { EmptyState } from './EmptyState.js';
 import { Icon } from './Icon.js';
-import { Field, inputClass } from './NewProjectForm.js';
+import { Field, inputClass } from './Field.js';
 
 export const modelLabels: Record<AgentModel, string> = {
   inherit: 'El de la conversación',

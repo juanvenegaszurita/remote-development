@@ -1,6 +1,7 @@
-import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useId, useRef, useState, type FormEvent } from 'react';
 import {
   projectDtoSchema,
+  type GithubTokenDto,
   type ProjectDto,
   type RepoRole,
   type WorkflowMode,
@@ -16,41 +17,9 @@ import {
   type NewProjectField,
   type NewProjectValues,
 } from '../newProject.js';
-
-const TOKEN_URL = 'https://github.com/settings/personal-access-tokens/new';
-
-export const inputClass =
-  'w-full rounded-xl bg-zinc-900 px-3 py-3 text-base ring-1 ring-zinc-800 placeholder:text-zinc-600 focus:ring-2 focus:ring-emerald-500 focus:outline-none aria-invalid:ring-red-500/70 lg:py-2.5 lg:text-sm';
-
-export function Field(props: {
-  id: string;
-  label: string;
-  optional?: boolean;
-  hint?: ReactNode;
-  error?: string | undefined;
-  children: ReactNode;
-}) {
-  return (
-    <div>
-      <label htmlFor={props.id} className="mb-1.5 flex items-baseline gap-2 text-sm text-zinc-300">
-        {props.label}
-        {props.optional && <span className="text-xs text-zinc-500">Opcional</span>}
-      </label>
-      {props.children}
-      {props.error ? (
-        <p id={`${props.id}-error`} className="mt-1.5 text-sm text-red-400">
-          {props.error}
-        </p>
-      ) : (
-        props.hint && (
-          <p id={`${props.id}-hint`} className="mt-1.5 text-sm text-zinc-500">
-            {props.hint}
-          </p>
-        )
-      )}
-    </div>
-  );
-}
+import { useGithubTokens } from '../hooks/useGithub.js';
+import { Field, inputClass } from './Field.js';
+import { NEW_TOKEN_URL, RepoField, TokenField, type TokenChoice } from './GithubFields.js';
 
 export const modes: { id: WorkflowMode; title: string; text: string }[] = [
   { id: 'chat', title: 'Chat', text: 'Le pides cambios a Claude en una conversación.' },
@@ -108,6 +77,12 @@ export function NewProjectForm(props: {
     setErrors((e) => ({ ...e, [field]: undefined }));
   };
 
+  const tokens = useGithubTokens();
+  const setToken = (choice: TokenChoice) => {
+    setValues((v) => ({ ...v, tokenId: choice.tokenId, token: choice.token }));
+    setErrors((e) => ({ ...e, token: undefined }));
+  };
+
   const extraId = (index: number, field: keyof ExtraRepoValues) => `${uid}-repos-${index}-${field}`;
   const setExtra = (index: number, field: keyof ExtraRepoValues) => (value: string) => {
     setValues((v) => ({
@@ -115,6 +90,15 @@ export function NewProjectForm(props: {
       repos: v.repos.map((repo, i) => (i === index ? { ...repo, [field]: value } : repo)),
     }));
     setErrors((e) => ({ ...e, [`repos.${index}.${field}`]: undefined }));
+  };
+  const setExtraToken = (index: number, choice: TokenChoice) => {
+    setValues((v) => ({
+      ...v,
+      repos: v.repos.map((repo, i) =>
+        i === index ? { ...repo, tokenId: choice.tokenId, token: choice.token } : repo,
+      ),
+    }));
+    setErrors((e) => ({ ...e, [`repos.${index}.token`]: undefined }));
   };
   const addExtra = () => setValues((v) => ({ ...v, repos: [...v.repos, { ...emptyExtraRepo }] }));
   const removeExtra = (index: number) => {
@@ -129,7 +113,7 @@ export function NewProjectForm(props: {
     const order = [
       ...(Object.keys(emptyNewProject) as string[]).filter((f) => f !== 'repos'),
       ...values.repos.flatMap((_, i) =>
-        (['repoUrl', 'folder', 'role', 'token'] as const).map((f) => `repos.${i}.${f}`),
+        (['token', 'repoUrl', 'folder', 'role'] as const).map((f) => `repos.${i}.${f}`),
       ),
     ];
     const first = order.find((f) => fieldErrors[f]);
@@ -194,66 +178,47 @@ export function NewProjectForm(props: {
         />
       </Field>
 
-      <Field
-        id={id('repoUrl')}
-        label="Repo de GitHub"
-        error={errors.repoUrl}
-        hint="Link HTTPS del repo. El repo puede estar vacío."
-      >
-        <input
-          id={id('repoUrl')}
-          type="url"
-          inputMode="url"
-          value={values.repoUrl}
-          onChange={(e) => set('repoUrl')(e.target.value)}
-          autoComplete="off"
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
-          enterKeyHint="next"
-          placeholder="https://github.com/usuario/repo"
-          aria-invalid={errors.repoUrl ? true : undefined}
-          aria-describedby={describedBy('repoUrl', true)}
-          className={`${inputClass} font-mono`}
-        />
-      </Field>
-
-      <Field
+      <TokenField
         id={id('token')}
-        label="Token de GitHub"
+        value={values}
+        onChange={setToken}
+        tokens={tokens}
+        autoSelect
         error={errors.token}
         hint={
           <>
-            Token <i>fine-grained</i> solo para este repo, con permiso{' '}
+            Token <i>fine-grained</i> con acceso a este repo y permiso{' '}
             <span className="text-zinc-300">Contents: lectura y escritura</span>. Se guarda cifrado
             y no se vuelve a mostrar.{' '}
             <a
-              href={TOKEN_URL}
+              href={NEW_TOKEN_URL}
               target="_blank"
               rel="noreferrer"
               className="text-emerald-400 underline underline-offset-2"
             >
               Crear token
             </a>
+            {tokens?.length === 0 && (
+              <>
+                . Si lo guardas en{' '}
+                <a href="#/github" className="text-emerald-400 underline underline-offset-2">
+                  Tokens de GitHub
+                </a>
+                , eliges los repos de una lista.
+              </>
+            )}
           </>
         }
-      >
-        <input
-          id={id('token')}
-          type="password"
-          value={values.token}
-          onChange={(e) => set('token')(e.target.value)}
-          autoComplete="off"
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
-          enterKeyHint="next"
-          placeholder="github_pat_…"
-          aria-invalid={errors.token ? true : undefined}
-          aria-describedby={describedBy('token', true)}
-          className={`${inputClass} font-mono`}
-        />
-      </Field>
+      />
+
+      <RepoField
+        id={id('repoUrl')}
+        value={values.repoUrl}
+        onChange={set('repoUrl')}
+        tokenId={values.tokenId}
+        error={errors.repoUrl}
+        hint="Link HTTPS del repo. El repo puede estar vacío."
+      />
 
       <Field
         id={id('repoRole')}
@@ -308,6 +273,9 @@ export function NewProjectForm(props: {
             errors={errors}
             id={(field) => extraId(index, field)}
             set={(field) => setExtra(index, field)}
+            tokens={tokens}
+            mainTokenId={values.tokenId}
+            onToken={(choice) => setExtraToken(index, choice)}
             onRemove={() => removeExtra(index)}
           />
         ))}
@@ -405,13 +373,17 @@ export function NewProjectForm(props: {
   );
 }
 
-/** One extra repo of the new project: link, folder, role and (optionally) its own token. */
+/** One extra repo of the new project: token (optional), link, folder and role. */
 function ExtraRepoFields(props: {
   index: number;
   repo: ExtraRepoValues;
   errors: FieldErrors;
   id: (field: keyof ExtraRepoValues) => string;
   set: (field: keyof ExtraRepoValues) => (value: string) => void;
+  tokens: GithubTokenDto[] | null;
+  /** The first repo's saved token: its repos are offered while this one brings no token. */
+  mainTokenId: string;
+  onToken: (choice: TokenChoice) => void;
   onRemove: () => void;
 }) {
   const { repo, errors, id, set, index } = props;
@@ -430,23 +402,22 @@ function ExtraRepoFields(props: {
           Quitar
         </button>
       </div>
-      <Field id={id('repoUrl')} label="Repo de GitHub" error={error('repoUrl')}>
-        <input
-          id={id('repoUrl')}
-          type="url"
-          inputMode="url"
-          value={repo.repoUrl}
-          onChange={(e) => set('repoUrl')(e.target.value)}
-          autoComplete="off"
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
-          placeholder="https://github.com/usuario/web"
-          aria-invalid={error('repoUrl') ? true : undefined}
-          aria-describedby={error('repoUrl') ? `${id('repoUrl')}-error` : undefined}
-          className={`${inputClass} font-mono`}
-        />
-      </Field>
+      <TokenField
+        id={id('token')}
+        value={repo}
+        onChange={props.onToken}
+        tokens={props.tokens}
+        none="El del primer repo"
+        error={error('token')}
+        hint="Vacío: se usa el token del primer repo, si también tiene permiso en este."
+      />
+      <RepoField
+        id={id('repoUrl')}
+        value={repo.repoUrl}
+        onChange={set('repoUrl')}
+        tokenId={repo.tokenId || (repo.token === '' ? props.mainTokenId : '')}
+        error={error('repoUrl')}
+      />
       <div className="grid gap-4 sm:grid-cols-2">
         <Field
           id={id('folder')}
@@ -474,28 +445,6 @@ function ExtraRepoFields(props: {
           <RoleSelect id={id('role')} value={repo.role} onChange={(role) => set('role')(role)} />
         </Field>
       </div>
-      <Field
-        id={id('token')}
-        label="Token de GitHub"
-        optional
-        error={error('token')}
-        hint="Vacío: se usa el token del primer repo, si también tiene permiso en este."
-      >
-        <input
-          id={id('token')}
-          type="password"
-          value={repo.token}
-          onChange={(e) => set('token')(e.target.value)}
-          autoComplete="off"
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
-          placeholder="github_pat_…"
-          aria-invalid={error('token') ? true : undefined}
-          aria-describedby={describedBy('token')}
-          className={`${inputClass} font-mono`}
-        />
-      </Field>
     </div>
   );
 }

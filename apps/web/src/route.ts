@@ -14,7 +14,9 @@ export type Route =
   /** #/users: the people with access, for admins (F11-01). */
   | { name: 'users' }
   /** #/connectors: the person's own MCP connectors (F12). */
-  | { name: 'connectors' };
+  | { name: 'connectors' }
+  /** #/github: the person's saved GitHub tokens (F16). */
+  | { name: 'github' };
 
 export const AGENTS_TABS = ['agents', 'orchestrations'] as const;
 export type AgentsTab = (typeof AGENTS_TABS)[number];
@@ -27,6 +29,7 @@ export function parseRoute(hash: string): Route {
   if (parts[0] === 'new' && parts.length === 1) return { name: 'new' };
   if (parts[0] === 'users' && parts.length === 1) return { name: 'users' };
   if (parts[0] === 'connectors' && parts.length === 1) return { name: 'connectors' };
+  if (parts[0] === 'github' && parts.length === 1) return { name: 'github' };
   if (parts[0] === 'agents') {
     return { name: 'agents', tab: parts[1] === 'orchestrations' ? 'orchestrations' : 'agents' };
   }
@@ -55,6 +58,7 @@ export function routeHash(route: Route): string {
   if (route.name === 'new') return '#/new';
   if (route.name === 'users') return '#/users';
   if (route.name === 'connectors') return '#/connectors';
+  if (route.name === 'github') return '#/github';
   if (route.name === 'edit') return `#/p/${encodeURIComponent(route.projectId)}/edit`;
   if (route.name === 'agents')
     return route.tab === 'agents' ? '#/agents' : '#/agents/orchestrations';

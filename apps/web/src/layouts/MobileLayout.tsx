@@ -17,6 +17,7 @@ import { canManage, ProjectMembers } from '../components/ProjectMembers.js';
 import { SpecPanel } from '../components/SpecPanel.js';
 import { UsagePanel } from '../components/UsagePanel.js';
 import { UserBadge, UsersOrNothing } from '../components/UsersPage.js';
+import { GithubPage } from '../components/GithubPage.js';
 import { ConnectorsPage } from '../components/ConnectorsPage.js';
 import type { ProjectTab } from '../route.js';
 import { selectedProject } from './selected.js';
@@ -90,10 +91,20 @@ export function MobileLayout(props: LayoutProps) {
         </main>
         <div className="pb-safe border-t border-zinc-800 px-4 pt-3">
           <UsagePanel status={props.status} className="mb-4" />
-          <NewProjectButton
-            className="mb-3 w-full py-3"
-            onClick={() => props.navigate({ name: 'new' })}
-          />
+          <div className="mb-3 flex gap-2">
+            <NewProjectButton
+              className="min-w-0 flex-1 py-3"
+              onClick={() => props.navigate({ name: 'new' })}
+            />
+            <button
+              type="button"
+              onClick={() => props.navigate({ name: 'github' })}
+              className="flex shrink-0 items-center gap-2 rounded-xl px-4 text-sm text-zinc-300 ring-1 ring-zinc-800 active:bg-zinc-900"
+            >
+              <Icon name="key" className="size-4 text-zinc-500" />
+              Tokens
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -142,6 +153,27 @@ export function MobileLayout(props: LayoutProps) {
         </header>
         <main className="pb-safe min-h-0 flex-1">
           <ConnectorsPage user={props.user} />
+        </main>
+      </div>
+    );
+  }
+
+  if (route.name === 'github') {
+    return (
+      <div className="flex h-full flex-col">
+        <header className="pt-safe flex items-center gap-1 border-b border-zinc-800 pr-4 pl-1">
+          <button
+            type="button"
+            onClick={back}
+            aria-label="Volver a proyectos"
+            className="grid size-11 shrink-0 place-items-center rounded-xl text-zinc-300 active:bg-zinc-900"
+          >
+            <Icon name="back" />
+          </button>
+          <h1 className="flex h-14 items-center font-semibold">Tokens de GitHub</h1>
+        </header>
+        <main className="pb-safe min-h-0 flex-1">
+          <GithubPage />
         </main>
       </div>
     );

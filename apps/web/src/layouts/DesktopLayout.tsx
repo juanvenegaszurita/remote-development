@@ -18,6 +18,7 @@ import { canManage, ProjectMembers } from '../components/ProjectMembers.js';
 import { FilesPanel, filesRoute } from '../components/FilesPanel.js';
 import { PreviewPanel } from '../components/PreviewPanel.js';
 import { SpecPanel } from '../components/SpecPanel.js';
+import { GithubPage } from '../components/GithubPage.js';
 import { ConnectorsPage } from '../components/ConnectorsPage.js';
 import { UsagePanel } from '../components/UsagePanel.js';
 import { UserBadge, UsersOrNothing } from '../components/UsersPage.js';
@@ -35,7 +36,8 @@ export function DesktopLayout(props: LayoutProps) {
   const grid = useRef<HTMLDivElement>(null);
   const [columns, setColumns] = useColumns();
   const { name } = props.route;
-  const fullPage = name === 'agents' || name === 'users' || name === 'connectors';
+  const fullPage =
+    name === 'agents' || name === 'users' || name === 'connectors' || name === 'github';
   // Forms and notices live in the chat's column: it opens for them, whatever was saved.
   const chatNeeded = !fullPage && (name !== 'project' || project?.status !== 'ready');
   const minimized = minimizedNow(columns, chatNeeded);
@@ -97,7 +99,9 @@ export function DesktopLayout(props: LayoutProps) {
                   ? 'Personas'
                   : props.route.name === 'connectors'
                     ? 'Conectores'
-                    : 'Ningún proyecto abierto'}
+                    : props.route.name === 'github'
+                      ? 'Tokens de GitHub'
+                      : 'Ningún proyecto abierto'}
           </span>
         )}
         <div className="flex shrink-0 items-center gap-2">
@@ -171,6 +175,15 @@ export function DesktopLayout(props: LayoutProps) {
               <Icon name="plug" className="size-4 text-zinc-500" />
               Conectores
             </button>
+            <button
+              type="button"
+              onClick={() => props.navigate({ name: 'github' })}
+              aria-current={props.route.name === 'github' ? 'page' : undefined}
+              className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-900 aria-[current=page]:bg-zinc-900 aria-[current=page]:text-zinc-100"
+            >
+              <Icon name="key" className="size-4 text-zinc-500" />
+              Tokens de GitHub
+            </button>
             {props.user.role === 'admin' && (
               <button
                 type="button"
@@ -206,6 +219,10 @@ export function DesktopLayout(props: LayoutProps) {
       ) : props.route.name === 'connectors' ? (
         <main className="col-span-2 min-h-0">
           <ConnectorsPage user={props.user} />
+        </main>
+      ) : props.route.name === 'github' ? (
+        <main className="col-span-2 min-h-0">
+          <GithubPage />
         </main>
       ) : (
         <>

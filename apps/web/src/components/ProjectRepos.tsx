@@ -10,7 +10,11 @@ import {
 import { z } from 'zod';
 import { api, ApiError } from '../api.js';
 import { ConfirmDialog } from './ConfirmDialog.js';
-import { Field, inputClass, RoleSelect, roleLabels } from './NewProjectForm.js';
+import { useGithubTokens } from '../hooks/useGithub.js';
+import { tokenInput } from '../newProject.js';
+import { Field, inputClass } from './Field.js';
+import { RepoField, TokenField } from './GithubFields.js';
+import { RoleSelect, roleLabels } from './NewProjectForm.js';
 import { repoLabel } from './ProjectList.js';
 
 const MAX_EXTRA_REPOS = 5;
@@ -292,12 +296,14 @@ function EditRepoForm(props: { project: ProjectDto; repo: ProjectRepoDto; onSave
 
 function AddRepoForm(props: { project: ProjectDto; onAdded: () => void; onCancel: () => void }) {
   const uid = useId();
+  const tokens = useGithubTokens();
   const id = (field: string) => `${uid}-${field}`;
   const [values, setValues] = useState({
     repoUrl: '',
     folder: '',
     role: 'other' as RepoRole,
     token: '',
+    tokenId: '',
     previewBranch: 'preview',
     coolifyAppUuid: '',
   });
@@ -317,7 +323,7 @@ function AddRepoForm(props: { project: ProjectDto; onAdded: () => void; onCancel
       role: values.role,
       previewBranch: values.previewBranch,
       ...(values.folder.trim() === '' ? {} : { folder: values.folder }),
-      ...(values.token.trim() === '' ? {} : { token: values.token }),
+      ...tokenInput(values),
       ...(values.coolifyAppUuid.trim() === '' ? {} : { coolifyAppUuid: values.coolifyAppUuid }),
     };
     const checked = addRepoInputSchema.safeParse(input);
@@ -345,22 +351,28 @@ function AddRepoForm(props: { project: ProjectDto; onAdded: () => void; onCancel
       aria-label="Agregar repo"
       className="space-y-4 rounded-xl p-3 ring-1 ring-zinc-700"
     >
-      <Field id={id('repoUrl')} label="Repo de GitHub" error={errors['repoUrl']}>
-        <input
-          id={id('repoUrl')}
-          type="url"
-          inputMode="url"
-          value={values.repoUrl}
-          onChange={(e) => set('repoUrl')(e.target.value)}
-          autoComplete="off"
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
-          placeholder="https://github.com/usuario/web"
-          aria-invalid={invalid('repoUrl')}
-          className={`${inputClass} font-mono`}
-        />
-      </Field>
+      <TokenField
+        id={id('token')}
+        value={values}
+        onChange={(choice) => {
+          setValues((v) => ({ ...v, ...choice }));
+          setErrors((e) =>
+            Object.fromEntries(Object.entries(e).filter(([key]) => key !== 'token')),
+          );
+        }}
+        tokens={tokens}
+        none="El del repo principal"
+        autoSelect
+        error={errors['token']}
+        hint="Vacío: se usa el del repo principal, si también tiene permiso de escritura en este."
+      />
+      <RepoField
+        id={id('repoUrl')}
+        value={values.repoUrl}
+        onChange={set('repoUrl')}
+        tokenId={values.tokenId}
+        error={errors['repoUrl']}
+      />
       <div className="grid gap-4 sm:grid-cols-2">
         <Field
           id={id('folder')}
@@ -385,26 +397,6 @@ function AddRepoForm(props: { project: ProjectDto; onAdded: () => void; onCancel
           <RoleSelect id={id('role')} value={values.role} onChange={(role) => set('role')(role)} />
         </Field>
       </div>
-      <Field
-        id={id('token')}
-        label="Token de GitHub"
-        optional
-        error={errors['token']}
-        hint="Vacío: se usa el del repo principal, si también tiene permiso de escritura en este."
-      >
-        <input
-          id={id('token')}
-          type="password"
-          value={values.token}
-          onChange={(e) => set('token')(e.target.value)}
-          autoComplete="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          placeholder="github_pat_…"
-          aria-invalid={invalid('token')}
-          className={`${inputClass} font-mono`}
-        />
-      </Field>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field id={id('previewBranch')} label="Rama de preview" error={errors['previewBranch']}>
           <input

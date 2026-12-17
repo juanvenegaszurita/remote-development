@@ -12,7 +12,7 @@ import {
 import { z } from 'zod';
 import { api, ApiError } from '../api.js';
 import { ConfirmDialog } from './ConfirmDialog.js';
-import { inputClass } from './NewProjectForm.js';
+import { inputClass } from './Field.js';
 
 export const templateLabels: Record<ConnectorTemplate, string> = {
   jira: 'Jira',

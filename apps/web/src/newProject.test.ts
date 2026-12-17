@@ -58,6 +58,7 @@ describe('new project form', () => {
           folder: 'manual',
           role: 'other',
           token: 'github_pat_9876543210abcdefghij',
+          tokenId: '',
         },
       ],
     });

@@ -10,7 +10,7 @@ import { api, ApiError } from '../api.js';
 import { openSession } from '../projectEvents.js';
 import { Icon } from './Icon.js';
 import { MermaidDiagram } from './MermaidDiagram.js';
-import { inputClass } from './NewProjectForm.js';
+import { inputClass } from './Field.js';
 import { useOrchestrations } from './OrchestrationsPanel.js';
 
 export const RUN_POLL_MS = 2000;

@@ -2,7 +2,7 @@ import { useEffect, useId, useState, type FormEvent } from 'react';
 import { projectMemberDtoSchema, type ProjectDto, type ProjectMemberDto } from '@devpod/shared';
 import { z } from 'zod';
 import { api, ApiError } from '../api.js';
-import { inputClass } from './NewProjectForm.js';
+import { inputClass } from './Field.js';
 import { UserBadge } from './UsersPage.js';
 
 const message = (error: unknown, fallback: string) =>

@@ -11,15 +11,19 @@ export interface ExtraRepoValues {
   /** Empty: the server names it after the repo. */
   folder: string;
   role: RepoRole;
-  /** Empty: the principal's token is reused. */
+  /** Empty, as tokenId: the principal's token is reused. */
   token: string;
+  /** A saved token (F16); empty: `token`. */
+  tokenId: string;
 }
 
 /** What the form holds: plain strings, as typed. */
 export interface NewProjectValues {
   name: string;
-  repoUrl: string;
+  /** A saved token (F16); empty: `token`. */
+  tokenId: string;
   token: string;
+  repoUrl: string;
   coolifyAppUuid: string;
   previewBranch: string;
   workflowMode: WorkflowMode;
@@ -33,8 +37,9 @@ export type FieldErrors = Partial<Record<string, string>>;
 
 export const emptyNewProject: NewProjectValues = {
   name: '',
-  repoUrl: '',
+  tokenId: '',
   token: '',
+  repoUrl: '',
   coolifyAppUuid: '',
   previewBranch: 'preview',
   workflowMode: 'chat',
@@ -47,6 +52,7 @@ export const emptyExtraRepo: ExtraRepoValues = {
   folder: '',
   role: 'other',
   token: '',
+  tokenId: '',
 };
 
 const FIELDS = new Set<string>(Object.keys(emptyNewProject).filter((key) => key !== 'repos'));
@@ -56,6 +62,17 @@ const EXTRA_FIELD = /^repos\.\d+\.(repoUrl|folder|role|token)$/;
 export const isField = (value: string | undefined): value is string =>
   value !== undefined && (FIELDS.has(value) || EXTRA_FIELD.test(value));
 
+/** The saved token, or the pasted one, or neither. */
+export const tokenInput = (value: {
+  token: string;
+  tokenId: string;
+}): { tokenId: string } | { token: string } | Record<string, never> =>
+  value.tokenId !== ''
+    ? { tokenId: value.tokenId }
+    : value.token.trim() !== ''
+      ? { token: value.token }
+      : {};
+
 /** Same rules as the server (shared schema); empty optional fields are left out. */
 export function validateNewProject(
   values: NewProjectValues,
@@ -64,12 +81,12 @@ export function validateNewProject(
     repoUrl: repo.repoUrl,
     role: repo.role,
     ...(repo.folder.trim() === '' ? {} : { folder: repo.folder }),
-    ...(repo.token.trim() === '' ? {} : { token: repo.token }),
+    ...tokenInput(repo),
   }));
   const candidate: CreateProjectInput = {
     name: values.name,
     repoUrl: values.repoUrl,
-    token: values.token,
+    ...tokenInput(values),
     workflowMode: values.workflowMode,
     ...(values.repoRole === 'other' ? {} : { repoRole: values.repoRole }),
     ...(repos.length === 0 ? {} : { repos }),

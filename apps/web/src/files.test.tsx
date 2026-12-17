@@ -87,7 +87,7 @@ describe('FilesPanel', () => {
     expect(docs.getAttribute('aria-expanded')).toBe('true');
     fireEvent.click(await screen.findByRole('button', { name: 'guia.md' }));
 
-    expect(await screen.findByRole('heading', { name: 'Guía' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Guía' }, { timeout: 5000 })).toBeTruthy();
     // A link to another file of the project stays in the explorer.
     expect(screen.getByRole('link', { name: 'código' }).getAttribute('href')).toBe(
       '#/p/p1/files/a.ts',

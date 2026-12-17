@@ -41,6 +41,7 @@ describe('projectChanges', () => {
     expect(values).toEqual({
       name: 'Tienda',
       token: '',
+      tokenId: '',
       coolifyAppUuid: 'app1',
       previewBranch: 'preview',
       workflowMode: 'chat',
@@ -96,7 +97,7 @@ describe('EditProjectForm', () => {
     fireEvent.change(screen.getByLabelText(/App de Coolify/), { target: { value: 'app2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(saved));
-    const [url, init] = fetch.mock.calls[0] ?? [];
+    const [url, init] = fetch.mock.calls.find(([, options]) => options?.method !== 'GET') ?? [];
     expect(url).toBe('/api/projects/p1');
     expect(init?.method).toBe('PATCH');
     expect(JSON.parse(String(init?.body))).toEqual({
@@ -135,7 +136,7 @@ describe('EditProjectForm', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     expect(screen.getByRole('alert').textContent).toBe('No hay cambios que guardar.');
-    expect(fetch).not.toHaveBeenCalled();
+    expect(fetch.mock.calls.filter(([, options]) => options?.method !== 'GET')).toEqual([]);
   });
 
   it('the edit button shows only for ready projects', () => {
@@ -214,7 +215,7 @@ describe('ProjectRepos', () => {
     });
     fireEvent.click(screen.getByText('Agregar y clonar'));
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
-    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    const [url, init] = fetchMock.mock.calls.find(([, options]) => options?.method !== 'GET') ?? [];
     expect(url).toBe('/api/projects/p1/repos');
     expect(init?.method).toBe('POST');
     expect(JSON.parse(String(init?.body))).toEqual({
