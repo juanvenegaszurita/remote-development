@@ -49,6 +49,7 @@ const layout = (route: Route = { name: 'project', projectId: 'p1', tab: 'chat' }
     onProjectUpdated={() => undefined}
     removeFailedProject={() => Promise.resolve()}
     archiveProject={() => Promise.resolve()}
+    deleteProject={() => Promise.resolve()}
     route={route}
     navigate={() => undefined}
     onLogout={undefined}

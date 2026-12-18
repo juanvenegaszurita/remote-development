@@ -3,14 +3,15 @@ import { MAIN_REPO_ID, type ProjectRepoDto, type RepoRole, type RepoStatus } fro
 import type { Vault } from '../credentials/vault.js';
 
 /**
- * The repos of a project (F5): the principal lives in `projects` (folder = the project
- * folder) and the others in `project_repos` (folder = <project folder>/<slug>).
+ * The repos of a project (F5): the first one lives in `projects` and the others in
+ * `project_repos`. Every repo has a folder inside the project folder (F18); only a project
+ * with a single repo keeps it at the project folder itself (path '').
  */
 export interface WorkspaceRepo {
   /** MAIN_REPO_ID for the principal. */
   id: string;
   principal: boolean;
-  /** Folder relative to the project folder: '' for the principal. */
+  /** Folder relative to the project folder: '' only for the repo of a one-repo project. */
   path: string;
   repoUrl: string;
   role: RepoRole;
@@ -24,6 +25,7 @@ export interface WorkspaceRepo {
 
 interface PrincipalRow {
   id: string;
+  principal_folder: string | null;
   repo_url: string;
   repo_role: RepoRole;
   preview_branch: string;
@@ -76,7 +78,7 @@ function principalOf(row: PrincipalRow): WorkspaceRepo {
   return {
     id: MAIN_REPO_ID,
     principal: true,
-    path: '',
+    path: row.principal_folder ?? '',
     repoUrl: row.repo_url,
     role: row.repo_role,
     previewBranch: row.preview_branch,
@@ -120,8 +122,8 @@ export type RepoStore = ReturnType<typeof createRepoStore>;
 
 export function createRepoStore(db: Database, vault?: Vault) {
   const principal = db.prepare<[string], PrincipalRow>(
-    `SELECT id, repo_url, repo_role, preview_branch, coolify_app_uuid, base_commit, status,
-            status_detail FROM projects WHERE id = ?`,
+    `SELECT id, principal_folder, repo_url, repo_role, preview_branch, coolify_app_uuid,
+            base_commit, status, status_detail FROM projects WHERE id = ?`,
   );
   const secondaries = db.prepare<[string], RepoRow>(
     `SELECT ${REPO_COLUMNS} FROM project_repos
@@ -155,6 +157,9 @@ export function createRepoStore(db: Database, vault?: Vault) {
      VALUES (@id, @projectId, @slug, @role, @repoUrl, @previewBranch, @coolifyAppUuid,
        @ciphertext, @iv, @authTag, @keyVersion,
        (SELECT id FROM github_tokens WHERE id = @githubTokenId))`,
+  );
+  const setPrincipalFolder = db.prepare<[string | null, string]>(
+    'UPDATE projects SET principal_folder = ? WHERE id = ?',
   );
   const setPrincipalBase = db.prepare<[string | null, string]>(
     'UPDATE projects SET base_commit = ? WHERE id = ?',
@@ -271,6 +276,11 @@ export function createRepoStore(db: Database, vault?: Vault) {
         keyVersion: secret.keyVersion,
         githubTokenId: repo.githubTokenId ?? null,
       });
+    },
+
+    /** Where the first repo lives in the project folder (null: it is the project folder). */
+    setPrincipalFolder(projectId: string, folder: string | null): void {
+      setPrincipalFolder.run(folder, projectId);
     },
 
     setBase(projectId: string, repoId: string, commit: string | null): void {

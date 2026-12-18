@@ -1,5 +1,6 @@
 import { AgentsPage } from '../components/AgentsPage.js';
 import { ArchiveButton } from '../components/ArchiveButton.js';
+import { DeleteProjectButton } from '../components/DeleteProjectButton.js';
 import { ChangesPanel } from '../components/ChangesPanel.js';
 import { ChatPanel } from '../components/ChatPanel.js';
 import { EditProjectButton, EditProjectForm } from '../components/EditProjectForm.js';
@@ -299,6 +300,14 @@ export function MobileLayout(props: LayoutProps) {
             key={project.id}
             project={project}
             onArchive={props.archiveProject}
+            className="grid size-11 shrink-0 place-items-center rounded-xl text-zinc-400 active:bg-zinc-900"
+          />
+        )}
+        {project && (
+          <DeleteProjectButton
+            key={`d-${project.id}`}
+            project={project}
+            onDelete={props.deleteProject}
             className="-mr-2 grid size-11 shrink-0 place-items-center rounded-xl text-zinc-400 active:bg-zinc-900"
           />
         )}

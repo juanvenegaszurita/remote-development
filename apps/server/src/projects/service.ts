@@ -13,7 +13,7 @@ import type { BootstrapInput, BootstrapResult, GitAuthor } from './bootstrap.js'
 import { PathError, slugify, type ProjectPaths } from './paths.js';
 import { createRepoStore, repoDto, type WorkspaceRepo } from './repos.js';
 import { checkFolder, createWorkspace, RepoError, type Workspace } from './repoService.js';
-import { folderFromRepoUrl } from './workspace.js';
+import { folderFromRepoUrl, pickPrincipalFolder } from './workspace.js';
 
 export type ProjectErrorCode =
   | 'invalid_name'
@@ -24,7 +24,8 @@ export type ProjectErrorCode =
   | 'project_not_failed'
   | 'project_creating'
   | 'project_busy'
-  | 'name_taken';
+  | 'name_taken'
+  | 'confirm_mismatch';
 
 /**
  * An error about one field of a form, possibly nested (repos.1.token): the route answers
@@ -61,13 +62,29 @@ export interface ProjectServiceDeps {
   author: GitAuthor;
   onBootstrapError?: (projectId: string, error: unknown) => void;
   /** Turns and git jobs of each project: a busy project is not archived. */
-  queue?: Pick<TurnQueue, 'isBusy' | 'waiting'>;
+  queue?: Pick<TurnQueue, 'isBusy' | 'waiting'> & Partial<Pick<TurnQueue, 'enqueue'>>;
   /** After archiving: close the project's chats. */
   onArchived?: (projectId: string) => void;
+  /**
+   * Deleting a project (purge): what lives outside the database and the project folder (the
+   * history Claude keeps, the deploy status). Runs after the folders are gone; a failure here
+   * is reported with `onCleanupError` and does not stop the delete.
+   */
+  onPurge?: (info: PurgeInfo) => Promise<void>;
+  onCleanupError?: (projectId: string, error: unknown) => void;
   /** After an edit (the server restarts the deploy status if the Coolify app changed). */
   onUpdated?: (before: ProjectDto, after: ProjectDto) => void;
   /** Clones the extra repos of a new project and keeps the workspace files (F5). */
   workspace?: Workspace;
+}
+
+export interface PurgeInfo {
+  projectId: string;
+  slug: string;
+  /** Every repo of the project, the first one included. */
+  repoIds: string[];
+  /** `claude_session_id` of the project's chats. */
+  claudeSessionIds: string[];
 }
 
 export interface CreatedProject {
@@ -92,6 +109,14 @@ export interface ProjectService {
    * taken (there is no restore yet). Refused while a turn or a git job runs or waits.
    */
   archive(id: string): void;
+  /**
+   * Deletes a project for good, with everything that belongs to it: its folder and the repos
+   * in it, the trash, chats, history, runs, tokens and shares, and what Claude keeps of its
+   * conversations. The name is free afterwards. GitHub and Coolify are not touched. `confirm`
+   * must be the project's name. Refused while it is being created or while a turn or a git job
+   * runs; it waits its turn in the project's queue, so none starts meanwhile.
+   */
+  purge(id: string, confirm: string): Promise<void>;
   /** DELETE /api/projects/:id: removeFailed for a failed project, archive for a ready one. */
   remove(id: string): Promise<void>;
   /**
@@ -172,14 +197,18 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
   );
   const insertProject = db.prepare(
     `INSERT INTO projects (id, slug, name, repo_url, preview_branch, coolify_app_uuid, workflow_mode,
-       repo_role)
+       repo_role, principal_folder)
      VALUES (@id, @slug, @name, @repoUrl, @previewBranch, @coolifyAppUuid, @workflowMode,
-       @repoRole)`,
+       @repoRole, @principalFolder)`,
   );
   const insertCredential = db.prepare(
     `INSERT INTO credentials (id, project_id, ciphertext, iv, auth_tag, key_version,
        github_token_id)
      VALUES (?, ?, ?, ?, ?, ?, (SELECT id FROM github_tokens WHERE id = ?))`,
+  );
+  const deleteAnyProject = db.prepare<[string]>('DELETE FROM projects WHERE id = ?');
+  const claudeSessionsOf = db.prepare<[string], { claude_session_id: string }>(
+    'SELECT claude_session_id FROM sessions WHERE project_id = ? AND claude_session_id IS NOT NULL',
   );
   const deleteProject = db.prepare<[string]>(
     "DELETE FROM projects WHERE id = ? AND status = 'error'",
@@ -321,6 +350,46 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
       return after;
     },
 
+    async purge(id, confirm) {
+      const check = () => {
+        const project = selectOne.get(id);
+        if (!project) throw new ProjectError('project_not_found', 'project not found');
+        if (project.status === 'creating') {
+          throw new ProjectError('project_creating', 'the project is still being created');
+        }
+        return project;
+      };
+      const first = check();
+      if (confirm.trim() !== first.name.trim()) {
+        throw new ProjectError('confirm_mismatch', 'the confirmation is not the project name');
+      }
+      assertIdle(id);
+
+      const job = async (): Promise<void> => {
+        const project = check();
+        const info: PurgeInfo = {
+          projectId: id,
+          slug: project.slug,
+          repoIds: repoStore.list(id).map((repo) => repo.id),
+          claudeSessionIds: claudeSessionsOf.all(id).map((row) => row.claude_session_id),
+        };
+        // Folders first: if one cannot be removed the project stays and the delete can be
+        // retried. rm removes a symlink itself, never its target.
+        await rm(paths.projectDir(project.slug), { recursive: true, force: true });
+        await rm(paths.trashDir(project.slug), { recursive: true, force: true });
+        try {
+          await deps.onPurge?.(info);
+        } catch (error) {
+          deps.onCleanupError?.(id, error);
+        }
+        // Chats, messages, runs, history, repos, tokens and shares go with the row (cascade).
+        deleteAnyProject.run(id);
+        deps.onArchived?.(id);
+      };
+      if (deps.queue?.enqueue) await deps.queue.enqueue(id, job).promise;
+      else await job();
+    },
+
     async removeFailed(id) {
       const project = selectOne.get(id);
       if (!project || project.status === 'archived') {
@@ -425,6 +494,15 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
         });
       }
 
+      // With extra repos the project is a folder of repos side by side (F18): the first one
+      // gets a folder too. A project with one repo keeps it at the project folder.
+      const principalFolder =
+        extras.length > 0
+          ? pickPrincipalFolder(
+              repo.cloneUrl,
+              extras.map((e) => e.folder),
+            )
+          : null;
       const id = randomUUID();
       const secret = vault.encrypt(main.token, id);
       try {
@@ -438,6 +516,7 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
             coolifyAppUuid: input.coolifyAppUuid ?? null,
             workflowMode: input.workflowMode,
             repoRole: input.repoRole,
+            principalFolder,
           });
           for (const extra of extras) {
             repoStore.insert({
@@ -481,10 +560,11 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
         projectName: input.name,
         author,
         workflowMode: input.workflowMode,
+        ...(principalFolder !== null ? { folder: principalFolder } : {}),
       }).then(
         async (result) => {
           setBase.run(result.headCommit, id);
-          // The extra repos clone after the principal (their folders live inside it). One
+          // The extra repos clone after the first repo, each in its own folder. One
           // that fails stays in error; the project is ready anyway and can remove it.
           const pending = repoStore.list(id).filter((r) => !r.principal);
           if (pending.length > 0) {

@@ -167,6 +167,7 @@ export const ROUTE_POLICIES: Readonly<Record<string, RoutePolicy>> = {
   'POST /api/projects': 'user',
   'PATCH /api/projects/:id': manage,
   'DELETE /api/projects/:id': manage,
+  'POST /api/projects/:id/purge': manage,
   'POST /api/projects/:id/repos': manage,
   'PATCH /api/projects/:id/repos/:repoId': manage,
   'DELETE /api/projects/:id/repos/:repoId': manage,

@@ -82,6 +82,7 @@ beforeEach(async () => {
       return Promise.resolve({ project: created }) as never;
     },
     removeFailed: () => Promise.reject(new Error('not used')),
+    purge: () => Promise.reject(new Error('not used')),
     remove: () => Promise.reject(new Error('not used')),
     update: () => Promise.reject(new Error('not used')),
     archive: () => {

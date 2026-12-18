@@ -31,6 +31,7 @@ import { createOrchestrationEngine } from './orchestrations/engine.js';
 import { createProjectFiles } from './projects/files.js';
 import { createProjectPaths } from './projects/paths.js';
 import { createProjectService } from './projects/service.js';
+import { removeClaudeHistory } from './projects/cleanup.js';
 import { createRepoService } from './projects/repoService.js';
 import { createWorkflowEngine } from './workflows/engine.js';
 import { createGraphRebuilder } from './graphify/rebuild.js';
@@ -238,6 +239,19 @@ const app = buildApp({
     author: config.gitAuthor,
     queue,
     onArchived: (projectId) => sessions.broadcast(projectId, { type: 'project_archived' }),
+    onPurge: async (info) => {
+      for (const repoId of info.repoIds) deploy.forget(info.projectId, repoId);
+      const home = process.env['HOME'];
+      if (home) {
+        await removeClaudeHistory({
+          home,
+          projectDir: paths.projectDir(info.slug),
+          sessionIds: info.claudeSessionIds,
+        });
+      }
+    },
+    onCleanupError: (projectId, error) =>
+      app.log.error({ projectId, err: error }, 'project cleanup failed'),
     onUpdated: (before, after) => {
       if (before.coolifyAppUuid !== after.coolifyAppUuid) appChanged(after.id, MAIN_REPO_ID);
     },
@@ -245,6 +259,16 @@ const app = buildApp({
       app.log.error({ projectId, err: error }, 'project bootstrap failed'),
   }),
 });
+
+// Projects still in the layout of before F18 (extra repos inside the first one), or with a move a
+// restart cut short: converted in each project's queue slot, ahead of any turn.
+for (const projectId of repos.workspace.layoutCandidates()) {
+  void queue
+    .enqueue(projectId, () => repos.workspace.resume(projectId))
+    .promise.catch((error: unknown) =>
+      app.log.error({ projectId, err: error }, 'project layout conversion failed'),
+    );
+}
 
 await app.listen({ port: config.port, host: config.host });
 app.log.info({ access: auth.modes }, 'access layers on');

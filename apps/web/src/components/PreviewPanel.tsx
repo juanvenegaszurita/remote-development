@@ -39,13 +39,13 @@ export function PreviewPanel({ project }: { project: ProjectDto }) {
               .map((repo) => (
                 <section
                   key={repo.id}
-                  aria-label={`Preview de ${repo.principal ? 'principal' : `${repo.path}/`}`}
+                  aria-label={`Preview de ${repo.path === '' ? 'principal' : `${repo.path}/`}`}
                   className="flex flex-col gap-2"
                 >
                   <h3 className="flex items-center gap-2 text-sm text-zinc-400">
                     <Icon name="folder" className="size-4" />
                     <span className="font-mono text-zinc-200">
-                      {repo.principal ? 'principal' : `${repo.path}/`}
+                      {repo.path === '' ? 'principal' : `${repo.path}/`}
                     </span>
                     <Icon name="branch" className="size-3.5" />
                     <span className="font-mono">{repo.previewBranch}</span>

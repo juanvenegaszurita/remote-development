@@ -44,8 +44,8 @@ function fieldErrors(error: z.ZodError): Record<string, string> {
 }
 
 /**
- * The repos of the project (F5): the principal, which lives at the project folder, and the
- * extra ones, each in its folder. Extra repos are added, edited and removed here.
+ * The repos of the project (F5), each in its own folder side by side (F18). The first one
+ * cannot be removed; the extra ones are added, edited and removed here.
  */
 export function ProjectRepos(props: { project: ProjectDto; onChanged: () => void }) {
   const { project } = props;
@@ -120,8 +120,9 @@ function RepoRow(props: { project: ProjectDto; repo: ProjectRepoDto; onChanged: 
         <div className="min-w-0">
           <p className="truncate font-mono text-sm text-zinc-200">{repoLabel(repo.repoUrl)}</p>
           <p className="mt-0.5 text-xs text-zinc-500">
-            {repo.principal ? 'Principal · carpeta del proyecto' : `Carpeta ${repo.path}/`} ·{' '}
-            {roleLabels[repo.role]} · rama <span className="font-mono">{repo.previewBranch}</span>
+            {repo.path === '' ? 'Carpeta del proyecto' : `Carpeta ${repo.path}/`}
+            {repo.principal ? ' · primer repo' : ''} · {roleLabels[repo.role]} · rama{' '}
+            <span className="font-mono">{repo.previewBranch}</span>
             {repo.coolifyAppUuid && (
               <>
                 {' '}

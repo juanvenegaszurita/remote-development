@@ -16,6 +16,8 @@ Lo que se aprendió trabajando con Claude en este repo y no está en `docs/plan.
 - `api()` de la PWA siempre pasa `method` (`'GET'` por defecto): en los tests con `fetch` falso, se separan las peticiones con `method !== 'GET'`.
 - Cada ruta nueva del servidor necesita su regla en `ROUTE_POLICIES` (`apps/server/src/auth/access.ts`); sin ella el servidor no arranca.
 - Un modal que se abre dentro de un formulario usa `components/Modal.tsx` (portal) y su propio `<form>` debe hacer `event.stopPropagation()` en el submit.
+- Proyecto de varios repos (F18): la carpeta del proyecto no es un repo y cada repo vive en `<slug>/<carpeta>/`. Nunca asumas que el primer repo es la raíz: usa `WorkspaceRepo.path` (`''` solo en proyectos de un repo). Un proyecto de un repo pasa al nuevo esquema al agregarle el segundo (`workspace.convert`) y los del esquema anterior al arrancar (`workspace.resume`).
+- En el sandbox de Claude Code `npm install` falla al compilar `better-sqlite3`; con `npm install --ignore-scripts --cache <carpeta temporal>` basta (esa versión trae el binario). Después `git checkout package-lock.json`.
 - Test inestable conocido: en `apps/web/src/components.test.tsx`, «asks again while building and follows deploy_status» falla a veces con la máquina cargada; pasa al repetirlo.
 
 ## Probar en el navegador sin servicios reales
@@ -29,6 +31,7 @@ Lo que se aprendió trabajando con Claude en este repo y no está en `docs/plan.
 
 ## Pendiente
 
+- Fase 18 (repos a la misma altura): falta F18-07, convertir un proyecto real en el pod. Sin verificar con el CLI real: que Claude cargue `.claude/rules/devpod-workspace.md` y `CLAUDE.md` desde una carpeta sin git y que `--resume` siga la misma sesión tras convertir (el `cwd` no cambia, así que debería).
 - Fase 6 está en espera por decisión del usuario.
 - Fases 16 y 17 (tokens guardados, crear repos): falta la prueba con un token real de GitHub en el pod. Sin confirmar con GitHub: que crear repos con un token fine-grained exija «All repositories».
 - Se ofreció una fase de respaldos (backups) de la base y los proyectos; el usuario no respondió. No empezarla sin su visto bueno.

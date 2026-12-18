@@ -59,6 +59,7 @@ const messages: Record<ErrorCode, [number, string]> = {
     'Claude está trabajando en este proyecto (o se está publicando). Espera a que termine, o detén el turno, y vuelve a intentarlo.',
   ],
   name_taken: [409, 'Ya existe un proyecto con ese nombre.'],
+  confirm_mismatch: [400, 'Escribe el nombre del proyecto tal como está para confirmar.'],
   project_not_ready: [409, 'El proyecto no está listo.'],
   repo_missing: [404, 'No existe ese repo en el proyecto.'],
   repo_creating: [409, 'El repo todavía se está clonando. Espera a que termine.'],
@@ -86,6 +87,7 @@ const fields: Partial<Record<ErrorCode, string>> = {
   repo_duplicate: 'repoUrl',
   folder_invalid: 'folder',
   folder_taken: 'folder',
+  confirm_mismatch: 'confirm',
 };
 
 function sendError(reply: FastifyReply, code: ErrorCode, fieldOverride?: string): FastifyReply {
@@ -152,6 +154,18 @@ export function registerProjectRoutes(
       if (error instanceof GitHubError || error instanceof ProjectError) {
         return sendError(reply, error.code);
       }
+      throw error;
+    }
+  });
+
+  app.post<{ Params: { id: string } }>('/api/projects/:id/purge', async (request, reply) => {
+    const body = z.object({ confirm: z.string().max(200) }).safeParse(request.body);
+    if (!body.success) return sendError(reply, 'confirm_mismatch');
+    try {
+      await projects.purge(request.params.id, body.data.confirm);
+      return reply.code(204).send();
+    } catch (error) {
+      if (error instanceof ProjectError) return sendError(reply, error.code);
       throw error;
     }
   });

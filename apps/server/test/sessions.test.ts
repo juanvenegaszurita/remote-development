@@ -437,6 +437,7 @@ describe('session routes', () => {
     get: () => undefined,
     create: () => Promise.reject(new Error('x')),
     removeFailed: () => Promise.reject(new Error('x')),
+    purge: () => Promise.reject(new Error('not used')),
     remove: () => Promise.reject(new Error('x')),
     update: () => Promise.reject(new Error('not used')),
     archive: () => {

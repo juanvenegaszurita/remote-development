@@ -25,12 +25,20 @@ import {
 } from './bootstrap.js';
 import type { ProjectPaths } from './paths.js';
 import { createRepoStore, type RepoStore, type WorkspaceRepo } from './repos.js';
+import { interruptedMove, moveIntoFolder } from './layout.js';
 import {
-  ensureExcluded,
   folderFromRepoUrl,
   isReservedFolder,
+  pickPrincipalFolder,
+  removeLegacyWorkspaceFiles,
   writeWorkspaceFiles,
 } from './workspace.js';
+import {
+  hasSpecKit,
+  installSpecKit,
+  runSpecKit,
+  type SpecKitRunner,
+} from '../workflows/speckit.js';
 
 export type RepoErrorCode =
   | 'project_not_found'
@@ -62,6 +70,7 @@ interface ProjectRow {
   id: string;
   slug: string;
   name: string;
+  workflow_mode: ProjectDto['workflowMode'];
   status: ProjectDto['status'];
 }
 
@@ -73,6 +82,7 @@ export interface WorkspaceDeps {
   /** Clones an extra repo into its folder. Tests map the GitHub URL to a local remote. */
   clone?: CloneRunner;
   graphify?: GraphifyRunner;
+  specify?: SpecKitRunner;
   onError?: (error: unknown, context: string) => void;
 }
 
@@ -84,9 +94,10 @@ export function createWorkspace(deps: WorkspaceDeps) {
   const { db, vault, paths, author } = deps;
   const clone = deps.clone ?? cloneRepo;
   const graphify = deps.graphify ?? runGraphify;
+  const specify = deps.specify ?? runSpecKit;
   const store = createRepoStore(db, vault);
   const projectOf = db.prepare<[string], ProjectRow>(
-    'SELECT id, slug, name, status FROM projects WHERE id = ?',
+    'SELECT id, slug, name, workflow_mode, status FROM projects WHERE id = ?',
   );
 
   /** Clones one extra repo (status creating) and leaves it ready or in error. */
@@ -98,8 +109,6 @@ export function createWorkspace(deps: WorkspaceDeps) {
     try {
       token = store.token(projectId, repoId);
       const resolve = (relative: string) => paths.resolveInProject(project.slug, relative);
-      // Excluded before the clone, so the principal's git never sees the folder.
-      await ensureExcluded(resolve, [`/${repo.path}/`]);
       const dir = await resolve(repo.path);
       const { headCommit } = await clone({
         dir,
@@ -135,17 +144,101 @@ export function createWorkspace(deps: WorkspaceDeps) {
     if (options.graph !== false) await graphify(['update', '.'], paths.projectDir(project.slug));
   }
 
-  return { store, cloneExtra, refresh };
+  /**
+   * A project with one repo at its folder becomes a folder of repos side by side (F18): the
+   * repo moves to its own folder, what DevPod wrote in it for the old layout goes, and
+   * Graphify and Spec Kit are installed in the project folder. Idempotent. Runs in the
+   * project's queue slot: no turn or git job may touch the folder meanwhile.
+   */
+  async function convert(projectId: string): Promise<void> {
+    const project = projectOf.get(projectId);
+    if (!project || project.status !== 'ready') return;
+    const [first, ...others] = store.list(projectId);
+    if (!first || first.path !== '') return;
+    const folder = pickPrincipalFolder(
+      first.repoUrl,
+      others.map((repo) => repo.path),
+    );
+    // Only the repos already cloned inside the folder stay where they are. A repo that is
+    // still to be cloned has no folder yet, and an entry with its name belongs to the first repo.
+    const cloned = others.filter((repo) => repo.status === 'ready').map((repo) => repo.path);
+    const dir = paths.projectDir(project.slug);
+    // The folder is recorded first: a restart finishes the move instead of losing track.
+    store.setPrincipalFolder(projectId, folder);
+    await moveIntoFolder(dir, folder, cloned);
+    await finishConversion(project, folder, cloned);
+  }
+
+  /** What follows the move; also run for a move a restart interrupted. */
+  async function finishConversion(
+    project: ProjectRow,
+    folder: string,
+    extraFolders: readonly string[],
+  ): Promise<void> {
+    const inRepo = (relative: string) =>
+      paths.resolveInProject(project.slug, join(folder, relative));
+    await removeLegacyWorkspaceFiles(inRepo, extraFolders);
+    // The graph of the old layout lived in the repo's folder: it is rebuilt in the project's.
+    await rm(await inRepo('graphify-out'), { recursive: true, force: true });
+    await prepareFolder(project);
+    await refresh(project.id);
+  }
+
+  /** The Graphify skill, and Spec Kit in Spec-Driven projects, in the project folder. */
+  async function prepareFolder(project: ProjectRow): Promise<void> {
+    const dir = paths.projectDir(project.slug);
+    const resolve = (relative: string) => paths.resolveInProject(project.slug, relative);
+    await graphify(['install', '--project', '--platform', 'claude'], dir);
+    if (project.workflow_mode === 'spec' && !(await hasSpecKit(resolve))) {
+      await installSpecKit(dir, resolve, specify);
+    }
+  }
+
+  const needsLayoutCheck = db.prepare<[], { id: string }>(
+    `SELECT id FROM projects WHERE status = 'ready' AND (principal_folder IS NOT NULL OR id IN
+       (SELECT project_id FROM project_repos WHERE status != 'removed'))`,
+  );
+
+  /** Projects that may have layout work left: a move to finish or repos still nested. */
+  const layoutCandidates = (): string[] => needsLayoutCheck.all().map((row) => row.id);
+
+  /**
+   * At startup, in the project's queue slot: converts a project that still has the layout of
+   * before F18 (extra repos inside the first one) and finishes a move a restart interrupted.
+   */
+  async function resume(projectId: string): Promise<void> {
+    const project = projectOf.get(projectId);
+    if (!project || project.status !== 'ready') return;
+    const [first, ...others] = store.list(projectId);
+    if (!first) return;
+    if (first.path === '') {
+      if (others.length > 0) await convert(projectId);
+      return;
+    }
+    const dir = paths.projectDir(project.slug);
+    if ((await interruptedMove(dir)) !== first.path) return;
+    const cloned = others.filter((repo) => repo.status === 'ready').map((repo) => repo.path);
+    await moveIntoFolder(dir, first.path, cloned);
+    await finishConversion(project, first.path, cloned);
+  }
+
+  return { store, cloneExtra, refresh, convert, resume, layoutCandidates };
 }
 
 export type Workspace = ReturnType<typeof createWorkspace>;
 
 /** Checks a folder for a new extra repo; `taken` are the folders other repos use. */
-export function checkFolder(folder: string, projectDir: string, taken: readonly string[]): void {
+export function checkFolder(
+  folder: string,
+  projectDir: string | null,
+  taken: readonly string[],
+): void {
   if (folder === '' || isReservedFolder(folder)) {
     throw new RepoError('folder_invalid', 'reserved or empty folder name');
   }
-  if (taken.includes(folder) || existsSync(join(projectDir, folder))) {
+  // projectDir null: the project folder is still a repo, whose content moves into its own
+  // folder before the new repo is cloned, so nothing in it can be in the way.
+  if (taken.includes(folder) || (projectDir !== null && existsSync(join(projectDir, folder)))) {
     throw new RepoError('folder_taken', 'the folder already exists in the project');
   }
 }
@@ -167,7 +260,7 @@ export function createRepoService(deps: RepoServiceDeps) {
   const workspace = createWorkspace(deps);
   const { store } = workspace;
   const projectOf = db.prepare<[string], ProjectRow>(
-    'SELECT id, slug, name, status FROM projects WHERE id = ?',
+    'SELECT id, slug, name, workflow_mode, status FROM projects WHERE id = ?',
   );
 
   function readyProject(projectId: string): ProjectRow {
@@ -228,7 +321,7 @@ export function createRepoService(deps: RepoServiceDeps) {
       const project = readyProject(projectId);
       checkFolder(
         folder,
-        paths.projectDir(project.slug),
+        current[0]?.path === '' ? null : paths.projectDir(project.slug),
         current.map((r) => r.path),
       );
       const { token, tokenId } = resolveToken(deps.tokens, userId, input) ?? {
@@ -260,6 +353,7 @@ export function createRepoService(deps: RepoServiceDeps) {
         throw error;
       }
       inSlot(projectId, async () => {
+        await workspace.convert(projectId);
         await workspace.cloneExtra(projectId, id);
         await workspace.refresh(projectId);
       });

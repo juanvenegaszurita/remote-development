@@ -25,7 +25,7 @@ export function DeployChips({ project }: { project: ProjectDto }) {
           key={repo.id}
           projectId={project.id}
           repo={repo.id}
-          label={repo.principal ? 'principal' : `${repo.path}/`}
+          label={repo.path === '' ? 'principal' : `${repo.path}/`}
         />
       ))}
     </>

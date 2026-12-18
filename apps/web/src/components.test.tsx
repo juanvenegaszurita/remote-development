@@ -8,6 +8,7 @@ import { ToolCard } from './chat/ToolCard.js';
 import { ChatPanel } from './components/ChatPanel.js';
 import { ApiError } from './api.js';
 import { ArchiveButton } from './components/ArchiveButton.js';
+import { DeleteProjectButton } from './components/DeleteProjectButton.js';
 import { ChangesPanel } from './components/ChangesPanel.js';
 import { PublishButton } from './components/PublishButton.js';
 import { DeployChip } from './components/DeployStatus.js';
@@ -598,5 +599,56 @@ describe('ArchiveButton', () => {
       />,
     );
     expect(screen.queryByRole('button', { name: 'Archivar proyecto' })).toBeNull();
+  });
+});
+
+describe('DeleteProjectButton', () => {
+  const project: ProjectDto = {
+    id: 'p1',
+    slug: 'tienda',
+    name: 'Tienda',
+    repoUrl: 'https://github.com/acme/tienda.git',
+    previewBranch: 'preview',
+    coolifyAppUuid: null,
+    workflowMode: 'chat',
+    status: 'ready',
+    statusDetail: null,
+    createdAt: '',
+    repos: [],
+  };
+
+  it('only deletes after the name is typed, and says what stays outside', async () => {
+    const onDelete = vi.fn(() => Promise.resolve());
+    render(<DeleteProjectButton project={project} onDelete={onDelete} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Eliminar proyecto' }));
+    expect(screen.getByRole('alertdialog').textContent).toContain('No se puede deshacer');
+    expect(screen.getByRole('alertdialog').textContent).toContain('GitHub y las apps de Coolify');
+    const confirm = screen.getByRole('button', { name: 'Eliminar para siempre' });
+    expect((confirm as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(confirm);
+    expect(onDelete).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'tienda' } });
+    expect((confirm as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Tienda' } });
+    expect((confirm as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(onDelete).toHaveBeenCalledWith('p1', 'Tienda'));
+  });
+
+  it('shows the server error and keeps the dialog open', async () => {
+    const onDelete = vi.fn(() =>
+      Promise.reject(new ApiError(409, 'project_busy', 'Claude está trabajando.', null)),
+    );
+    render(<DeleteProjectButton project={project} onDelete={onDelete} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Eliminar proyecto' }));
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Tienda' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Eliminar para siempre' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Claude está trabajando.');
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
+  });
+
+  it('is not offered while the project is being created', () => {
+    render(<DeleteProjectButton project={{ ...project, status: 'creating' }} onDelete={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: 'Eliminar proyecto' })).toBeNull();
   });
 });

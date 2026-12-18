@@ -37,6 +37,7 @@ const projects: ProjectService = {
   get: () => undefined,
   create: () => Promise.reject(new Error('not used')),
   removeFailed: () => Promise.reject(new Error('not used')),
+  purge: () => Promise.reject(new Error('not used')),
   remove: () => Promise.reject(new Error('not used')),
   update: () => Promise.reject(new Error('not used')),
   archive: () => {

@@ -32,6 +32,7 @@ const projects: ProjectService = {
   get: () => undefined,
   create: () => Promise.reject(new Error('not used')),
   removeFailed: () => Promise.reject(new Error('not used')),
+  purge: () => Promise.reject(new Error('not used')),
   remove: () => Promise.reject(new Error('not used')),
   update: () => Promise.reject(new Error('not used')),
   archive: () => {
@@ -278,7 +279,7 @@ describe('mergePrompt', () => {
       { path: '', branch: 'preview', behind: 1 },
       { path: 'api', branch: 'main', behind: 3 },
     ]);
-    expect(text).toContain('repo principal');
+    expect(text).toContain('En la carpeta del proyecto');
     expect(text).toContain('`git merge --no-edit origin/preview` (1 commit nuevo en GitHub)');
     expect(text).toContain('`api/`');
     expect(text).toContain('`git merge --no-edit origin/main` (3 commits nuevos en GitHub)');

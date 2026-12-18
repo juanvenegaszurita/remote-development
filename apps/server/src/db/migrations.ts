@@ -388,4 +388,13 @@ export const migrations: readonly Migration[] = [
       CREATE INDEX project_repos_github_token_idx ON project_repos (github_token_id);
     `,
   },
+  {
+    id: 16,
+    name: 'principal_folder',
+    // Folder of the project's first repo inside the project folder (F18). NULL: the project
+    // has one repo and that repo is the project folder itself.
+    sql: `
+      ALTER TABLE projects ADD COLUMN principal_folder TEXT;
+    `,
+  },
 ];

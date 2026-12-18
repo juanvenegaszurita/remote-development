@@ -7,6 +7,8 @@ export function ConfirmDialog(props: {
   confirmLabel: string;
   busyLabel: string;
   busy: boolean;
+  /** The confirm button waits (for example until a name is typed). */
+  confirmDisabled?: boolean;
   error: string | null;
   onConfirm: () => void;
   onCancel: () => void;
@@ -57,7 +59,7 @@ export function ConfirmDialog(props: {
           <button
             type="button"
             onClick={props.onConfirm}
-            disabled={busy}
+            disabled={busy || props.confirmDisabled === true}
             className="rounded-xl bg-red-500/20 px-4 py-2.5 font-medium text-red-200 ring-1 ring-red-500/40 hover:bg-red-500/30 disabled:opacity-50"
           >
             {busy ? props.busyLabel : props.confirmLabel}

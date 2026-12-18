@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { AgentsPage } from '../components/AgentsPage.js';
 import { ArchiveButton } from '../components/ArchiveButton.js';
+import { DeleteProjectButton } from '../components/DeleteProjectButton.js';
 import { ChangesPanel } from '../components/ChangesPanel.js';
 import { DeployChips } from '../components/DeployStatus.js';
 import { ChatPanel } from '../components/ChatPanel.js';
@@ -117,6 +118,11 @@ export function DesktopLayout(props: LayoutProps) {
                 key={`a-${project.id}`}
                 project={project}
                 onArchive={props.archiveProject}
+              />
+              <DeleteProjectButton
+                key={`d-${project.id}`}
+                project={project}
+                onDelete={props.deleteProject}
               />
             </>
           )}

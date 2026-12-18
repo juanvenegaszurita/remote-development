@@ -31,7 +31,6 @@ export type ChangesErrorCode =
   | 'changed_since_review'
   | 'publish_unavailable'
   | 'repo_not_found'
-  | 'nested_repo'
   | 'suggest_failed';
 
 export class ChangesError extends Error {
@@ -97,11 +96,9 @@ const FAILURE_TEXT: Record<PublishErrorCode, string> = {
   push_failed: 'No se pudo subir a GitHub',
 };
 
-/** History text of a failure that was not git's (no token, a repo inside the principal...). */
+/** History text of a failure that was not git's (no token...). */
 const OTHER_FAILURE_TEXT: Partial<Record<ChangesErrorCode, string>> = {
   publish_unavailable: 'El repo no tiene un token de GitHub guardado',
-  nested_repo:
-    'El repo principal tiene agregada la carpeta de otro repo; quítala con git rm --cached',
   base_missing: 'No se encontró el último commit publicado del repo',
   unsafe_repo: 'La configuración de git del repo tiene algo que el servidor no ejecuta',
 };
@@ -142,7 +139,7 @@ export interface ProjectChangesDeps {
 
 /** A repo whose GitHub branch Claude has to merge. */
 export interface PendingMerge {
-  /** '' for the principal. */
+  /** '' when the repo is the project folder. */
   path: string;
   branch: string;
   behind: number;
@@ -152,9 +149,7 @@ export interface PendingMerge {
 export function mergePrompt(merges: readonly PendingMerge[]): string {
   const lines = merges.map((m) => {
     const where =
-      m.path === ''
-        ? 'En la carpeta del proyecto (repo principal)'
-        : `En el repo de la carpeta \`${m.path}/\``;
+      m.path === '' ? 'En la carpeta del proyecto' : `En el repo de la carpeta \`${m.path}/\``;
     const commits = m.behind === 1 ? '1 commit nuevo' : `${m.behind} commits nuevos`;
     return `- ${where}: \`git merge --no-edit origin/${m.branch}\` (${commits} en GitHub).`;
   });
@@ -195,18 +190,18 @@ interface Measured {
   parts: RepoChanges[];
 }
 
-/** Path of a repo's file in the project: inside its folder (the principal's, as is). */
+/** Path of a repo's file in the project: inside its folder ('' when the repo is the project). */
 const inProject = (repo: WorkspaceRepo, path: string) =>
-  repo.principal ? path : `${repo.path}/${path}`;
+  repo.path === '' ? path : `${repo.path}/${path}`;
 
 function combine(parts: RepoChanges[]): DiffSummary {
   const [first] = parts;
   if (!first) throw new ChangesError('project_not_found', 'project has no repos');
-  // A single repo: exactly the summary it had before workspaces.
-  if (parts.length === 1) return first.summary;
+  // A single repo at the project folder: exactly the summary it had before workspaces.
+  if (parts.length === 1 && first.repo.path === '') return first.summary;
   const files: FileChange[] = parts.flatMap(({ repo, summary }) =>
     summary.files.map((file) =>
-      repo.principal
+      repo.path === ''
         ? file
         : {
             ...file,
@@ -331,7 +326,7 @@ export function createProjectChanges(deps: ProjectChangesDeps): ProjectChanges {
     for (const repo of store.list(projectId)) {
       // A repo still cloning (or whose clone failed) has nothing to review yet.
       if (!repo.principal && repo.status !== 'ready') continue;
-      const dir = repo.principal ? p.dir : await p.resolve(repo.path);
+      const dir = await p.resolve(repo.path);
       // Projects created before base_commit existed start from their HEAD.
       const summary = await diffSummary(dir, repo.baseCommit ?? 'HEAD', (path) =>
         p.resolve(inProject(repo, path)),
@@ -349,18 +344,6 @@ export function createProjectChanges(deps: ProjectChangesDeps): ProjectChanges {
     const part = measured.parts.find((p) => p.repo.id === repoId);
     if (!part) throw new ChangesError('repo_not_found', 'no such repo in the project');
     return part;
-  }
-
-  /** The principal's git must not hold another repo's folder (a gitlink or its files). */
-  function checkNotNested(measured: Measured, part: RepoChanges): void {
-    if (!part.repo.principal) return;
-    const folders = measured.parts.filter((p) => !p.repo.principal).map((p) => p.repo.path);
-    const nested = part.summary.files.some((file) =>
-      [file.path, file.oldPath].some(
-        (path) => path !== null && folders.some((f) => path === f || path.startsWith(`${f}/`)),
-      ),
-    );
-    if (nested) throw new ChangesError('nested_repo', 'the principal tracks another repo folder');
   }
 
   /** Why a repo failed to publish, for the history and the PWA: Spanish, no token. */
@@ -457,7 +440,6 @@ export function createProjectChanges(deps: ProjectChangesDeps): ProjectChanges {
           const branch = repo.previewBranch;
           const secrets: string[] = [];
           try {
-            checkNotNested(measured, { repo, dir, summary });
             let token: string;
             try {
               // Decrypted right before the push and dropped with this scope.
@@ -569,7 +551,7 @@ export function createProjectChanges(deps: ProjectChangesDeps): ProjectChanges {
           const branch = repo.previewBranch;
           const secrets: string[] = [];
           try {
-            const dir = repo.principal ? p.dir : await p.resolve(repo.path);
+            const dir = await p.resolve(repo.path);
             let token: string;
             try {
               token = store.token(projectId, repo.id);
@@ -650,6 +632,8 @@ export function createProjectChanges(deps: ProjectChangesDeps): ProjectChanges {
       if (!row || row.status === 'archived') {
         throw new ChangesError('project_not_found', 'project not found');
       }
+      // The first repo has no row in project_repos: its folder comes from the project.
+      const firstFolder = store.get(projectId, MAIN_REPO_ID)?.path ?? '';
       return publishes.all(projectId, Math.min(Math.max(limit, 1), 200)).map((p) => ({
         id: p.id,
         branch: p.branch,
@@ -660,7 +644,7 @@ export function createProjectChanges(deps: ProjectChangesDeps): ProjectChanges {
         deployStatus: p.deploy_status,
         createdAt: p.created_at,
         repo: p.repo_id ?? MAIN_REPO_ID,
-        repoPath: p.repo_slug ?? '',
+        repoPath: p.repo_slug ?? firstFolder,
       }));
     },
 
@@ -680,7 +664,7 @@ export function createProjectChanges(deps: ProjectChangesDeps): ProjectChanges {
             .run(['log', '-5', '--format=%s', summary.base])
             .catch(() => '');
           if (measured.parts.length > 1) {
-            text += `## Repo ${repo.principal ? '(principal)' : `${repo.path}/`}\n`;
+            text += `## Repo ${repo.path === '' ? '(project folder)' : `${repo.path}/`}\n`;
           }
           text += `Recent commits:\n${recent.trim() || '(none)'}\n\nChanged files:\n`;
           text += summary.files

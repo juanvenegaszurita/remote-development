@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, open, readFile, stat, writeFile } from 'node:fs/promises';
 import type { Database } from 'better-sqlite3';
 import {
+  MAIN_REPO_ID,
   workflowPhaseSchema,
   type WorkflowArtifact,
   type WorkflowPhase,
@@ -208,17 +209,16 @@ export function createWorkflowEngine(deps: WorkflowEngineDeps): WorkflowEngine {
 
   /**
    * Commits what a phase or task left, with the same message, in every repo of the project
-   * that changed (F5): the principal and each extra repo, each in its own history.
+   * that changed (F5): each repo in its own history. The project folder itself is not a repo
+   * once there are several (F18), so its files (specs, .specify) are never committed.
    */
   async function commitEveryRepo(
     projectId: string,
-    dir: string,
     resolve: (relativePath: string) => Promise<string>,
     message: string,
   ): Promise<void> {
-    await commitPending(await openProjectGit(dir), author, message);
     for (const repo of repoStore.list(projectId)) {
-      if (repo.principal || repo.status !== 'ready') continue;
+      if (!repo.principal && repo.status !== 'ready') continue;
       await commitPending(await openProjectGit(await resolve(repo.path)), author, message);
     }
   }
@@ -392,12 +392,15 @@ export function createWorkflowEngine(deps: WorkflowEngineDeps): WorkflowEngine {
           } catch {
             throw new Error('no se pudo instalar Spec Kit en el proyecto (specify init falló)');
           }
-          await commitPending(await openProjectGit(dir), author, SPECKIT_COMMIT);
+          // Only a project folder that is a repo (one repo) holds the install in its history.
+          if ((repoStore.get(row.project_id, MAIN_REPO_ID)?.path ?? '') === '') {
+            await commitPending(await openProjectGit(dir), author, SPECKIT_COMMIT);
+          }
         }
         await pointAtFeature(mustRun(row.id), resolve);
       },
       afterTurn: async (outcome) => {
-        await settle(row.id, outcome, options, resolve, dir);
+        await settle(row.id, outcome, options, resolve);
       },
     });
     sent.done.catch((error: unknown) => {
@@ -426,7 +429,6 @@ export function createWorkflowEngine(deps: WorkflowEngineDeps): WorkflowEngine {
     outcome: TurnOutcome,
     options: { task: string | null; runAll: boolean; commitAs: string | null },
     resolve: (p: string) => Promise<string>,
-    dir: string,
   ): Promise<void> {
     const row = q.run.get(id);
     if (!row || row.status !== 'running') return;
@@ -471,7 +473,7 @@ export function createWorkflowEngine(deps: WorkflowEngineDeps): WorkflowEngine {
     const commitAs =
       options.commitAs ??
       (phase.artifact !== null ? `docs(${current.branch ?? 'spec'}): ${phase.id}` : null);
-    if (commitAs !== null) await commitEveryRepo(row.project_id, dir, resolve, commitAs);
+    if (commitAs !== null) await commitEveryRepo(row.project_id, resolve, commitAs);
 
     if (options.task !== null && options.runAll && phase.tasks) {
       // The next pending task after this one: a task Claude left unmarked is not retried

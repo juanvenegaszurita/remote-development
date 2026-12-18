@@ -12,6 +12,8 @@ export interface LayoutProps {
   removeFailedProject: (id: string) => Promise<void>;
   /** Archives a ready project (after the user confirmed), then shows the list. */
   archiveProject: (id: string) => Promise<void>;
+  /** Deletes a project for good, after the user typed its name, then shows the list. */
+  deleteProject: (id: string, confirm: string) => Promise<void>;
   route: Route;
   navigate: (route: Route) => void;
   onLogout: (() => void) | undefined;

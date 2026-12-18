@@ -23,6 +23,11 @@ export interface BootstrapInput {
   token: string;
   projectName: string;
   author: GitAuthor;
+  /**
+   * The repo goes in this folder inside `dir`, and `dir` is a plain folder with no git (F18):
+   * Graphify and Spec Kit are installed in `dir` and nothing there is committed.
+   */
+  folder?: string;
   /** 'spec' also installs Spec Kit (specify init) and commits it. Default 'chat'. */
   workflowMode?: 'chat' | 'spec';
 }
@@ -57,36 +62,51 @@ export async function bootstrapProject(
   graphify: GraphifyRunner = runGraphify,
   specify: SpecKitRunner = runSpecKit,
 ): Promise<BootstrapResult> {
-  const { dir, resolve, cloneUrl, token, projectName, author } = input;
+  const { dir, resolve, cloneUrl, token, projectName, author, folder } = input;
+  const inFolder = folder !== undefined;
+  const repoDir = inFolder ? join(dir, folder) : dir;
+  const repoResolve = inFolder
+    ? (relativePath: string) => resolve(join(folder, relativePath))
+    : resolve;
+  if (inFolder) {
+    if (await exists(dir)) throw new Error('project folder already exists');
+    await mkdir(dir, { recursive: true });
+  }
   const { initializedEmptyRepo } = await cloneRepo({
-    dir,
-    resolve,
+    dir: repoDir,
+    resolve: repoResolve,
     cloneUrl,
     token,
     projectName,
     author,
   });
-  const git = gitAs(dir, author);
+  const git = gitAs(repoDir, author);
 
-  // The graph is local output: excluded per clone, without touching the repo's .gitignore.
-  await mkdir(await resolve('.git/info'), { recursive: true });
-  await appendFile(await resolve('.git/info/exclude'), '\n# devpod\ngraphify-out/\n');
-
-  await graphify(['install', '--project', '--platform', 'claude'], dir);
   let graphifyCommit = false;
-  if ((await git(['status', '--porcelain'])).trim() !== '') {
-    await git(['add', '-A']);
-    await git(['commit', '-q', '-m', GRAPHIFY_COMMIT]);
-    graphifyCommit = true;
-  }
-
   let specKitCommit = false;
-  if (input.workflowMode === 'spec') {
-    await installSpecKit(dir, resolve, specify);
+  if (inFolder) {
+    // Not a repo: nothing to exclude or commit. The skills, Spec Kit and the graph live here.
+    await graphify(['install', '--project', '--platform', 'claude'], dir);
+    if (input.workflowMode === 'spec') await installSpecKit(dir, resolve, specify);
+  } else {
+    // The graph is local output: excluded per clone, without touching the repo's .gitignore.
+    await mkdir(await resolve('.git/info'), { recursive: true });
+    await appendFile(await resolve('.git/info/exclude'), '\n# devpod\ngraphify-out/\n');
+
+    await graphify(['install', '--project', '--platform', 'claude'], dir);
     if ((await git(['status', '--porcelain'])).trim() !== '') {
       await git(['add', '-A']);
-      await git(['commit', '-q', '-m', SPECKIT_COMMIT]);
-      specKitCommit = true;
+      await git(['commit', '-q', '-m', GRAPHIFY_COMMIT]);
+      graphifyCommit = true;
+    }
+
+    if (input.workflowMode === 'spec') {
+      await installSpecKit(dir, resolve, specify);
+      if ((await git(['status', '--porcelain'])).trim() !== '') {
+        await git(['add', '-A']);
+        await git(['commit', '-q', '-m', SPECKIT_COMMIT]);
+        specKitCommit = true;
+      }
     }
   }
 

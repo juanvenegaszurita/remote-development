@@ -103,5 +103,18 @@ export function useProjects() {
     );
   }, []);
 
-  return { state, reload, upsert, remove };
+  /** Deletes a project for good, after the user typed its name. */
+  const purge = useCallback(async (id: string, confirm: string) => {
+    await api(`/api/projects/${encodeURIComponent(id)}/purge`, z.undefined(), {
+      method: 'POST',
+      body: JSON.stringify({ confirm }),
+    });
+    setState((current) =>
+      current.status === 'ready'
+        ? { status: 'ready', projects: current.projects.filter((p) => p.id !== id) }
+        : current,
+    );
+  }, []);
+
+  return { state, reload, upsert, remove, purge };
 }

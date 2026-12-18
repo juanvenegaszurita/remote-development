@@ -24,10 +24,6 @@ export const changesErrorMessages: Record<ChangesErrorCode, [number, string]> = 
   ],
   file_not_changed: [404, 'Ese archivo no tiene cambios.'],
   repo_not_found: [404, 'Ese repo no está en el proyecto.'],
-  nested_repo: [
-    409,
-    'El repo principal tiene agregada la carpeta de otro repo del proyecto. Pídele a Claude que la quite del índice (git rm --cached) y vuelve a revisar.',
-  ],
   publish_unavailable: [409, 'Este proyecto no tiene un token de GitHub guardado para publicar.'],
   suggest_failed: [502, 'Claude no pudo sugerir un mensaje. Escríbelo tú.'],
   base_missing: [

@@ -156,7 +156,7 @@ describe('ProjectRepos', () => {
       {
         id: 'main',
         principal: true,
-        path: '.',
+        path: 'api',
         repoUrl: project.repoUrl,
         role: 'backend',
         previewBranch: 'preview',
@@ -193,7 +193,7 @@ describe('ProjectRepos', () => {
     render(<ProjectRepos project={workspace} onChanged={() => undefined} />);
     expect(screen.getByText('acme/web')).toBeTruthy();
     expect(screen.getByText(/Carpeta web\//)).toBeTruthy();
-    expect(screen.getByText(/Principal · carpeta del proyecto · Backend/)).toBeTruthy();
+    expect(screen.getByText(/Carpeta api\/ · primer repo · Backend/)).toBeTruthy();
     expect(screen.getByText('clone failed: not found')).toBeTruthy();
     expect(screen.getByText('Listo')).toBeTruthy();
   });

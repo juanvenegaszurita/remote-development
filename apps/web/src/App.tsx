@@ -43,7 +43,7 @@ export function App() {
 /** One layout mounted at a time, so a chat never opens two WebSockets. */
 function Shell({ onLogout, user }: { onLogout: (() => void) | undefined; user: CurrentUser }) {
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
-  const { state, reload, upsert, remove } = useProjects();
+  const { state, reload, upsert, remove, purge } = useProjects();
   const [route, navigate] = useRoute();
   const status = useAppStatus();
   const props = {
@@ -63,6 +63,10 @@ function Shell({ onLogout, user }: { onLogout: (() => void) | undefined; user: C
     },
     archiveProject: async (id: string) => {
       await remove(id);
+      navigate({ name: 'projects' });
+    },
+    deleteProject: async (id: string, confirm: string) => {
+      await purge(id, confirm);
       navigate({ name: 'projects' });
     },
     route,
