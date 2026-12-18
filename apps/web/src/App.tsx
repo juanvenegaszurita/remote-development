@@ -77,7 +77,10 @@ function Shell({ onLogout, user }: { onLogout: (() => void) | undefined; user: C
   };
   return (
     <div className="flex h-dvh flex-col">
-      <TokenBanner status={status} />
+      <TokenBanner
+        status={status}
+        onRenew={user.role === 'admin' ? () => navigate({ name: 'claude' }) : undefined}
+      />
       <div className="min-h-0 flex-1">
         {isDesktop ? <DesktopLayout {...props} /> : <MobileLayout {...props} />}
       </div>

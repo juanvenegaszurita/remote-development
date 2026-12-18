@@ -10,7 +10,8 @@ fi
 unset ANTHROPIC_API_KEY
 
 if [[ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]]; then
-  echo "entrypoint: warning: CLAUDE_CODE_OAUTH_TOKEN is empty; claude -p will not authenticate" >&2
+  # Not fatal: an admin can sign in with Claude from the app (F19), which saves the token.
+  echo "entrypoint: note: CLAUDE_CODE_OAUTH_TOKEN is empty; sign in from the app (Sesión de Claude) or claude -p will not authenticate" >&2
 fi
 
 # Volumes may be mounted empty: recreate the layout.

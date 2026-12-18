@@ -279,3 +279,17 @@ Objetivo: en un proyecto con varios repos, ninguno contiene a otro. El proyecto 
 - [x] **F18-08 Eliminar un proyecto.** `POST /api/projects/:id/purge` y botón «Eliminar proyecto» (papelera, junto a Archivar) que pide escribir el nombre. Borra carpeta, papelera, filas, tokens y el historial que Claude guarda fuera del proyecto. *Listo:* el proyecto desaparece sin dejar datos, y crear otro con el mismo nombre empieza limpio. Pedido por el usuario antes de subir.
   - *Notas:* `projects/cleanup.ts` (`removeClaudeHistory`: solo rutas construidas ahí, el id de sesión debe ser un UUID) y `ProjectService.purge`, que corre en la cola del proyecto. Carpetas primero: si no se pueden borrar, el proyecto sigue y se reintenta. Sirve para proyectos listos, fallidos y archivados. Archivar se mantiene para quien quiera conservar la carpeta. No borra repos de GitHub ni apps de Coolify, y el diálogo lo dice. Tests: todas las tablas, confirmación, proyecto ocupado o en creación, limpieza externa que falla, ruta y botón. Falta verlo en el navegador y en el pod.
 - [ ] **F18-07 Prueba real.** Convertir un proyecto real en el pod de Coolify y probar una feature que cruza dos repos. *Listo:* funciona sin tocar el computador.
+
+## Fase 19: iniciar sesión con Claude desde la app
+
+Objetivo: que un admin renueve o cree la sesión de la suscripción de Claude desde la PWA, sin terminal ni variables de Coolify. Pedido por el usuario. Cambia dónde puede vivir el token (la base, además de la variable del pod); la regla de autenticar con `CLAUDE_CODE_OAUTH_TOKEN` y sin `ANTHROPIC_API_KEY` se mantiene.
+
+- [x] **F19-01 Diseño.** Terminal con PTY, enlace, código, token cifrado y prioridad sobre la variable. *Listo:* sección «Iniciar sesión con Claude desde la app» en `docs/arquitectura.md`.
+  - *Notas:* verificado con el CLI 2.1.332 y el helper: `claude setup-token` imprime `https://claude.ai/oauth/authorize?...` (en un hipervínculo OSC 8) y «Paste code here if prompted». No se completó ningún inicio de sesión real.
+- [x] **F19-02 Servidor.** `deploy/claude-pty.py`, `claude/login.ts` (flujo), `claude/auth.ts` (token cifrado), `routes/claude.ts` y las rutas `/api/claude/*` solo para admins; el runner y la sugerencia leen el token en cada turno. *Listo:* un CLI falso y el helper real recorren el flujo y el token queda guardado y aplicado.
+  - *Notas:* sin migración (usa `app_settings`). El CLI corre sin el token del pod, sin `ANTHROPIC_API_KEY` y sin `MASTER_KEY`. El código se valida con `CLAUDE_LOGIN_CODE` antes de escribirlo en la terminal. `GET /api/status` suma `claudeToken.source` y la fecha sale del token guardado.
+- [x] **F19-03 Dockerfile.** El helper va a `/usr/local/libexec/devpod/claude-pty`, root. *Listo:* la imagen lo trae; Python ya estaba.
+  - *Notas:* sin dependencias nuevas (se descartó `node-pty` por ser nativo). `entrypoint.sh` ya no tiene por qué advertir de la variable vacía. Falta construir la imagen.
+- [x] **F19-04 PWA.** Pantalla «Sesión de Claude» (`#/claude`) en escritorio y celular, y botón «Iniciar sesión» en el aviso de vencimiento, solo para admins. *Listo:* se ve el enlace, se pega el código y se ve el resultado.
+  - *Notas:* `ClaudeSessionPage.tsx` y `useClaudeSession.ts` (consulta cada 1,5 s mientras el flujo corre). Se corrigió que «Eliminar proyecto» mandaba el cuerpo serializado dos veces y el servidor lo rechazaba siempre.
+- [ ] **F19-05 Prueba real.** En el pod de Coolify: iniciar sesión desde el celular y mandar un mensaje. *Listo:* funciona sin tocar el computador.

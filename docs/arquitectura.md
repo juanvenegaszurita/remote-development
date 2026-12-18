@@ -6,7 +6,7 @@ Versión del 12 de diciembre de 2026.
 
 Un pod en Coolify ejecuta Claude Code sobre los repos de tus proyectos y una app web propia (PWA) lo controla desde el celular: chat, diff de cambios y botón para publicar a una rama de preview que Coolify despliega.
 
-- **Sin API key:** el CLI oficial de Claude Code se autentica con la suscripción (token OAuth de `claude setup-token`).
+- **Sin API key:** el CLI oficial de Claude Code se autentica con la suscripción (token OAuth de `claude setup-token`), que un admin puede obtener desde la propia app (sección «Iniciar sesión con Claude desde la app») o pegar como secreto de Coolify.
 - **Sin Remote Control:** el backend lanza `claude -p` con salida `stream-json` y retoma la conversación con `--resume`.
 - **Código local:** el repo, el grafo de Graphify (`graphify-out/`) y la ejecución viven en el servidor. El chat y el contexto que Claude lee viajan a Anthropic.
 - **Uso personal:** una sola persona (tú) usa el sistema con su propia cuenta.
@@ -144,6 +144,21 @@ Un proyecto puede agrupar varios repos que Claude trabaja juntos (por ejemplo la
 | Quitar un repo | Solo sin turnos ni trabajos de git en curso. Su token se borra y su carpeta pasa a `/workspace/projects/.trash/<slug>/`, fuera de la carpeta del proyecto, así Claude deja de verla (`.trash` nunca es un slug válido) |
 | Nombres reservados | La carpeta de un repo no puede existir ya en el contenedor ni llamarse `.git`, `.claude`, `.specify`, `specs`, `graphify-out` o `node_modules` (ni empezar con punto) |
 | Conversión | Un proyecto de un repo pasa al contenedor al agregarle el segundo repo, y los proyectos que ya tenían repos adicionales anidados (el esquema anterior) pasan al arrancar el servidor. Es un trabajo en la cola del proyecto (sin turnos en curso): el contenido de la raíz, incluido el `.git`, se mueve a `<slug>/<carpeta del primer repo>/` y se borran los archivos que DevPod había escrito (`.graphifyignore`, reglas, líneas de `.git/info/exclude`, `graphify-out/`); luego se instala Graphify (y Spec Kit en proyectos Spec-Driven) en el contenedor, se escriben las reglas y se reconstruye el grafo. El `cwd` de Claude no cambia, así que la conversación sigue; lo que antes estaba en la raíz del repo (por ejemplo sus `specs/`) queda dentro de la carpeta del repo y Claude lo encuentra con el mapa de repos. Si el movimiento se interrumpe, la carpeta `.devpod-convert-*` indica dónde quedó y se reanuda al arrancar |
+
+## Iniciar sesión con Claude desde la app
+
+`claude setup-token` solo dibuja su pantalla si tiene una terminal, y no tiene un modo sin ella. El servidor la lanza dentro de una pseudo-terminal con `deploy/claude-pty.py` (Python 3, solo biblioteca estándar: el pod ya lo tiene por Graphify y Spec Kit, así que no hay módulo nativo que compilar). La terminal mide 2000 columnas para que el enlace y el token nunca se partan en dos líneas. En la imagen el script va en `/usr/local/libexec/devpod/claude-pty`, propiedad de root, igual que el askpass de git: el usuario que ejecuta `claude` no puede reemplazarlo.
+
+| Paso | Qué pasa |
+| --- | --- |
+| 1. Empezar | Un admin pulsa «Iniciar sesión con Claude» (pantalla «Sesión de Claude», o el botón del aviso de vencimiento). El servidor lanza `claude setup-token` con el entorno de la lista permitida **sin** el token del pod ni `ANTHROPIC_API_KEY`, y `TERM=xterm-256color`. Solo uno a la vez |
+| 2. Enlace | De la salida, sin los códigos ANSI (los espacios que el CLI dibuja como movimientos del cursor se convierten en espacios), el servidor toma el enlace `https://claude.ai/oauth/authorize?...`. Solo se ofrece si el servidor es de Claude o Anthropic. La PWA lo muestra como botón «Abrir Claude» |
+| 3. Código | La persona inicia sesión en Claude, copia el código que se le muestra y lo pega en la app. El servidor valida su forma y lo escribe en la terminal. Si el CLI no termina en 90 s, falla; todo el proceso tiene un límite de 10 min |
+| 4. Token | Cuando el CLI termina con estado 0, el servidor lee el token (`sk-ant-oat..`) de toda la salida: no antes, porque podría leer un trozo. Lo guarda cifrado con `MASTER_KEY` en `app_settings` (dato autenticado `claude_oauth_token`) con vencimiento a 365 días, lo pone en `CLAUDE_CODE_OAUTH_TOKEN` del proceso y borra la salida de la memoria. Los turnos y la sugerencia de mensaje de commit lo leen al empezar cada uno, así que no hace falta reiniciar |
+| Prioridad | El token guardado desde la app gana a la variable del pod, porque es la decisión más reciente de una persona. «Olvidar la sesión guardada» lo borra y vuelve a la variable. Con otra `MASTER_KEY` el token guardado no se puede leer y se usa la variable |
+| Sin token en pantallas ni logs | La API solo devuelve el estado y el enlace. El token y la salida del CLI no se registran ni se envían a la PWA |
+
+El flujo depende de lo que dibuja el CLI (versión fijada en el Dockerfile): si una versión nueva cambia esa pantalla, el inicio de sesión desde la app puede fallar y queda el camino manual (`claude setup-token` y el secreto de Coolify). Las pruebas lo cubren con un CLI falso que imita la pantalla real y con el helper de verdad.
 
 ## Probar en el navegador
 
@@ -330,6 +345,11 @@ devpod/
 | `GET /api/projects/:id/publishes` | Historial de publicaciones (las 50 últimas): repo y su carpeta, commit, mensaje, rama, resultado del push (con el motivo si falló) y último estado del deploy |
 | `POST /api/projects/:id/publish/suggestion` | Mensaje de commit sugerido por Claude (`claude -p` sin herramientas ni sesión) a partir del diff |
 | `GET /api/status` | Estado del pod para la PWA: fecha de vencimiento del token de Claude y días que faltan, y uso de la suscripción (`claudeUsage`: sesión de 5 horas y semana, con su hora de reinicio; `null` hasta el primer turno) |
+| `GET /api/claude/session` | Solo admins. De dónde viene el token de la suscripción (`login`, `environment` o `none`), su vencimiento y el estado del inicio de sesión (`idle`, `starting`, `awaiting_code` con el enlace, `verifying`, `done`, `failed`). Nunca incluye el token ni lo que imprime el CLI |
+| `POST /api/claude/login` | Solo admins. Lanza `claude setup-token` y responde 202 con el estado; el enlace aparece en `awaiting_code`. 409 si ya hay uno en curso |
+| `POST /api/claude/login/code` | Solo admins. Recibe `{code}` (el código que muestra Claude: letras, números y `_-#.~%+/=:`; 400 si trae algo más, porque se escribe en una terminal) y lo entrega al CLI. 409 si no se espera un código |
+| `DELETE /api/claude/login` | Solo admins. Cancela el inicio de sesión y detiene el CLI |
+| `DELETE /api/claude/token` | Solo admins. Olvida el token guardado desde la app y vuelve a usar el de la variable, si la hay. 409 mientras se verifica un código |
 | `GET /api/push/key` | Clave pública VAPID para suscribir el navegador a notificaciones |
 | `POST /api/push/subscriptions` / `DELETE` | Suscribe (o quita) este navegador; solo se aceptan servicios push conocidos (FCM, Mozilla, Apple, Windows) |
 | `POST /api/push/test` | Manda un aviso de prueba a los navegadores suscritos |
@@ -354,7 +374,7 @@ Un WebSocket por chat abierto: `GET /api/sessions/:id/ws`. Cada frame es un obje
 | `tool_result` | Servidor → PWA | Resultado de la herramienta (salida truncada a 4000 caracteres, error o no) |
 | `permission_denied` | Servidor → PWA | Acción bloqueada por las reglas, para que la autorices y reintentes |
 | `sandbox_unavailable` | Servidor → PWA | Bash no pudo iniciar el sandbox: todos los comandos fallarán hasta arreglar el pod |
-| Aviso `auth_failed` | Servidor → PWA | El CLI falló por autenticación (`api_retry` con 401 o `Failed to authenticate`): renovar el token con `claude setup-token` y actualizarlo en Coolify |
+| Aviso `auth_failed` | Servidor → PWA | El CLI falló por autenticación (`api_retry` con 401 o `Failed to authenticate`): un admin inicia sesión de nuevo en «Sesión de Claude», o renueva el token con `claude setup-token` y lo actualiza en Coolify |
 | `api_retry` | Servidor → PWA | Reintento de la API de Anthropic (intento, espera, código) |
 | `rate_limit` | Servidor → PWA | Estado de la cuota de la suscripción (permitido o no, cuándo se renueva) y uso de las ventanas de 5 horas y 7 días. El servidor guarda el último en `app_settings` para `GET /api/status` |
 | `turn_result` | Servidor → PWA | Fin del turno, costo estimado, session\_id |
@@ -393,7 +413,7 @@ Ya tienes el servidor con Coolify y la cuenta de Claude; falta la imagen del pod
 ### Cuentas y credenciales
 
 - [ ] Plan de Claude Pro, Max, Ultra, Team o Enterprise (el token de `claude setup-token` lo exige)
-- [ ] Token OAuth generado con `claude setup-token`, guardado como secreto `CLAUDE_CODE_OAUTH_TOKEN` en Coolify (dura un año; anota su vencimiento en `CLAUDE_TOKEN_EXPIRES_AT`)
+- [ ] Token OAuth de la suscripción: o inicias sesión desde la app (pantalla «Sesión de Claude», solo admins), o lo generas con `claude setup-token` y lo guardas como secreto `CLAUDE_CODE_OAUTH_TOKEN` en Coolify (dura un año; anota su vencimiento en `CLAUDE_TOKEN_EXPIRES_AT`)
 - [ ] Token de GitHub de grano fino (fine-grained) con permiso Contents de lectura y escritura: uno guardado por cuenta u organización, o uno por proyecto, solo para su repo. Para crear repos desde DevPod, además Administration de lectura y escritura y acceso a All repositories
 - [ ] Token de API de Coolify, para leer el estado del deploy
 - [ ] Cuenta de Tailscale o Cloudflare Zero Trust, si usas esa capa de acceso
@@ -426,8 +446,8 @@ Ya tienes el servidor con Coolify y la cuenta de Claude; falta la imagen del pod
 
 | Variable | Ejemplo |
 | --- | --- |
-| `CLAUDE_CODE_OAUTH_TOKEN` | Token de `claude setup-token` |
-| `CLAUDE_TOKEN_EXPIRES_AT` | Opcional. Día en que vence ese token (`AAAA-MM-DD`, un año después de generarlo): la PWA avisa cuando faltan 30 días o menos |
+| `CLAUDE_CODE_OAUTH_TOKEN` | Opcional si inicias sesión desde la app: token de `claude setup-token`. El que se guarda desde la app tiene prioridad sobre esta variable |
+| `CLAUDE_TOKEN_EXPIRES_AT` | Opcional. Día en que vence el token de la variable (`AAAA-MM-DD`, un año después de generarlo): la PWA avisa cuando faltan 30 días o menos. Un token guardado desde la app lleva su propia fecha |
 | `MASTER_KEY` | Clave de 32 bytes para cifrar los tokens de GitHub de cada proyecto |
 | `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL` | Autor de los commits |
 | `COOLIFY_API_URL`, `COOLIFY_API_TOKEN` | Estado de los deploys. Opcionales, pero van juntas: la dirección de Coolify (con o sin `/api/v1`) y un token de solo lectura (`read`). Sin ellas la preview sale como "Sin Coolify" |
@@ -467,7 +487,7 @@ La PWA puede ejecutar comandos en tu servidor, así que trata su acceso como si 
 - **Git del servidor endurecido:** el servidor y `claude` corren con el mismo usuario, y Claude puede escribir el `.git` del proyecto. Todo git que corre el servidor (`git/exec.ts`, `runGit`) ignora la configuración global y de sistema (`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`) y desactiva hooks, fsmonitor y credential helpers (`-c core.hooksPath=/dev/null` y similares); con token, además corre sin `HOME`. El script de `GIT_ASKPASS` está en la imagen como root (`/usr/local/libexec/devpod/git-askpass`), así que ese usuario no puede reemplazarlo. Sobre la carpeta de un proyecto, además (`git/project.ts`): anula cada filtro `clean`/`smudge` que declare su configuración, fija `GIT_DIR` y `GIT_WORK_TREE`, exige que `.git` sea una carpeta real y apaga la firma de commits y los submódulos. Para Publicar, el push no sale de la carpeta del proyecto, donde `.git/config` (por ejemplo `url.*.insteadOf`) podría desviarlo: sale de un repo temporal limpio que trae los commits del proyecto sin token.
 - **Explorador de archivos:** solo lee, y solo quien tiene el proyecto. Cada ruta pasa por `projects/paths.ts`, que sigue los enlaces y rechaza lo que sale de la carpeta del proyecto o cae en `.git`; al abrir un archivo comprueba otra vez qué se abrió (`/proc/self/fd`), por si Claude cambió un enlace entremedio. El contenido se muestra como texto, nunca como HTML del archivo. Muestra también los `.env` del proyecto.
 - **Secretos fuera del repo:** variables en Coolify y `.env` en `.gitignore`. Claude lee lo que haya en el workspace, así que no guardes ahí claves de producción.
-- **Token OAuth:** guárdalo solo como secreto de Coolify; si se filtra, revócalo y genera otro.
+- **Token OAuth:** guárdalo como secreto de Coolify, o inicia sesión desde la app (solo admins), que lo guarda cifrado con `MASTER_KEY` en la base y nunca lo devuelve ni lo escribe en los logs. Si se filtra, revócalo y genera otro.
 - **Conectores:** cada persona solo ve y usa los suyos, y la API nunca devuelve un secreto. Los secretos van cifrados en SQLite y, durante un turno, en un archivo de `/workspace/data/tmp` que el sandbox de Bash no lee; nunca en `argv`, en el entorno de `claude` ni en los logs. Un servidor MCP corre fuera del sandbox de Bash (lo lanza el CLI), así que agregar uno por URL o por comando queda para los administradores; Jira y Gmail apuntan a servidores fijos. Claude puede usar las herramientas de un conector de la persona que escribe con lo que diga el contenido que lea (correos, tickets): un correo malicioso puede pedirle cosas, así que Gmail no envía salvo a los destinatarios permitidos y nunca borra.
 - **Notificaciones push:** el aviso viaja cifrado de punta a punta por el servicio push del navegador (Google, Apple o Mozilla) y solo dice el proyecto y cómo terminó el turno, nunca texto del chat. El servidor solo envía a hosts de esos servicios (una suscripción no puede apuntarlo a otra dirección), guarda la clave privada VAPID cifrada con `MASTER_KEY` y olvida las suscripciones que el servicio da por caducadas (404/410). El service worker no muestra el aviso si la app está abierta y visible.
 

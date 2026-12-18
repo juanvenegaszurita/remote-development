@@ -282,6 +282,7 @@ describe('route policies', () => {
       deploy: stub,
       workflows: stub,
       push: stub,
+      claude: stub,
     });
     await full.ready();
     for (const key of Object.keys(ROUTE_POLICIES)) {

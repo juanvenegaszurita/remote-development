@@ -157,7 +157,7 @@ export function isAuthFailure(outcome: TurnOutcome, sawAuthRetry: boolean): bool
 }
 
 export const AUTH_FAILED_MESSAGE =
-  'Claude rechazó el token de la suscripción (CLAUDE_CODE_OAUTH_TOKEN vencido o inválido). Genera uno nuevo con claude setup-token en tu computadora, actualízalo en las variables de Coolify y vuelve a desplegar.';
+  'Claude rechazó el token de la suscripción (CLAUDE_CODE_OAUTH_TOKEN vencido o inválido). Un admin puede iniciar sesión de nuevo desde la app (Sesión de Claude), o generar uno nuevo con claude setup-token y actualizarlo en las variables de Coolify.';
 
 const toSessionDto = (row: SessionRow): SessionDto => ({
   id: row.id,

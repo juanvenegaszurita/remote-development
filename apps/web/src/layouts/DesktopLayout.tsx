@@ -19,6 +19,7 @@ import { canManage, ProjectMembers } from '../components/ProjectMembers.js';
 import { FilesPanel, filesRoute } from '../components/FilesPanel.js';
 import { PreviewPanel } from '../components/PreviewPanel.js';
 import { SpecPanel } from '../components/SpecPanel.js';
+import { ClaudeSessionPage } from '../components/ClaudeSessionPage.js';
 import { GithubPage } from '../components/GithubPage.js';
 import { ConnectorsPage } from '../components/ConnectorsPage.js';
 import { UsagePanel } from '../components/UsagePanel.js';
@@ -38,7 +39,11 @@ export function DesktopLayout(props: LayoutProps) {
   const [columns, setColumns] = useColumns();
   const { name } = props.route;
   const fullPage =
-    name === 'agents' || name === 'users' || name === 'connectors' || name === 'github';
+    name === 'agents' ||
+    name === 'users' ||
+    name === 'connectors' ||
+    name === 'github' ||
+    name === 'claude';
   // Forms and notices live in the chat's column: it opens for them, whatever was saved.
   const chatNeeded = !fullPage && (name !== 'project' || project?.status !== 'ready');
   const minimized = minimizedNow(columns, chatNeeded);
@@ -102,7 +107,9 @@ export function DesktopLayout(props: LayoutProps) {
                     ? 'Conectores'
                     : props.route.name === 'github'
                       ? 'Tokens de GitHub'
-                      : 'Ningún proyecto abierto'}
+                      : props.route.name === 'claude'
+                        ? 'Sesión de Claude'
+                        : 'Ningún proyecto abierto'}
           </span>
         )}
         <div className="flex shrink-0 items-center gap-2">
@@ -193,6 +200,17 @@ export function DesktopLayout(props: LayoutProps) {
             {props.user.role === 'admin' && (
               <button
                 type="button"
+                onClick={() => props.navigate({ name: 'claude' })}
+                aria-current={props.route.name === 'claude' ? 'page' : undefined}
+                className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-900 aria-[current=page]:bg-zinc-900 aria-[current=page]:text-zinc-100"
+              >
+                <Icon name="agent" className="size-4 text-zinc-500" />
+                Sesión de Claude
+              </button>
+            )}
+            {props.user.role === 'admin' && (
+              <button
+                type="button"
                 onClick={() => props.navigate({ name: 'users' })}
                 aria-current={props.route.name === 'users' ? 'page' : undefined}
                 className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-900 aria-[current=page]:bg-zinc-900 aria-[current=page]:text-zinc-100"
@@ -229,6 +247,10 @@ export function DesktopLayout(props: LayoutProps) {
       ) : props.route.name === 'github' ? (
         <main className="col-span-2 min-h-0">
           <GithubPage />
+        </main>
+      ) : props.route.name === 'claude' ? (
+        <main className="col-span-2 min-h-0">
+          <ClaudeSessionPage user={props.user} />
         </main>
       ) : (
         <>

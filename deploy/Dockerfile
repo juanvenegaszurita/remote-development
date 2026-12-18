@@ -109,6 +109,11 @@ COPY deploy/claude-settings.json /etc/claude-code/managed-settings.json
 # GIT_ASKPASS for the server's clone/fetch/push: root-owned, so the user that runs
 # `claude` (the same as the server's) cannot replace it to catch a project token.
 COPY --chown=root:root --chmod=0755 deploy/git-askpass.sh /usr/local/libexec/devpod/git-askpass
+# Pseudo-terminal for `claude setup-token` (F19): the sign-in from the app runs the CLI through
+# it. Python 3 is already in the image (Graphify, Spec Kit), and the script uses only its
+# standard library, so there is no native module to build. Root-owned for the same reason as
+# the askpass: the user that runs `claude` cannot replace it.
+COPY --chown=root:root --chmod=0755 deploy/claude-pty.py /usr/local/libexec/devpod/claude-pty
 
 # Non-root user `dev` (reuses uid/gid 1000 from the base image's `node` user).
 RUN groupmod -n dev node \

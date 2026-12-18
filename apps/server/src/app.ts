@@ -22,6 +22,7 @@ import { registerWorkflowRoutes } from './routes/workflows.js';
 import type { WorkflowEngine } from './workflows/engine.js';
 import type { PushService } from './push/service.js';
 import { registerPushRoutes } from './routes/push.js';
+import { registerClaudeRoutes, type ClaudeRoutesDeps } from './routes/claude.js';
 import { registerStatusRoutes, type StatusOptions } from './routes/status.js';
 import { registerUserRoutes } from './routes/users.js';
 import { registerConnectorRoutes, type ConnectorRouteOptions } from './routes/connectors.js';
@@ -59,6 +60,8 @@ export interface AppDeps {
   push?: PushService;
   /** Claude token expiry for GET /api/status. */
   status?: StatusOptions;
+  /** Sign in with Claude from the app (F19). */
+  claude?: ClaudeRoutesDeps;
   logger?: boolean;
   socket?: SessionSocketOptions;
   /** Folder of the built PWA; omitted, only the API is served. */
@@ -94,6 +97,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     reply.header('x-frame-options', 'DENY');
   });
   registerStatusRoutes(app, deps.status ?? {});
+  if (deps.claude) registerClaudeRoutes(app, deps.claude);
   registerUserRoutes(app, deps.auth);
   registerProjectRoutes(app, deps.projects, deps.access);
   if (deps.access) registerMemberRoutes(app, deps.access, deps.auth);

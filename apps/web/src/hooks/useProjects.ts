@@ -107,7 +107,7 @@ export function useProjects() {
   const purge = useCallback(async (id: string, confirm: string) => {
     await api(`/api/projects/${encodeURIComponent(id)}/purge`, z.undefined(), {
       method: 'POST',
-      body: JSON.stringify({ confirm }),
+      body: { confirm },
     });
     setState((current) =>
       current.status === 'ready'

@@ -18,6 +18,8 @@ Lo que se aprendió trabajando con Claude en este repo y no está en `docs/plan.
 - Un modal que se abre dentro de un formulario usa `components/Modal.tsx` (portal) y su propio `<form>` debe hacer `event.stopPropagation()` en el submit.
 - Proyecto de varios repos (F18): la carpeta del proyecto no es un repo y cada repo vive en `<slug>/<carpeta>/`. Nunca asumas que el primer repo es la raíz: usa `WorkspaceRepo.path` (`''` solo en proyectos de un repo). Un proyecto de un repo pasa al nuevo esquema al agregarle el segundo (`workspace.convert`) y los del esquema anterior al arrancar (`workspace.resume`).
 - En el sandbox de Claude Code `npm install` falla al compilar `better-sqlite3`; con `npm install --ignore-scripts --cache <carpeta temporal>` basta (esa versión trae el binario). Después `git checkout package-lock.json`.
+- `api()` de la PWA serializa `body` con `JSON.stringify`: pásale el objeto, no un string (un string se enviaría doble y el servidor lo vería como texto).
+- Inicio de sesión con Claude (F19): el token vive en `process.env.CLAUDE_CODE_OAUTH_TOKEN` (lo escribe `claude/auth.ts`) y el runner lo lee en cada turno; para borrar una variable de `process.env` usa `Reflect.deleteProperty` (asignar `undefined` guarda el texto `"undefined"`).
 - Test inestable conocido: en `apps/web/src/components.test.tsx`, «asks again while building and follows deploy_status» falla a veces con la máquina cargada; pasa al repetirlo.
 
 ## Probar en el navegador sin servicios reales
@@ -31,6 +33,7 @@ Lo que se aprendió trabajando con Claude en este repo y no está en `docs/plan.
 
 ## Pendiente
 
+- Fase 19 (iniciar sesión con Claude desde la app): falta F19-05. Sin verificar: que el helper `claude-pty.py` quede root-owned en la imagen construida, y un inicio de sesión real de punta a punta (se probó solo hasta el enlace; el resto con un CLI falso).
 - Fase 18 (repos a la misma altura): falta F18-07, convertir un proyecto real en el pod. Sin verificar con el CLI real: que Claude cargue `.claude/rules/devpod-workspace.md` y `CLAUDE.md` desde una carpeta sin git y que `--resume` siga la misma sesión tras convertir (el `cwd` no cambia, así que debería).
 - Fase 6 está en espera por decisión del usuario.
 - Fases 16 y 17 (tokens guardados, crear repos): falta la prueba con un token real de GitHub en el pod. Sin confirmar con GitHub: que crear repos con un token fine-grained exija «All repositories».

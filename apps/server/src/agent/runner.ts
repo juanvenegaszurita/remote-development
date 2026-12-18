@@ -200,11 +200,12 @@ export function createRunner(options: RunnerOptions = {}): Runner {
   } = options;
   const [file, ...prefix] = command;
   if (!file) throw new Error('runner command is empty');
-  const oauthToken = env['CLAUDE_CODE_OAUTH_TOKEN'];
 
   return {
     runTurn({ projectDir, prompt, resumeSessionId, onEvent, agents, agent, connectors }) {
       if (!isAbsolute(projectDir)) throw new Error('projectDir must be absolute');
+      // Read at each turn: a sign-in from the app (F19) changes the token without a restart.
+      const oauthToken = env['CLAUDE_CODE_OAUTH_TOKEN'];
       if (agent !== undefined && (!AGENT_NAME.test(agent) || !agents || !(agent in agents))) {
         throw new Error('the turn agent must be one of the agents passed');
       }

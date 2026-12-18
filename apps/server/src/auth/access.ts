@@ -157,6 +157,11 @@ export const ROUTE_POLICIES: Readonly<Record<string, RoutePolicy>> = {
   'GET /api/auth/me': 'user',
   'POST /api/auth/logout': 'user',
   'GET /api/status': 'user',
+  'GET /api/claude/session': 'admin',
+  'POST /api/claude/login': 'admin',
+  'POST /api/claude/login/code': 'admin',
+  'DELETE /api/claude/login': 'admin',
+  'DELETE /api/claude/token': 'admin',
 
   'GET /api/users': 'admin',
   'POST /api/users': 'admin',

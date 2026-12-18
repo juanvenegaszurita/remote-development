@@ -4,6 +4,8 @@ import { MAIN_REPO_ID } from '@devpod/shared';
 import { mkdir } from 'node:fs/promises';
 import { TurnQueue } from './agent/queue.js';
 import { createRunner } from './agent/runner.js';
+import { createClaudeAuth } from './claude/auth.js';
+import { createClaudeLogin, defaultLoginCommand } from './claude/login.js';
 import { createGithubTokens } from './credentials/tokens.js';
 import { createConnectorStore } from './connectors/store.js';
 import { probeMcpServer } from './connectors/probe.js';
@@ -118,6 +120,20 @@ const connectors = createConnectorStore(db, vault);
 /** Connector files of a turn or a probe: under /workspace/data, which Claude's Bash cannot read. */
 const privateDir = join(dirname(config.databasePath), 'tmp');
 const usage = createUsageStore(db);
+// The token of the subscription: the one saved by a sign-in from the app wins over the
+// CLAUDE_CODE_OAUTH_TOKEN variable (F19). Both runners read process.env at each turn.
+const claudeAuth = createClaudeAuth({
+  db,
+  vault,
+  env: process.env,
+  environmentExpiresAt: config.claudeTokenExpiresAt,
+});
+claudeAuth.load();
+const claudeLogin = createClaudeLogin({
+  command: await defaultLoginCommand(),
+  onToken: (token) => claudeAuth.save(token),
+  onError: (error) => app.log.error({ err: error }, 'claude sign-in failed'),
+});
 const sessions: SessionService = createSessionService({
   db,
   paths,
@@ -226,7 +242,12 @@ const app = buildApp({
   deploy,
   workflows,
   push,
-  status: { claudeTokenExpiresAt: config.claudeTokenExpiresAt, usage: () => usage.get() },
+  status: {
+    claudeTokenExpiresAt: () => claudeAuth.info().expiresAt,
+    claudeTokenSource: () => claudeAuth.info().source,
+    usage: () => usage.get(),
+  },
+  claude: { login: claudeLogin, auth: claudeAuth },
   repos,
   projects: createProjectService({
     db,

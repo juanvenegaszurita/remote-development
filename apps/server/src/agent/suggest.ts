@@ -40,10 +40,11 @@ export function createCommitMessageSuggester(options: SuggestOptions = {}): Comm
   const { command = ['claude'], env = process.env, timeoutMs = 90_000 } = options;
   const [file, ...prefix] = command;
   if (!file) throw new Error('command is empty');
-  const oauth = env['CLAUDE_CODE_OAUTH_TOKEN'];
 
   return (projectDir, changes) =>
     new Promise((resolve, reject) => {
+      // Read at each call: a sign-in from the app (F19) changes the token without a restart.
+      const oauth = env['CLAUDE_CODE_OAUTH_TOKEN'];
       const child = spawn(file, [...prefix, ...suggestArgs()], {
         cwd: projectDir,
         env: claudeEnv(env),
