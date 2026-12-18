@@ -36,12 +36,15 @@ const INSTRUCTIONS = `Write a git commit message for the changes below.
 - First line at most 72 characters. Add a short body only if it helps.
 - Reply with the commit message only: no quotes, no code fences, no comments.`;
 
-export function createCommitMessageSuggester(options: SuggestOptions = {}): CommitMessageSuggester {
+/** One question to Claude with no tools: the whole prompt goes in, the answer text comes out. */
+export type ClaudeAsker = (projectDir: string, prompt: string) => Promise<string>;
+
+export function createClaudeAsker(options: SuggestOptions = {}): ClaudeAsker {
   const { command = ['claude'], env = process.env, timeoutMs = 90_000 } = options;
   const [file, ...prefix] = command;
   if (!file) throw new Error('command is empty');
 
-  return (projectDir, changes) =>
+  return (projectDir, prompt) =>
     new Promise((resolve, reject) => {
       // Read at each call: a sign-in from the app (F19) changes the token without a restart.
       const oauth = env['CLAUDE_CODE_OAUTH_TOKEN'];
@@ -70,7 +73,7 @@ export function createCommitMessageSuggester(options: SuggestOptions = {}): Comm
             typeof parsed.result === 'string' &&
             !('is_error' in parsed && parsed.is_error === true)
           ) {
-            resolve(cleanSuggestion(parsed.result));
+            resolve(parsed.result);
             return;
           }
         } catch {
@@ -80,8 +83,14 @@ export function createCommitMessageSuggester(options: SuggestOptions = {}): Comm
         reject(new Error(`claude exited with ${code ?? 'signal'}: ${detail.trim().slice(0, 300)}`));
       });
       child.stdin.on('error', () => undefined);
-      child.stdin.end(`${INSTRUCTIONS}\n\n${changes}`);
+      child.stdin.end(prompt);
     });
+}
+
+export function createCommitMessageSuggester(options: SuggestOptions = {}): CommitMessageSuggester {
+  const ask = createClaudeAsker(options);
+  return async (projectDir, changes) =>
+    cleanSuggestion(await ask(projectDir, `${INSTRUCTIONS}\n\n${changes}`));
 }
 
 /** Strips fences or quotes a model may still add. */

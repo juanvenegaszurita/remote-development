@@ -10,6 +10,7 @@ import {
 import { z } from 'zod';
 import { api, ApiError } from '../api.js';
 import { ConfirmDialog } from './ConfirmDialog.js';
+import { DeployAppModal } from './DeployAppModal.js';
 import { useGithubTokens } from '../hooks/useGithub.js';
 import { tokenInput } from '../newProject.js';
 import { Field, inputClass } from './Field.js';
@@ -47,7 +48,12 @@ function fieldErrors(error: z.ZodError): Record<string, string> {
  * The repos of the project (F5), each in its own folder side by side (F18). The first one
  * cannot be removed; the extra ones are added, edited and removed here.
  */
-export function ProjectRepos(props: { project: ProjectDto; onChanged: () => void }) {
+export function ProjectRepos(props: {
+  project: ProjectDto;
+  onChanged: () => void;
+  /** Admins can create the Coolify app of a repo (F20). */
+  isAdmin?: boolean;
+}) {
   const { project } = props;
   const [adding, setAdding] = useState(false);
   const extras = project.repos.filter((repo) => !repo.principal);
@@ -65,7 +71,13 @@ export function ProjectRepos(props: { project: ProjectDto; onChanged: () => void
       </div>
       <ul className="space-y-2">
         {project.repos.map((repo) => (
-          <RepoRow key={repo.id} project={project} repo={repo} onChanged={props.onChanged} />
+          <RepoRow
+            key={repo.id}
+            project={project}
+            repo={repo}
+            onChanged={props.onChanged}
+            isAdmin={props.isAdmin === true}
+          />
         ))}
       </ul>
       {project.status === 'ready' &&
@@ -92,8 +104,14 @@ export function ProjectRepos(props: { project: ProjectDto; onChanged: () => void
   );
 }
 
-function RepoRow(props: { project: ProjectDto; repo: ProjectRepoDto; onChanged: () => void }) {
+function RepoRow(props: {
+  project: ProjectDto;
+  repo: ProjectRepoDto;
+  onChanged: () => void;
+  isAdmin: boolean;
+}) {
   const { project, repo } = props;
+  const [deploying, setDeploying] = useState(false);
   const [editing, setEditing] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -176,6 +194,28 @@ function RepoRow(props: { project: ProjectDto; repo: ProjectRepoDto; onChanged: 
             setEditing(false);
             props.onChanged();
           }}
+        />
+      )}
+      {props.isAdmin &&
+        repo.coolifyAppUuid === null &&
+        repo.status === 'ready' &&
+        project.status === 'ready' && (
+          <div className="mt-2">
+            <button
+              type="button"
+              onClick={() => setDeploying(true)}
+              className="rounded-lg px-2 py-1 text-sm text-emerald-300 ring-1 ring-zinc-800 hover:bg-zinc-800"
+            >
+              Crear app en Coolify
+            </button>
+          </div>
+        )}
+      {deploying && (
+        <DeployAppModal
+          project={project}
+          repo={repo}
+          onClose={() => setDeploying(false)}
+          onCreated={props.onChanged}
         />
       )}
       {removing && (

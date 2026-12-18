@@ -283,6 +283,7 @@ describe('route policies', () => {
       workflows: stub,
       push: stub,
       claude: stub,
+      coolify: stub,
     });
     await full.ready();
     for (const key of Object.keys(ROUTE_POLICIES)) {

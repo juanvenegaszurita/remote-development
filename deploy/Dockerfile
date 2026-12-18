@@ -41,6 +41,8 @@ ARG GRAPHIFYY_VERSION=0.9.129
 # MCP server of the Gmail connector (IMAP/SMTP with an app password, F12).
 ARG MCP_EMAIL_SERVER_VERSION=1.20.2
 
+# openssh-client also gives `ssh-keygen`, which makes the deploy keys DevPod adds to GitHub and
+# Coolify (F20); no other package is needed for that.
 # Debian trixie ships Python 3.13 (graphifyy needs >= 3.11.5).
 # bubblewrap + socat are the prerequisites of the Claude Code sandbox on Linux (F0-03).
 RUN apt-get update \

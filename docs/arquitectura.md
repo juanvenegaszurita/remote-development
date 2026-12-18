@@ -160,6 +160,20 @@ Un proyecto puede agrupar varios repos que Claude trabaja juntos (por ejemplo la
 
 El flujo depende de lo que dibuja el CLI (versión fijada en el Dockerfile): si una versión nueva cambia esa pantalla, el inicio de sesión desde la app puede fallar y queda el camino manual (`claude setup-token` y el secreto de Coolify). Las pruebas lo cubren con un CLI falso que imita la pantalla real y con el helper de verdad.
 
+## Crear la app en Coolify desde la app
+
+Un admin conecta Coolify una vez y después crea, desde la edición de un proyecto, la app de cada repo (y sus bases de datos) sin entrar a Coolify. **La API de Coolify se conoce de memoria y no se pudo comprobar contra una instancia al escribir esto**: lo que se envía es lo mínimo, las respuestas se leen con tolerancia y cada error de Coolify (que lista los campos que rechaza) llega a la pantalla tal cual. Cualquier diferencia con tu versión sale en la primera prueba real.
+
+| Qué | Cómo |
+| --- | --- |
+| Conexión | Pantalla «Coolify» (solo admins): dirección y un token con `read`, `write`, `deploy` y `read:sensitive` (este último para leer la URL de las bases de datos creadas). Se comprueba contra Coolify antes de guardarlo y se guarda cifrado con `MASTER_KEY` en `app_settings` (dato autenticado `coolify_connection`), como el token de Claude. La conexión guardada gana a `COOLIFY_API_*` y es la única que puede crear |
+| Seguridad | Ese token puede cambiar todo en Coolify y no se puede limitar a unas apps. Nunca va a la PWA, a Claude ni a los logs (los errores lo quitan), las peticiones rechazan redirecciones, y el cliente **solo crea e inicia**: no edita ni borra nada que ya exista |
+| Propuesta de Claude | Un botón del formulario. El servidor arma un texto con el árbol de archivos (3 niveles, sin enlaces ni `node_modules`) y los archivos clave (`package.json`, `Dockerfile`, `.env.example`...; 6 KB cada uno, 40 KB en total) y se lo da a `claude -p` **sin herramientas**. El repo es texto no confiable: la respuesta se valida con zod y se muestra para que la persona la edite; no se crea nada hasta pulsar «Crear en Coolify» |
+| Cómo lee Coolify el repo privado | O una **GitHub App que Coolify ya tiene** (`private-github-app`, el repo como `owner/repo`), o una **clave de despliegue que crea DevPod**: `ssh-keygen` (ed25519, solo existe en disco mientras corre) → se agrega al repo en GitHub como clave de solo lectura con el token del repo (necesita Administration: lectura y escritura) → se registra en Coolify (`/security/keys`) → `private-deploy-key` con `git@github.com:owner/repo.git`. Si la app no se crea, la clave se quita de GitHub |
+| Orden | Proyecto y entorno de Coolify (se crean si no existen) → bases de datos (se crean, se inician y se lee su URL interna) → acceso al repo → aplicación → variables (más la URL de cada base en la variable elegida, por ejemplo `DATABASE_URL`) → primer deploy opcional. La app se guarda en el repo apenas existe. Si un paso falla se informa por paso y lo creado se queda como está (no se deshace nada salvo la clave de GitHub) |
+| Quién despliega | `deploy_trigger` en `projects` y `project_repos` (migración 17). Con GitHub App: `webhook`, como siempre. Con clave de despliegue no hay webhook de GitHub, así que es `api`: después de cada Publicar DevPod pide a Coolify construir la app (`/deploy?uuid=`) y sigue ese deploy |
+| Alcance | Solo admins, para cualquier proyecto. Una app por repo; un repo que ya tiene app no puede crear otra desde aquí |
+
 ## Probar en el navegador
 
 Claude puede levantar la app del proyecto y probarla en un navegador dentro del mismo turno, en cualquier lenguaje con app web. Lo hace con dos servidores MCP que el runner pasa en cada turno (`--mcp-config` con `--strict-mcp-config`, así un `.mcp.json` del repo no agrega servidores): `devpod` (levantar las apps) y `browser` (el servidor MCP de Playwright). Ninguno de los dos abre la red del sandbox.
@@ -350,6 +364,12 @@ devpod/
 | `POST /api/claude/login/code` | Solo admins. Recibe `{code}` (el código que muestra Claude: letras, números y `_-#.~%+/=:`; 400 si trae algo más, porque se escribe en una terminal) y lo entrega al CLI. 409 si no se espera un código |
 | `DELETE /api/claude/login` | Solo admins. Cancela el inicio de sesión y detiene el CLI |
 | `DELETE /api/claude/token` | Solo admins. Olvida el token guardado desde la app y vuelve a usar el de la variable, si la hay. 409 mientras se verifica un código |
+| `GET /api/coolify/connection` | Solo admins. Si hay conexión con Coolify, de dónde viene (`saved`, `environment` o `none`), su dirección y si puede crear cosas (`canWrite`: solo la guardada desde la app). Nunca incluye el token |
+| `PUT /api/coolify/connection` | Solo admins. Recibe `{url, token}`, los comprueba contra Coolify (lista los servidores) y, solo si funcionan, los guarda cifrados. 502 con el mensaje de Coolify si los rechaza |
+| `DELETE /api/coolify/connection` | Solo admins. Borra la conexión guardada; las variables `COOLIFY_API_*`, si existen, vuelven a usarse |
+| `GET /api/coolify/options` | Solo admins. Lo que ofrece Coolify: servidores, proyectos con sus entornos y GitHub Apps. 409 `no_connection` sin conexión guardada |
+| `POST /api/projects/:id/coolify/proposal` | Solo admins. Recibe `{repoId}`: Claude, sin herramientas, lee el árbol de archivos y los archivos clave del repo y propone nombre, tipo de build, puerto, carpeta, variables y bases de datos. La respuesta se valida; 502 si no es una propuesta válida |
+| `POST /api/projects/:id/coolify/provision` | Solo admins. Recibe el plan confirmado (servidor, proyecto y entorno de Coolify, cómo lee el repo, build, puerto, dominio, variables, bases de datos) y lo crea paso a paso. Responde `{ok, appUuid, url, deployStarted, steps}`; 409 si el repo ya tiene app o ya se está creando una |
 | `GET /api/push/key` | Clave pública VAPID para suscribir el navegador a notificaciones |
 | `POST /api/push/subscriptions` / `DELETE` | Suscribe (o quita) este navegador; solo se aceptan servicios push conocidos (FCM, Mozilla, Apple, Windows) |
 | `POST /api/push/test` | Manda un aviso de prueba a los navegadores suscritos |
@@ -415,7 +435,7 @@ Ya tienes el servidor con Coolify y la cuenta de Claude; falta la imagen del pod
 - [ ] Plan de Claude Pro, Max, Ultra, Team o Enterprise (el token de `claude setup-token` lo exige)
 - [ ] Token OAuth de la suscripción: o inicias sesión desde la app (pantalla «Sesión de Claude», solo admins), o lo generas con `claude setup-token` y lo guardas como secreto `CLAUDE_CODE_OAUTH_TOKEN` en Coolify (dura un año; anota su vencimiento en `CLAUDE_TOKEN_EXPIRES_AT`)
 - [ ] Token de GitHub de grano fino (fine-grained) con permiso Contents de lectura y escritura: uno guardado por cuenta u organización, o uno por proyecto, solo para su repo. Para crear repos desde DevPod, además Administration de lectura y escritura y acceso a All repositories
-- [ ] Token de API de Coolify, para leer el estado del deploy
+- [ ] Token de API de Coolify: de solo lectura (`read`) en `COOLIFY_API_TOKEN` para seguir los deploys, y, si quieres crear apps y bases de datos desde la app, otro con `read`, `write`, `deploy` y `read:sensitive` que un admin pega en la pantalla «Coolify» (se guarda cifrado en la base)
 - [ ] Cuenta de Tailscale o Cloudflare Zero Trust, si usas esa capa de acceso
 - [ ] Para entrar con código por correo: una cuenta de Resend con tu dominio verificado (registros DNS que indica Resend) y una API key con permiso de envío (`Sending access`)
 
@@ -450,7 +470,7 @@ Ya tienes el servidor con Coolify y la cuenta de Claude; falta la imagen del pod
 | `CLAUDE_TOKEN_EXPIRES_AT` | Opcional. Día en que vence el token de la variable (`AAAA-MM-DD`, un año después de generarlo): la PWA avisa cuando faltan 30 días o menos. Un token guardado desde la app lleva su propia fecha |
 | `MASTER_KEY` | Clave de 32 bytes para cifrar los tokens de GitHub de cada proyecto |
 | `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL` | Autor de los commits |
-| `COOLIFY_API_URL`, `COOLIFY_API_TOKEN` | Estado de los deploys. Opcionales, pero van juntas: la dirección de Coolify (con o sin `/api/v1`) y un token de solo lectura (`read`). Sin ellas la preview sale como "Sin Coolify" |
+| `COOLIFY_API_URL`, `COOLIFY_API_TOKEN` | Estado de los deploys. Opcionales, pero van juntas: la dirección de Coolify (con o sin `/api/v1`) y un token de solo lectura (`read`). Sin ellas la preview sale como "Sin Coolify". Una conexión guardada desde la app (pantalla «Coolify») tiene prioridad sobre estas variables y es la única con la que se crean cosas |
 | `APP_PASSWORD`, `RESEND_API_KEY` o `CF_ACCESS_AUD` | Acceso a la PWA (al menos una). Cloudflare se exige además de la sesión; contraseña y código por correo son dos formas de abrir sesión. `APP_PASSWORD` necesita 12 caracteres o más |
 | `RESEND_API_KEY`, `MAIL_FROM` | Envío de los códigos con Resend, juntas: la API key (`re_...`, secreto de Coolify) y el remitente en un dominio verificado en Resend, por ejemplo `DevPod <devpod@tudominio.cl>` |
 | `ADMIN_EMAILS` | Correos separados por comas que son administradores siempre; con `RESEND_API_KEY` y sin `APP_PASSWORD` hace falta al menos uno |

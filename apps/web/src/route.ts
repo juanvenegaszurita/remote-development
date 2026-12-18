@@ -18,7 +18,9 @@ export type Route =
   /** #/github: the person's saved GitHub tokens (F16). */
   | { name: 'github' }
   /** #/claude: sign in with Claude from the app, for admins (F19). */
-  | { name: 'claude' };
+  | { name: 'claude' }
+  /** #/coolify: connect Coolify to create apps from the PWA, for admins (F20). */
+  | { name: 'coolify' };
 
 export const AGENTS_TABS = ['agents', 'orchestrations'] as const;
 export type AgentsTab = (typeof AGENTS_TABS)[number];
@@ -33,6 +35,7 @@ export function parseRoute(hash: string): Route {
   if (parts[0] === 'connectors' && parts.length === 1) return { name: 'connectors' };
   if (parts[0] === 'github' && parts.length === 1) return { name: 'github' };
   if (parts[0] === 'claude' && parts.length === 1) return { name: 'claude' };
+  if (parts[0] === 'coolify' && parts.length === 1) return { name: 'coolify' };
   if (parts[0] === 'agents') {
     return { name: 'agents', tab: parts[1] === 'orchestrations' ? 'orchestrations' : 'agents' };
   }
@@ -63,6 +66,7 @@ export function routeHash(route: Route): string {
   if (route.name === 'connectors') return '#/connectors';
   if (route.name === 'github') return '#/github';
   if (route.name === 'claude') return '#/claude';
+  if (route.name === 'coolify') return '#/coolify';
   if (route.name === 'edit') return `#/p/${encodeURIComponent(route.projectId)}/edit`;
   if (route.name === 'agents')
     return route.tab === 'agents' ? '#/agents' : '#/agents/orchestrations';

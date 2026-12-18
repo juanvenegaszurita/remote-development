@@ -1,6 +1,7 @@
 // Shared event types and DTOs between server and web.
 export * from './changes.js';
 export * from './claude.js';
+export * from './coolify.js';
 export * from './deploy.js';
 export * from './events.js';
 export * from './files.js';

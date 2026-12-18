@@ -397,4 +397,16 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE projects ADD COLUMN principal_folder TEXT;
     `,
   },
+  {
+    id: 17,
+    name: 'deploy_trigger',
+    // Who tells Coolify to deploy after a Publish (F20): 'webhook' (GitHub's, the usual) or
+    // 'api' (DevPod, for apps whose repo Coolify reads with a deploy key: no GitHub webhook).
+    sql: `
+      ALTER TABLE projects ADD COLUMN deploy_trigger TEXT NOT NULL DEFAULT 'webhook'
+        CHECK (deploy_trigger IN ('webhook', 'api'));
+      ALTER TABLE project_repos ADD COLUMN deploy_trigger TEXT NOT NULL DEFAULT 'webhook'
+        CHECK (deploy_trigger IN ('webhook', 'api'));
+    `,
+  },
 ];

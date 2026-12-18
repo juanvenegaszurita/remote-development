@@ -293,3 +293,15 @@ Objetivo: que un admin renueve o cree la sesión de la suscripción de Claude de
 - [x] **F19-04 PWA.** Pantalla «Sesión de Claude» (`#/claude`) en escritorio y celular, y botón «Iniciar sesión» en el aviso de vencimiento, solo para admins. *Listo:* se ve el enlace, se pega el código y se ve el resultado.
   - *Notas:* `ClaudeSessionPage.tsx` y `useClaudeSession.ts` (consulta cada 1,5 s mientras el flujo corre). Se corrigió que «Eliminar proyecto» mandaba el cuerpo serializado dos veces y el servidor lo rechazaba siempre.
 - [ ] **F19-05 Prueba real.** En el pod de Coolify: iniciar sesión desde el celular y mandar un mensaje. *Listo:* funciona sin tocar el computador.
+
+## Fase 20: crear la app en Coolify desde la app
+
+Objetivo: con un token de Coolify, crear todo lo necesario para desplegar un repo (proyecto, entorno, bases de datos, la app, sus variables y el primer deploy) desde la PWA, con una propuesta de Claude que la persona corrige. Pedido por el usuario; cambia la regla de que el token de Coolify es de solo lectura.
+
+- [x] **F20-01 Diseño.** Conexión guardada cifrada, solo crear e iniciar, GitHub App o clave de despliegue, quién dispara el deploy. *Listo:* sección «Crear la app en Coolify desde la app» en `docs/arquitectura.md`.
+  - *Notas:* decidido por el usuario: repos privados con GitHub App de Coolify **o** clave de despliegue generada por DevPod; formulario con propuesta de Claude; token en la base de datos; incluye bases de datos desde el inicio. La documentación y una instancia de Coolify no estuvieron al alcance: la API se escribió de memoria.
+- [x] **F20-02 Servidor.** `coolify/connection.ts`, `deploy/coolifyAdmin.ts` (cliente que solo crea), `deploy/deployKey.ts`, `deploy/proposal.ts`, `deploy/provision.ts`, `deploy/trigger.ts`, `routes/coolify.ts`; migración 17 (`deploy_trigger`). *Listo:* con un Coolify simulado se crea todo en orden, se deshace la clave si falla la app y Publicar dispara el deploy cuando corresponde.
+  - *Notas:* `createClaudeAsker` salió de `suggest.ts` (la sugerencia de commit se comporta igual). `GitHubDeployKeyClient` agrega y quita claves de despliegue. El servicio de deploy toma el cliente de Coolify en cada consulta, así una conexión nueva rige sin reiniciar. Pruebas: formas de las peticiones, errores sin token, cifrado, pasos y fallos, snapshot sin seguir enlaces, rutas.
+- [x] **F20-03 PWA.** Pantalla «Coolify» (`#/coolify`) y asistente «Crear app en Coolify» en la lista de repos de la edición del proyecto, solo para admins. *Listo:* se conecta Coolify, se pide la propuesta, se edita y se ve el resultado por paso.
+  - *Notas:* `CoolifyPage.tsx` y `DeployAppModal.tsx`. La variable que llena una base de datos no se pide dos veces. Los valores de las variables se escriben ocultos. No se vio en el navegador.
+- [ ] **F20-04 Prueba real.** En tu Coolify: conectar el token, crear la app de un repo con GitHub App y otro con clave de despliegue, con una base de datos, y publicar. *Listo:* funciona sin tocar Coolify.

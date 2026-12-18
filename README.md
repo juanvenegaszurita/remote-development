@@ -7,6 +7,7 @@ Este kit trae el diseño, el plan y la configuración para construir DevPod con 
 | Archivo | Para qué sirve |
 | --- | --- |
 | `CLAUDE.md` | Contexto y reglas que Claude Code lee al empezar cada sesión |
+| `doc/README.md` | Guía de uso: instalación, proyectos, publicar, Coolify, seguridad y problemas comunes (un archivo por tema) |
 | `docs/arquitectura.md` | Diseño completo: componentes, flujos, código, API, seguridad, riesgos |
 | `docs/arquitectura.png` | Diagrama de arquitectura (también está en Mermaid dentro del documento) |
 | `docs/plan.md` | Tareas por fase con ID y criterio de "Listo" |

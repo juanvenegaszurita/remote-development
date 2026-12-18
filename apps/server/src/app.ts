@@ -23,6 +23,7 @@ import type { WorkflowEngine } from './workflows/engine.js';
 import type { PushService } from './push/service.js';
 import { registerPushRoutes } from './routes/push.js';
 import { registerClaudeRoutes, type ClaudeRoutesDeps } from './routes/claude.js';
+import { registerCoolifyRoutes, type CoolifyRoutesDeps } from './routes/coolify.js';
 import { registerStatusRoutes, type StatusOptions } from './routes/status.js';
 import { registerUserRoutes } from './routes/users.js';
 import { registerConnectorRoutes, type ConnectorRouteOptions } from './routes/connectors.js';
@@ -62,6 +63,8 @@ export interface AppDeps {
   status?: StatusOptions;
   /** Sign in with Claude from the app (F19). */
   claude?: ClaudeRoutesDeps;
+  /** Create the Coolify app of a repo (F20). */
+  coolify?: CoolifyRoutesDeps;
   logger?: boolean;
   socket?: SessionSocketOptions;
   /** Folder of the built PWA; omitted, only the API is served. */
@@ -98,6 +101,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   });
   registerStatusRoutes(app, deps.status ?? {});
   if (deps.claude) registerClaudeRoutes(app, deps.claude);
+  if (deps.coolify) registerCoolifyRoutes(app, deps.coolify);
   registerUserRoutes(app, deps.auth);
   registerProjectRoutes(app, deps.projects, deps.access);
   if (deps.access) registerMemberRoutes(app, deps.access, deps.auth);

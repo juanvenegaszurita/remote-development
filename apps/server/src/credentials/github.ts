@@ -18,7 +18,9 @@ export type GitHubErrorCode =
   /** Creating a repo (F17): GitHub refused the token, the account or the name. */
   | 'no_create_permission'
   | 'owner_not_found'
-  | 'repo_name_rejected';
+  | 'repo_name_rejected'
+  /** Deploy keys (F20): the token cannot administer the repo. */
+  | 'no_admin_permission';
 
 export class GitHubError extends Error {
   override name = 'GitHubError';
@@ -66,6 +68,18 @@ export interface GitHubAccountClient {
   createRepo(token: string, repo: NewRepo): Promise<GithubRepoOption>;
 }
 
+/** Deploy keys: a read-only SSH key that lets Coolify clone a private repo (F20). */
+export interface GitHubDeployKeyClient {
+  /** Adds `publicKey` as a read-only deploy key of the repo; needs Administration: write. */
+  addDeployKey(
+    token: string,
+    repo: GitHubRepo,
+    key: { title: string; publicKey: string },
+  ): Promise<{ id: number }>;
+  /** Removes a key this server added (to undo a creation that did not finish). */
+  removeDeployKey(token: string, repo: GitHubRepo, id: number): Promise<void>;
+}
+
 export interface NewRepo {
   org: string | null;
   name: string;
@@ -98,7 +112,7 @@ interface RepoResponse {
 
 export function createGitHubClient(
   fetchImpl: typeof fetch = fetch,
-): GitHubClient & GitHubAccountClient {
+): GitHubClient & GitHubAccountClient & GitHubDeployKeyClient {
   async function call(url: string, init: RequestInit): Promise<Response> {
     try {
       return await fetchImpl(url, { ...init, signal: AbortSignal.timeout(15_000) });
@@ -107,7 +121,7 @@ export function createGitHubClient(
     }
   }
 
-  const rest = (path: string, token: string, body?: object) =>
+  const rest = (path: string, token: string, body?: object, method?: string) =>
     call(`https://api.github.com${path}`, {
       headers: {
         Accept: 'application/vnd.github+json',
@@ -116,7 +130,8 @@ export function createGitHubClient(
         'User-Agent': 'devpod',
         ...(body ? { 'Content-Type': 'application/json' } : {}),
       },
-      ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
+      ...(body ? { method: method ?? 'POST', body: JSON.stringify(body) } : {}),
+      ...(!body && method ? { method } : {}),
     });
 
   /** The answer of a call about the token itself, not about a repo. */
@@ -193,6 +208,37 @@ export function createGitHubClient(
         private: body.private === true,
         description: typeof body.description === 'string' ? body.description : null,
       };
+    },
+
+    async addDeployKey(token, repo, key) {
+      const response = await rest(`/repos/${repo.owner}/${repo.name}/keys`, token, {
+        title: key.title,
+        key: key.publicKey,
+        read_only: true,
+      });
+      if (response.status === 401)
+        throw new GitHubError('invalid_token', 'token rejected by GitHub');
+      if (response.status === 403 || response.status === 404) {
+        throw new GitHubError('no_admin_permission', 'the token cannot add deploy keys');
+      }
+      if (!response.ok) {
+        throw new GitHubError('github_unavailable', `GitHub API answered ${response.status}`);
+      }
+      const body = (await response.json()) as { id?: unknown };
+      if (typeof body.id !== 'number') {
+        throw new GitHubError('github_unavailable', 'GitHub did not say which key it added');
+      }
+      return { id: body.id };
+    },
+
+    async removeDeployKey(token, repo, id) {
+      const response = await rest(
+        `/repos/${repo.owner}/${repo.name}/keys/${id}`,
+        token,
+        undefined,
+        'DELETE',
+      );
+      await response.body?.cancel();
     },
 
     async verifyPushAccess(repo, token) {

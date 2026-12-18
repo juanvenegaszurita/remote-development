@@ -19,6 +19,7 @@ import { SpecPanel } from '../components/SpecPanel.js';
 import { UsagePanel } from '../components/UsagePanel.js';
 import { UserBadge, UsersOrNothing } from '../components/UsersPage.js';
 import { ClaudeSessionPage } from '../components/ClaudeSessionPage.js';
+import { CoolifyPage } from '../components/CoolifyPage.js';
 import { GithubPage } from '../components/GithubPage.js';
 import { ConnectorsPage } from '../components/ConnectorsPage.js';
 import type { ProjectTab } from '../route.js';
@@ -61,6 +62,16 @@ export function MobileLayout(props: LayoutProps) {
             >
               <Icon name="plug" />
             </button>
+            {props.user.role === 'admin' && (
+              <button
+                type="button"
+                onClick={() => props.navigate({ name: 'coolify' })}
+                aria-label="Coolify"
+                className="grid size-11 place-items-center rounded-xl text-zinc-400 active:bg-zinc-900"
+              >
+                <Icon name="globe" />
+              </button>
+            )}
             {props.user.role === 'admin' && (
               <button
                 type="button"
@@ -191,6 +202,27 @@ export function MobileLayout(props: LayoutProps) {
     );
   }
 
+  if (route.name === 'coolify') {
+    return (
+      <div className="flex h-full flex-col">
+        <header className="pt-safe flex items-center gap-1 border-b border-zinc-800 pr-4 pl-1">
+          <button
+            type="button"
+            onClick={back}
+            aria-label="Volver a proyectos"
+            className="grid size-11 shrink-0 place-items-center rounded-xl text-zinc-300 active:bg-zinc-900"
+          >
+            <Icon name="back" />
+          </button>
+          <h1 className="flex h-14 items-center font-semibold">Coolify</h1>
+        </header>
+        <main className="pb-safe min-h-0 flex-1">
+          <CoolifyPage user={props.user} />
+        </main>
+      </div>
+    );
+  }
+
   if (route.name === 'claude') {
     return (
       <div className="flex h-full flex-col">
@@ -286,6 +318,7 @@ export function MobileLayout(props: LayoutProps) {
                   project={project}
                   onSaved={props.onProjectUpdated}
                   onReposChanged={props.reloadProjects}
+                  isAdmin={props.user.role === 'admin'}
                   onCancel={toProject}
                 />
                 {canManage(project) && <ProjectMembers project={project} />}

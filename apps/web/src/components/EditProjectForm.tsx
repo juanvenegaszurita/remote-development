@@ -26,6 +26,8 @@ export function EditProjectForm(props: {
   onCancel: () => void;
   /** A repo of the workspace was added, edited or removed: reload the projects. */
   onReposChanged?: () => void;
+  /** Admins create the Coolify app of a repo from the repos list (F20). */
+  isAdmin?: boolean;
 }) {
   const { project } = props;
   const [values, setValues] = useState<EditProjectValues>(() => editValuesOf(project));
@@ -234,7 +236,11 @@ export function EditProjectForm(props: {
           {checkingToken ? 'Verificando el token con GitHub' : busy ? 'Guardando' : ''}
         </p>
       </form>
-      <ProjectRepos project={project} onChanged={() => props.onReposChanged?.()} />
+      <ProjectRepos
+        project={project}
+        onChanged={() => props.onReposChanged?.()}
+        isAdmin={props.isAdmin === true}
+      />
     </div>
   );
 }

@@ -1,0 +1,88 @@
+# 12. Problemas comunes
+
+Los mensajes están como los ves en la app. Si no encuentras el tuyo, mira el tema que corresponde: el índice está en [README](README.md).
+
+## Claude no responde
+
+| Qué ves | Qué pasa | Qué hacer |
+| --- | --- | --- |
+| «Claude rechazó el token de la suscripción…» | El token venció, fue revocado o no es válido | Un admin inicia sesión de nuevo en **Sesión de Claude** ([tema 3](03-sesion-de-claude.md)), o renueva `CLAUDE_CODE_OAUTH_TOKEN` en Coolify |
+| «Sin sesión» en la pantalla Sesión de Claude | No hay ningún token | Inicia sesión desde la app |
+| El turno termina con «Sandbox no disponible» | El aislamiento de Claude no pudo arrancar en el pod | Revisa que el contenedor tenga `seccomp=unconfined`, `apparmor=unconfined` y `systempaths=unconfined` ([tema 1](01-instalacion.md)) |
+| El chat se detiene y avisa de la cuota | Se agotó tu sesión de 5 horas o la semana de la suscripción | Espera a la hora que indica el aviso; el panel **Uso** muestra cuánto llevas |
+| «Claude está trabajando en este proyecto…» | Hay un turno (o una publicación) en curso en ese proyecto | Espera a que termine, o pulsa **Detener** |
+| Un conector avisa que falló | No conectó durante el turno | El turno siguió sin él; revisa el conector con **Probar** ([tema 10](10-conectores-y-agentes.md)) |
+
+## Iniciar sesión con Claude desde la app
+
+| Qué ves | Qué hacer |
+| --- | --- |
+| «Se acabó el tiempo. Inicia el proceso de nuevo.» | Pasaron 10 minutos. Pulsa **Iniciar sesión con Claude** otra vez |
+| «Claude no aceptó el código. Inicia el proceso de nuevo y pega el código completo.» | El código estaba incompleto o venció. Cópialo entero (con lo que va después del `#`) |
+| «Claude no respondió al código…» | Pasaron 90 segundos sin respuesta. Empieza de nuevo |
+| «No se pudo ejecutar el inicio de sesión (faltan python3 o claude en el pod)» | La imagen del pod está incompleta; vuelve a desplegarla |
+| «Ya hay un inicio de sesión en curso» | Otro admin tiene uno abierto: termínalo o pulsa **Cancelar** |
+| Nada de lo anterior funciona | Usa la [Opción B](03-sesion-de-claude.md): `claude setup-token` en tu computador y el secreto en Coolify |
+
+## Crear y abrir proyectos
+
+| Qué ves | Qué hacer |
+| --- | --- |
+| «Ya existe un proyecto con ese nombre.» | Elige otro nombre |
+| «Hay un proyecto archivado con ese nombre» | Un proyecto archivado conserva su nombre. Elige otro, o elimina el archivado |
+| «El link debe ser un repo de GitHub por HTTPS» | Usa `https://github.com/usuario/repo` |
+| «GitHub rechazó el token» | Revisa que esté bien copiado y que no haya vencido |
+| «No se encontró el repo, o el token no tiene acceso a él» | El token no incluye ese repo (en un token fine-grained, agrégalo a la lista de repos) |
+| «El token no puede subir cambios a este repo» | Dale el permiso **Contents: lectura y escritura** |
+| «GitHub no deja crear repos con este token» | Dale **Administration: lectura y escritura** y acceso a **All repositories** |
+| «No existe esa organización, o el token no puede crear repos en ella» | Revisa el nombre de la organización y que el token pertenezca a ella |
+| «GitHub no aceptó ese nombre» | Probablemente ya existe un repo con ese nombre en esa cuenta |
+| «El token de GitHub no puede agregar claves de despliegue a este repo» | Dale **Administration: lectura y escritura** sobre el repo ([tema 8](08-preview-y-coolify.md)) |
+| El proyecto quedó en **error** | La pantalla muestra el motivo. Elimínalo y créalo de nuevo |
+| Un repo adicional quedó en **error** | Quítalo y agrégalo otra vez (revisa el link y el token) |
+| «Esa carpeta ya existe en el proyecto» / «está reservada» | Elige otro nombre de carpeta; no valen `specs`, `graphify-out`, `node_modules` ni nombres que empiecen con punto |
+| «Un proyecto puede tener hasta 5 repos adicionales» | Es el máximo; crea otro proyecto |
+
+## Publicar y traer
+
+| Qué ves | Qué hacer |
+| --- | --- |
+| «No hay cambios para publicar.» | No hay nada pendiente respecto al último commit publicado |
+| «Los cambios cambiaron desde que los revisaste. Revisa el diff de nuevo.» | Claude (u otro chat) modificó archivos mientras mirabas. Vuelve a revisar y publica |
+| «La rama de preview … en GitHub tiene commits que no están aquí. No se forzó el push…» | Alguien subió commits por fuera. Pulsa **Traer** en Cambios y vuelve a publicar ([tema 6](06-chat-y-cambios.md)) |
+| «GitHub rechazó el push (¿rama protegida o token sin permiso de escritura?)» | Quita la protección de la rama de preview o corrige el permiso del token. El commit quedó guardado en el pod |
+| «No se pudo subir a GitHub… puedes reintentar» | Falla de red o de GitHub. Reintenta; el commit ya está hecho |
+| «Este proyecto no tiene un token de GitHub guardado para publicar.» | El proyecto fue archivado o su token se borró. Cambia el token en **Editar proyecto** |
+| Con varios repos, uno falló y los demás no | Es lo esperado: los demás quedaron publicados. Usa **Reintentar** en el que falló |
+| «La configuración de git del proyecto tiene algo que el servidor no ejecuta» | El repo declara un filtro de git u otra cosa que DevPod no ejecuta por seguridad. Quítalo del repo |
+| «No se encontró el último commit publicado…» | Se reescribió el historial del repo. Habla con quien administra el pod |
+
+## Preview y Coolify
+
+| Qué ves | Qué hacer |
+| --- | --- |
+| Preview dice **Sin Coolify** | El pod no tiene `COOLIFY_API_*` ni una conexión guardada, o el repo no tiene el UUID de su app ([tema 8](08-preview-y-coolify.md)) |
+| Preview dice **Sin datos** | Coolify no respondió; el mensaje explica por qué. Revisa su dirección y el token |
+| **Falló** | El build falló en Coolify: mira sus logs |
+| «Primero conecta Coolify con un token de escritura» | Conecta Coolify en la pantalla **Coolify** |
+| «Coolify respondió 403…» o «sin permiso» | El token no tiene `read`, `write` y `deploy` (y `read:sensitive` para las bases de datos) |
+| «Coolify respondió 422: campo: …» | Tu versión de Coolify no acepta ese campo o valor. El mensaje dice cuál; corrígelo en el formulario, o avisa si es un fallo de DevPod |
+| La base de datos se creó pero «Coolify no mostró su URL» | Falta el permiso `read:sensitive` en el token. Copia la URL a la variable en Coolify |
+| «Este repo ya tiene una app de Coolify» | Un repo solo crea su app una vez desde aquí; edita la existente en Coolify |
+| La app creada con clave de despliegue no se despliega al publicar | Falta la conexión guardada (se quitó o el token perdió el permiso `deploy`). Reconéctala, o lanza el deploy desde Coolify |
+
+## Eliminar y archivar
+
+| Qué ves | Qué hacer |
+| --- | --- |
+| «Escribe el nombre del proyecto tal como está para confirmar.» | El nombre debe coincidir (mayúsculas incluidas) |
+| «El proyecto todavía se está creando» | Espera a que termine o falle |
+| «Claude está trabajando en este proyecto…» | Detén el turno y vuelve a intentar |
+
+## Acceso
+
+| Qué ves | Qué hacer |
+| --- | --- |
+| No llega el código por correo | El correo debe estar invitado en **Personas** (o en `ADMIN_EMAILS`), y Resend debe tener tu dominio verificado. Por seguridad, la pantalla responde igual si el correo no existe |
+| El servidor no arranca | Falta una forma de acceso, `MASTER_KEY` tiene un formato inválido, o definiste `ANTHROPIC_API_KEY`. Mira los logs del contenedor |
+| Los tokens guardados dejaron de funcionar tras un cambio | Cambiaste la `MASTER_KEY`. Con otra clave no se pueden leer; vuelve a la anterior o vuelve a cargar los tokens |

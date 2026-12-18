@@ -31,6 +31,10 @@ export const githubMessages: Record<GitHubErrorCode, [number, string]> = {
   ],
   github_unavailable: [502, 'GitHub no respondió. Intenta de nuevo en un momento.'],
   saved_token_not_found: [422, 'Ese token guardado ya no existe. Elige otro.'],
+  no_admin_permission: [
+    422,
+    'El token de GitHub no puede agregar claves de despliegue a este repo. Dale el permiso Administration: lectura y escritura.',
+  ],
   no_create_permission: [
     422,
     'GitHub no deja crear repos con este token. Dale el permiso Administration: lectura y escritura y acceso a todos los repos (All repositories).',

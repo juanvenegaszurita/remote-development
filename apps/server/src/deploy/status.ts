@@ -12,7 +12,8 @@ export class DeployError extends Error {
 export interface DeployServiceOptions {
   db: Database;
   /** Without it (no COOLIFY_API_URL/TOKEN) every project is `unconfigured`. */
-  coolify?: CoolifyClient | undefined;
+  /** A function when the connection can change while the server runs (F20). */
+  coolify?: CoolifyClient | (() => CoolifyClient | undefined) | undefined;
   /** Every change of a watched project's status (the server broadcasts `deploy_status`). */
   onStatus?: (projectId: string, status: DeployStatus) => void;
   onError?: (error: unknown, projectId: string) => void;
@@ -92,7 +93,9 @@ function status(
 }
 
 export function createDeployService(options: DeployServiceOptions): DeployService {
-  const { db, coolify } = options;
+  const { db } = options;
+  const clientNow = (): CoolifyClient | undefined =>
+    typeof options.coolify === 'function' ? options.coolify() : options.coolify;
   const pollMs = options.pollMs ?? 5_000;
   const pickupMs = options.pickupMs ?? 3 * 60_000;
   const maxMs = options.maxMs ?? 20 * 60_000;
@@ -170,6 +173,7 @@ export function createDeployService(options: DeployServiceOptions): DeployServic
     const { projectId, repo } = partsOf(key);
     const row = appUuidOf(projectId, repo);
     if (!row) return Promise.reject(new DeployError('project_not_found'));
+    const coolify = clientNow();
     if (!coolify) {
       return Promise.resolve({
         status: status('unconfigured', {
@@ -252,7 +256,7 @@ export function createDeployService(options: DeployServiceOptions): DeployServic
       return tagged((await read(keyOf(projectId, repo), false)).status, repo);
     },
     watch(projectId, commit, repo = MAIN_REPO_ID) {
-      if (closed || !coolify) return;
+      if (closed || !clientNow()) return;
       const key = keyOf(projectId, repo);
       const previous = watches.get(key);
       if (previous) stop(key, previous);

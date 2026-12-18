@@ -1,6 +1,6 @@
 import { dirname, join } from 'node:path';
 import { createHmac } from 'node:crypto';
-import { MAIN_REPO_ID } from '@devpod/shared';
+import { MAIN_REPO_ID, type DeployPlanInput } from '@devpod/shared';
 import { mkdir } from 'node:fs/promises';
 import { TurnQueue } from './agent/queue.js';
 import { createRunner } from './agent/runner.js';
@@ -11,7 +11,7 @@ import { createConnectorStore } from './connectors/store.js';
 import { probeMcpServer } from './connectors/probe.js';
 import { createDevTools } from './devtools/turn.js';
 import { createSessionService, type SessionService } from './agent/sessions.js';
-import { createCommitMessageSuggester } from './agent/suggest.js';
+import { createClaudeAsker, createCommitMessageSuggester } from './agent/suggest.js';
 import { buildApp } from './app.js';
 import { createAuth } from './auth/index.js';
 import { createCloudflareAccess } from './auth/cloudflare.js';
@@ -21,7 +21,12 @@ import { createUserStore } from './auth/users.js';
 import { createProjectAccess } from './auth/access.js';
 import { loadConfig } from './config.js';
 import { createGitHubClient } from './credentials/github.js';
+import { createCoolifyConnection } from './coolify/connection.js';
 import { createCoolifyClient } from './deploy/coolify.js';
+import { createCoolifyAdmin } from './deploy/coolifyAdmin.js';
+import { createDeployProposer } from './deploy/proposal.js';
+import { createProvisioner, ProvisionError } from './deploy/provision.js';
+import { createPublishDeployer } from './deploy/trigger.js';
 import { createDeployService, DeployError } from './deploy/status.js';
 import { resolveAskpass } from './git/askpass.js';
 import { Vault } from './credentials/vault.js';
@@ -34,6 +39,7 @@ import { createProjectFiles } from './projects/files.js';
 import { createProjectPaths } from './projects/paths.js';
 import { createProjectService } from './projects/service.js';
 import { removeClaudeHistory } from './projects/cleanup.js';
+import { createRepoStore } from './projects/repos.js';
 import { createRepoService } from './projects/repoService.js';
 import { createWorkflowEngine } from './workflows/engine.js';
 import { createGraphRebuilder } from './graphify/rebuild.js';
@@ -76,15 +82,38 @@ const auth = createAuth({
 const access = createProjectAccess(db);
 const queue = new TurnQueue();
 const vault = new Vault(config.masterKey);
+// The Coolify connection: the token saved from the app (it can create things) wins over the
+// read-only COOLIFY_API_* variables (F20).
+const coolifyConnection = createCoolifyConnection({
+  db,
+  vault,
+  environment: config.coolify,
+});
+const repoStore = createRepoStore(db, vault);
+/** A client that can create things: only with the connection saved from the app. */
+const writeAdmin = () => {
+  const credentials = coolifyConnection.current();
+  return credentials?.source === 'saved'
+    ? createCoolifyAdmin({ baseUrl: credentials.baseUrl, token: credentials.token })
+    : null;
+};
 const deploy = createDeployService({
   db,
-  coolify:
-    config.coolify === undefined
+  coolify: () => {
+    const credentials = coolifyConnection.current();
+    return credentials === undefined || credentials === null
       ? undefined
-      : createCoolifyClient({ baseUrl: config.coolify.url, token: config.coolify.token }),
+      : createCoolifyClient({ baseUrl: credentials.baseUrl, token: credentials.token });
+  },
   onStatus: (projectId, status) =>
     sessions.broadcast(projectId, { type: 'deploy_status', deploy: status }),
   onError: (error, projectId) => app.log.error({ projectId, err: error }, 'deploy watch failed'),
+});
+const publishDeployer = createPublishDeployer({
+  store: repoStore,
+  admin: writeAdmin,
+  watch: (projectId, commit, repo) => deploy.watch(projectId, commit, repo),
+  onError: (error, projectId) => app.log.error({ projectId, err: error }, 'coolify deploy failed'),
 });
 const changes = createProjectChanges({
   db,
@@ -95,7 +124,7 @@ const changes = createProjectChanges({
   suggest: createCommitMessageSuggester(),
   onChanged: (projectId, diff) => sessions.broadcast(projectId, { type: 'diff_updated', diff }),
   // Coolify deploys the preview branch on GitHub's webhook: follow that deploy.
-  onPublished: (projectId, commit, repo) => deploy.watch(projectId, commit, repo),
+  onPublished: publishDeployer,
   rebuildGraph: createGraphRebuilder(),
   onError: (error, context) => app.log.error({ err: error, context }, 'changes job failed'),
   // Traer de GitHub: Claude merges in a conversation of its own (sessions is set below).
@@ -216,6 +245,13 @@ const orchestrations = createOrchestrationEngine({
   agents,
   onError: (error, context) => app.log.error({ err: error, context }, 'orchestration failed'),
 });
+const deployProposer = createDeployProposer(createClaudeAsker({ timeoutMs: 180_000 }));
+const provisioner = createProvisioner({
+  admin: writeAdmin,
+  github,
+  store: repoStore,
+  onChanged: (projectId, repoId) => appChanged(projectId, repoId),
+});
 const app = buildApp({
   trustProxyHops: config.trustProxyHops,
   logger: true,
@@ -248,6 +284,22 @@ const app = buildApp({
     usage: () => usage.get(),
   },
   claude: { login: claudeLogin, auth: claudeAuth },
+  coolify: {
+    connection: coolifyConnection,
+    makeAdmin: (baseUrl, token) => createCoolifyAdmin({ baseUrl, token }),
+    admin: writeAdmin,
+    propose: async (projectId, repoId) => {
+      const project = db
+        .prepare<[string], { slug: string }>(
+          "SELECT slug FROM projects WHERE id = ? AND status = 'ready'",
+        )
+        .get(projectId);
+      const repo = repoStore.get(projectId, repoId);
+      if (!project || !repo) throw new ProvisionError('repo_missing', 'repo not found');
+      return deployProposer(await paths.resolveInProject(project.slug, repo.path));
+    },
+    provision: (projectId, plan) => provisioner(projectId, plan as DeployPlanInput),
+  },
   repos,
   projects: createProjectService({
     db,

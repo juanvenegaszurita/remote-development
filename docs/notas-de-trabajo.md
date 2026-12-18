@@ -20,6 +20,7 @@ Lo que se aprendió trabajando con Claude en este repo y no está en `docs/plan.
 - En el sandbox de Claude Code `npm install` falla al compilar `better-sqlite3`; con `npm install --ignore-scripts --cache <carpeta temporal>` basta (esa versión trae el binario). Después `git checkout package-lock.json`.
 - `api()` de la PWA serializa `body` con `JSON.stringify`: pásale el objeto, no un string (un string se enviaría doble y el servidor lo vería como texto).
 - Inicio de sesión con Claude (F19): el token vive en `process.env.CLAUDE_CODE_OAUTH_TOKEN` (lo escribe `claude/auth.ts`) y el runner lo lee en cada turno; para borrar una variable de `process.env` usa `Reflect.deleteProperty` (asignar `undefined` guarda el texto `"undefined"`).
+- Coolify (F20): `deploy/coolifyAdmin.ts` se escribió de memoria sobre la API v4 y **no se verificó contra una instancia**. En la primera prueba real, si Coolify rechaza algún campo (responde 422 con la lista), se corrige ahí y en `test/coolifyDeploy.test.ts`. Coolify rechaza campos que no conoce, por eso el cuerpo que se envía es el mínimo.
 - Test inestable conocido: en `apps/web/src/components.test.tsx`, «asks again while building and follows deploy_status» falla a veces con la máquina cargada; pasa al repetirlo.
 
 ## Probar en el navegador sin servicios reales
@@ -33,6 +34,7 @@ Lo que se aprendió trabajando con Claude en este repo y no está en `docs/plan.
 
 ## Pendiente
 
+- Fase 20 (crear la app en Coolify): falta F20-04. Sin verificar: los nombres de campos de la API de Coolify (`private-github-app`, `private-deploy-key`, `/security/keys`, `/databases/<tipo>`, `internal_db_url`, `/deploy?uuid=`), los permisos que exige cada uno y que `GET /github-apps` exista en tu versión. Tampoco se probó el asistente en el navegador.
 - Fase 19 (iniciar sesión con Claude desde la app): falta F19-05. Sin verificar: que el helper `claude-pty.py` quede root-owned en la imagen construida, y un inicio de sesión real de punta a punta (se probó solo hasta el enlace; el resto con un CLI falso).
 - Fase 18 (repos a la misma altura): falta F18-07, convertir un proyecto real en el pod. Sin verificar con el CLI real: que Claude cargue `.claude/rules/devpod-workspace.md` y `CLAUDE.md` desde una carpeta sin git y que `--resume` siga la misma sesión tras convertir (el `cwd` no cambia, así que debería).
 - Fase 6 está en espera por decisión del usuario.

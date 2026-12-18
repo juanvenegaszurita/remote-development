@@ -1,0 +1,59 @@
+# 6. Chat y cambios
+
+Un proyecto abierto tiene cinco pestañas en el celular, y tres columnas en el escritorio (proyectos, chat y un panel con las demás):
+
+| Pestaña | Qué hay |
+| --- | --- |
+| **Chat** | La conversación con Claude |
+| **Cambios** | Lo que cambió en los repos, y los botones para publicar, descartar y traer |
+| **Archivos** | El explorador de archivos del proyecto (solo lectura) |
+| **Specs** | Las fases del flujo Spec-Driven ([tema 7](07-spec-driven.md)) |
+| **Preview** | El estado del deploy y el link de la app ([tema 8](08-preview-y-coolify.md)) |
+
+En el escritorio puedes minimizar, maximizar y cambiar el ancho de las columnas; la app recuerda cómo las dejaste en ese navegador.
+
+## Hablar con Claude
+
+Escribe lo que necesitas y envía. Claude lee el código, edita archivos y corre comandos **dentro de la carpeta del proyecto**. Verás en el chat lo que va haciendo: sus respuestas, las herramientas que usa (con su resultado) y, si probó tu app en el navegador, las capturas.
+
+- **Detener** corta el turno que está en curso.
+- **Un turno a la vez por proyecto.** Si mandas otro mensaje mientras Claude trabaja (o desde otro chat del mismo proyecto), espera su turno. Proyectos distintos trabajan en paralelo.
+- **Varias conversaciones por proyecto:** el selector de la cabecera del chat cambia de conversación, crea una nueva, la renombra o la borra. Cada una tiene su propia memoria de Claude; todas trabajan sobre los mismos archivos.
+- Claude entiende el proyecto con un **grafo de código** (Graphify), que se reconstruye después de publicar.
+- **Permisos:** Claude puede leer y editar archivos y correr comandos de desarrollo, pero **no puede hacer `git push`**, ni leer fuera del proyecto. Si intenta algo que las reglas bloquean, el chat te lo muestra en vez de preguntar (en este modo no hay preguntas interactivas).
+
+## Revisar los cambios
+
+La pestaña **Cambios** compara cada repo con su **último commit publicado** (no con lo último que commiteó Claude), así ves todo lo pendiente. Toca un archivo para ver su diff. El resultado sale de `git`, no de lo que Claude cuenta en el chat.
+
+## Publicar
+
+**Publicar** sube los cambios a la rama de preview del repo (por defecto `preview`), y Coolify la despliega.
+
+1. Pulsa **Publicar** y revisa el resumen.
+2. Escribe el **mensaje del commit**. DevPod le pide a Claude que sugiera uno según tus cambios y los commits recientes; edítalo si quieres.
+3. Confirma.
+
+Cosas que conviene saber:
+
+- DevPod hace el commit y el push por ti, desde un repo temporal limpio y con el token de ese repo. **Claude no puede empujar**: solo este botón.
+- **Nunca fuerza el push.** Si la rama de preview en GitHub tiene commits que no están en tu carpeta, Publicar se niega y te lo dice.
+- Con la versión de los cambios que revisaste: si Claude los cambió mientras mirabas, Publicar te pide revisar de nuevo.
+- Si hay varios repos con cambios, se publican todos con el mismo mensaje; el panel muestra el resultado de cada uno ([tema 5](05-varios-repos.md)).
+- En proyectos Spec-Driven, Publicar sube también la rama de la feature (`001-nombre`).
+- El **historial de publicaciones** lista cada una con su commit, su mensaje, su repo, su estado y el estado del deploy.
+
+## Traer de GitHub
+
+Si alguien subió commits a la rama de preview fuera de DevPod, **Publicar** se niega. El botón **Traer** (en Cambios) los trae:
+
+- Si no tienes nada pendiente, avanza solo.
+- Si ambos lados tienen commits nuevos, DevPod le pide a Claude que haga el merge, y después publicas.
+
+## Descartar
+
+**Descartar** vuelve el repo al último commit publicado: borra los cambios y los archivos nuevos sin commitear. Pide confirmación y, si hay varios repos, se puede por repo. **No se puede deshacer.**
+
+## Explorador de archivos
+
+La pestaña **Archivos** muestra el árbol del proyecto y deja leer cualquier archivo (también ve lo que Claude acaba de crear). Es de solo lectura, no sigue enlaces fuera del proyecto y nunca muestra la carpeta `.git`.

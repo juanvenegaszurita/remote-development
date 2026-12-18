@@ -1,5 +1,11 @@
 import type { Database } from 'better-sqlite3';
-import { MAIN_REPO_ID, type ProjectRepoDto, type RepoRole, type RepoStatus } from '@devpod/shared';
+import {
+  MAIN_REPO_ID,
+  type DeployTrigger,
+  type ProjectRepoDto,
+  type RepoRole,
+  type RepoStatus,
+} from '@devpod/shared';
 import type { Vault } from '../credentials/vault.js';
 
 /**
@@ -158,6 +164,20 @@ export function createRepoStore(db: Database, vault?: Vault) {
        @ciphertext, @iv, @authTag, @keyVersion,
        (SELECT id FROM github_tokens WHERE id = @githubTokenId))`,
   );
+  const principalTrigger = db.prepare<[string], { deploy_trigger: DeployTrigger }>(
+    'SELECT deploy_trigger FROM projects WHERE id = ?',
+  );
+  const secondaryTrigger = db.prepare<[string, string], { deploy_trigger: DeployTrigger }>(
+    'SELECT deploy_trigger FROM project_repos WHERE project_id = ? AND id = ?',
+  );
+  const setPrincipalApp = db.prepare<[string | null, DeployTrigger, string]>(
+    'UPDATE projects SET coolify_app_uuid = ?, deploy_trigger = ? WHERE id = ?',
+  );
+  const setSecondaryApp = db.prepare<[string | null, DeployTrigger, string, string]>(
+    `UPDATE project_repos SET coolify_app_uuid = ?, deploy_trigger = ?,
+       updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+     WHERE project_id = ? AND id = ? AND status != 'removed'`,
+  );
   const setPrincipalFolder = db.prepare<[string | null, string]>(
     'UPDATE projects SET principal_folder = ? WHERE id = ?',
   );
@@ -276,6 +296,26 @@ export function createRepoStore(db: Database, vault?: Vault) {
         keyVersion: secret.keyVersion,
         githubTokenId: repo.githubTokenId ?? null,
       });
+    },
+
+    /** Who tells Coolify to deploy after a Publish of this repo (F20). */
+    deployTrigger(projectId: string, repoId: string): DeployTrigger {
+      const row =
+        repoId === MAIN_REPO_ID
+          ? principalTrigger.get(projectId)
+          : secondaryTrigger.get(projectId, repoId);
+      return row?.deploy_trigger ?? 'webhook';
+    },
+
+    /** The Coolify app of a repo, set by DevPod after creating it (F20), and how it deploys. */
+    setCoolifyApp(
+      projectId: string,
+      repoId: string,
+      appUuid: string | null,
+      trigger: DeployTrigger,
+    ): void {
+      if (repoId === MAIN_REPO_ID) setPrincipalApp.run(appUuid, trigger, projectId);
+      else setSecondaryApp.run(appUuid, trigger, projectId, repoId);
     },
 
     /** Where the first repo lives in the project folder (null: it is the project folder). */
