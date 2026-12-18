@@ -1,9 +1,12 @@
-import type { GithubRepoOption, GithubTokenDto } from '@devpod/shared';
-import { useEffect, useState, type ReactNode } from 'react';
-import { useGithubRepos } from '../hooks/useGithub.js';
+import { githubRepoOptionSchema, type GithubRepoOption, type GithubTokenDto } from '@devpod/shared';
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
+import { api, ApiError } from '../api.js';
+import { TOKENS_URL, useGithubRepos } from '../hooks/useGithub.js';
 import { Field, inputClass } from './Field.js';
+import { Modal } from './Modal.js';
+import { TokenHelpButton } from './TokenHelp.js';
 
-export const NEW_TOKEN_URL = 'https://github.com/settings/personal-access-tokens/new';
+export { NEW_TOKEN_URL } from './TokenHelp.js';
 
 export interface TokenChoice {
   /** A saved token; empty: `token`, or none. */
@@ -47,7 +50,7 @@ export function TokenField(props: {
         ? 'paste'
         : 'none';
   const showBox = saved.length === 0 || source === 'paste';
-  const describedBy = error ? `${id}-error` : showBox ? `${id}-hint` : undefined;
+  const describedBy = error ? `${id}-error` : `${id}-hint`;
 
   return (
     <Field
@@ -56,7 +59,12 @@ export function TokenField(props: {
       label={props.label ?? 'Token de GitHub'}
       optional={none !== undefined}
       error={error}
-      hint={showBox ? props.hint : undefined}
+      hint={
+        <>
+          {showBox && <>{props.hint} </>}
+          <TokenHelpButton />
+        </>
+      }
     >
       <div className="space-y-2">
         {saved.length > 0 && (
@@ -70,7 +78,7 @@ export function TokenField(props: {
               onChange({ tokenId: next === 'paste' || next === 'none' ? '' : next, token: '' });
             }}
             aria-invalid={error && !showBox ? true : undefined}
-            aria-describedby={showBox ? undefined : describedBy}
+            aria-describedby={showBox ? `${id}-hint` : describedBy}
             className={`${inputClass} appearance-none`}
           >
             {none !== undefined && <option value="none">{none}</option>}
@@ -166,6 +174,8 @@ function RepoPicker(props: {
   const [text, setText] = useState(() => labelOf(value));
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
+  const [creating, setCreating] = useState(false);
+  const [created, setCreated] = useState<string | null>(null);
 
   const repos = state.status === 'ready' ? state.repos : [];
   // With a repo chosen, opening the list shows them all again.
@@ -178,9 +188,11 @@ function RepoPicker(props: {
     onChange(repo.url);
     setText(repo.fullName);
     setOpen(false);
+    setCreated(null);
   };
   const type = (next: string) => {
     setText(next);
+    setCreated(null);
     setOpen(true);
     setActive(0);
     // A link works too: a repo the list does not bring.
@@ -200,28 +212,31 @@ function RepoPicker(props: {
       label="Repo de GitHub"
       error={error}
       hint={
-        state.status === 'loading' ? (
-          'Leyendo los repos del token…'
-        ) : state.status === 'error' ? (
-          <>
-            <span className="text-amber-300">{state.message}</span> Puedes pegar el link del repo, o{' '}
-            <Reload onClick={reload}>reintentar</Reload>.
-          </>
-        ) : repos.length === 0 ? (
-          <>
-            Este token no puede escribir en ningún repo. Revisa en GitHub a qué repos tiene acceso y{' '}
-            <Reload onClick={reload}>actualiza la lista</Reload>.
-          </>
-        ) : (
-          <>
-            {state.truncated
-              ? `Los ${repos.length} repos con cambios más recientes; para otro, pega su link.`
-              : repos.length === 1
-                ? '1 repo donde puedes escribir.'
-                : `${repos.length} repos donde puedes escribir.`}{' '}
-            <Reload onClick={reload}>Actualizar</Reload>
-          </>
-        )
+        <>
+          {state.status === 'loading' ? (
+            'Leyendo los repos del token…'
+          ) : state.status === 'error' ? (
+            <>
+              <span className="text-amber-300">{state.message}</span> Puedes pegar el link del repo,
+              o <Reload onClick={reload}>reintentar</Reload>.
+            </>
+          ) : repos.length === 0 ? (
+            <>
+              Este token no puede escribir en ningún repo. Revisa en GitHub a qué repos tiene acceso
+              y <Reload onClick={reload}>actualiza la lista</Reload>.
+            </>
+          ) : (
+            <>
+              {state.truncated
+                ? `Los ${repos.length} repos con cambios más recientes; para otro, pega su link.`
+                : repos.length === 1
+                  ? '1 repo donde puedes escribir.'
+                  : `${repos.length} repos donde puedes escribir.`}{' '}
+              <Reload onClick={reload}>Actualizar</Reload>
+            </>
+          )}{' '}
+          · <Reload onClick={() => setCreating(true)}>Crear repo nuevo</Reload>
+        </>
       }
     >
       <input
@@ -306,10 +321,196 @@ function RepoPicker(props: {
         rows.length === 0 &&
         value === '' && (
           <p role="status" className="mt-1.5 text-sm text-zinc-400">
-            Ningún repo coincide. Si no está en la lista, pega su link.
+            Ningún repo coincide. Si no está en la lista, pega su link o créalo.
           </p>
         )}
+      {created && value === created && (
+        <p role="status" className="mt-1.5 text-sm text-emerald-400">
+          Repo creado en GitHub y elegido.
+        </p>
+      )}
+      {creating && (
+        <CreateRepoDialog
+          tokenId={props.tokenId}
+          login={state.status === 'ready' ? state.login : null}
+          owners={state.status === 'ready' ? ownersOf(state.repos, state.login) : []}
+          onClose={() => setCreating(false)}
+          onCreated={(repo) => {
+            setCreating(false);
+            reload();
+            choose(repo);
+            setCreated(repo.url);
+          }}
+        />
+      )}
     </Field>
+  );
+}
+
+/** Organizations seen in the token's repos: where it may create one too. */
+export function ownersOf(repos: GithubRepoOption[], login: string): string[] {
+  const owners = new Set<string>();
+  for (const repo of repos) {
+    const owner = repo.fullName.split('/')[0] ?? '';
+    if (owner !== '' && owner.toLowerCase() !== login.toLowerCase()) owners.add(owner);
+  }
+  return [...owners].sort((a, b) => a.localeCompare(b));
+}
+
+/** A new GitHub repo with the saved token (F17); it is then the chosen one. */
+function CreateRepoDialog(props: {
+  tokenId: string;
+  /** The token's user; null if its list could not be read. */
+  login: string | null;
+  owners: string[];
+  onClose: () => void;
+  onCreated: (repo: GithubRepoOption) => void;
+}) {
+  const uid = useId();
+  const [owner, setOwner] = useState('');
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [isPrivate, setPrivate] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState<{ text: string; permission: boolean } | null>(null);
+
+  async function submit(event: FormEvent) {
+    // React passes the submit to the form that opened the window.
+    event.preventDefault();
+    event.stopPropagation();
+    setBusy(true);
+    setErrors({});
+    setFormError(null);
+    try {
+      const repo = await api(
+        `${TOKENS_URL}/${encodeURIComponent(props.tokenId)}/repos`,
+        githubRepoOptionSchema,
+        {
+          method: 'POST',
+          body: {
+            name,
+            private: isPrivate,
+            ...(owner === '' ? {} : { owner }),
+            ...(description.trim() === '' ? {} : { description }),
+          },
+        },
+      );
+      props.onCreated(repo);
+    } catch (error) {
+      if (error instanceof ApiError && error.field && error.field !== 'token') {
+        setErrors({ [error.field]: error.message });
+      } else {
+        setFormError({
+          text:
+            error instanceof ApiError
+              ? error.message
+              : 'No se pudo contactar al servidor. Revisa tu conexión.',
+          permission: error instanceof ApiError && error.code === 'no_create_permission',
+        });
+      }
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal title="Crear repo en GitHub" onClose={props.onClose} busy={busy}>
+      <form onSubmit={submit} noValidate className="space-y-4">
+        {props.login !== null && props.owners.length > 0 && (
+          <Field id={`${uid}-owner`} label="Cuenta" error={errors['owner']}>
+            <select
+              id={`${uid}-owner`}
+              value={owner}
+              onChange={(e) => setOwner(e.target.value)}
+              aria-invalid={errors['owner'] ? true : undefined}
+              aria-describedby={errors['owner'] ? `${uid}-owner-error` : undefined}
+              className={`${inputClass} appearance-none`}
+            >
+              <option value="">{props.login} (tu cuenta)</option>
+              {props.owners.map((org) => (
+                <option key={org} value={org}>
+                  {org}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
+        <Field
+          id={`${uid}-name`}
+          label="Nombre del repo"
+          error={errors['name']}
+          hint={
+            props.login !== null && props.owners.length === 0
+              ? `Se crea en la cuenta ${props.login}, con un README.`
+              : 'Se crea con un README, para que tenga su primera rama.'
+          }
+        >
+          <input
+            id={`${uid}-name`}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            maxLength={100}
+            placeholder="mi-proyecto"
+            aria-invalid={errors['name'] ? true : undefined}
+            aria-describedby={errors['name'] ? `${uid}-name-error` : `${uid}-name-hint`}
+            className={`${inputClass} font-mono`}
+          />
+        </Field>
+        <Field id={`${uid}-description`} label="Descripción" optional error={errors['description']}>
+          <input
+            id={`${uid}-description`}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            autoComplete="off"
+            maxLength={350}
+            aria-invalid={errors['description'] ? true : undefined}
+            aria-describedby={errors['description'] ? `${uid}-description-error` : undefined}
+            className={inputClass}
+          />
+        </Field>
+        <label className="flex items-center gap-3 text-sm text-zinc-300">
+          <input
+            type="checkbox"
+            checked={isPrivate}
+            onChange={(e) => setPrivate(e.target.checked)}
+            className="size-4 accent-emerald-500"
+          />
+          Privado (solo lo ve quien tú invites)
+        </label>
+        {formError && (
+          <p role="alert" className="text-sm text-red-300">
+            {formError.text}
+            {formError.permission && (
+              <>
+                {' '}
+                <TokenHelpButton>Ver permisos del token</TokenHelpButton>
+              </>
+            )}
+          </p>
+        )}
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={props.onClose}
+            disabled={busy}
+            className="rounded-xl px-4 py-2.5 text-sm text-zinc-300 hover:bg-zinc-800 disabled:opacity-50"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            disabled={busy || name.trim() === ''}
+            className="rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-medium text-emerald-950 disabled:opacity-50"
+          >
+            {busy ? 'Creando…' : 'Crear repo'}
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 

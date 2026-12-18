@@ -10,7 +10,7 @@ import { api, ApiError } from '../api.js';
 import { forgetGithubRepos, TOKENS_URL } from '../hooks/useGithub.js';
 import { ConfirmDialog } from './ConfirmDialog.js';
 import { Field, inputClass } from './Field.js';
-import { NEW_TOKEN_URL } from './GithubFields.js';
+import { NEW_TOKEN_URL, TokenHelpButton } from './TokenHelp.js';
 import { repoLabel } from './ProjectList.js';
 
 const message = (error: unknown) =>
@@ -70,7 +70,8 @@ export function GithubPage() {
           <h2 className="text-lg font-semibold">Tokens de GitHub</h2>
           <p className="mt-1 text-sm text-zinc-500">
             Guárdalos una vez y, al crear un proyecto o agregar un repo, eliges el token y el repo
-            de una lista. Son solo tuyos; se guardan cifrados y no se vuelven a mostrar.
+            de una lista, o creas uno nuevo en GitHub. Son solo tuyos; se guardan cifrados y no se
+            vuelven a mostrar.
           </p>
         </div>
         {loadError && (
@@ -306,8 +307,9 @@ function AddToken({ onAdded }: { onAdded: () => void }) {
               Crea uno <i>fine-grained</i>
             </a>{' '}
             con los repos que quieras usar y el permiso{' '}
-            <span className="text-zinc-300">Contents: lectura y escritura</span>. Cada token de ese
-            tipo sirve para una sola cuenta u organización: guarda uno por cada una.
+            <span className="text-zinc-300">Contents: lectura y escritura</span>; para crear repos
+            desde DevPod, también <span className="text-zinc-300">Administration</span>.{' '}
+            <TokenHelpButton>Ver los permisos mínimos</TokenHelpButton>
           </>
         }
       >

@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { GithubRepoOption, GithubTokenDto, ProjectDto } from '@devpod/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { matchRepos } from './components/GithubFields.js';
+import { matchRepos, ownersOf } from './components/GithubFields.js';
 import { expiryText, GithubPage } from './components/GithubPage.js';
 import { NewProjectForm } from './components/NewProjectForm.js';
 import { ProjectRepos } from './components/ProjectRepos.js';
@@ -59,7 +59,7 @@ beforeEach(() => {
       result = answer(url);
     } else {
       const id = /tokens\/(\w+)\/repos$/.exec(url)?.[1];
-      result = id ? [200, { repos: repos[id], truncated: false }] : [200, tokens];
+      result = id ? [200, { login: 'ana', repos: repos[id], truncated: false }] : [200, tokens];
     }
     const [status, body] = result;
     return Promise.resolve(
@@ -265,5 +265,120 @@ describe('GithubPage', () => {
     const list = [repo('acme/web-tienda', 'Front'), repo('acme/api-tienda')];
     expect(matchRepos(list, 'tienda front')).toEqual([list[0]]);
     expect(matchRepos(list, '')).toEqual(list);
+  });
+});
+
+describe('create a repo with the saved token', () => {
+  const open = async () => {
+    render(<NewProjectForm onCreated={() => undefined} />);
+    await screen.findByText(/2 repos donde/);
+    fireEvent.click(screen.getByRole('button', { name: 'Crear repo nuevo' }));
+    return screen.getByRole('dialog', { name: 'Crear repo en GitHub' });
+  };
+
+  it('creates it in the chosen account and picks it, without sending the project', async () => {
+    const dialog = await open();
+    expect(within(dialog).queryByLabelText('Cuenta')).toBeNull();
+    expect(within(dialog).getByText('Se crea en la cuenta ana, con un README.')).toBeTruthy();
+    answer = () => [
+      201,
+      {
+        fullName: 'ana/nueva',
+        url: 'https://github.com/ana/nueva',
+        private: true,
+        description: null,
+      },
+    ];
+    type(within(dialog).getByLabelText('Nombre del repo'), 'nueva');
+    type(within(dialog).getByLabelText(/Descripción/), 'Mi app');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Crear repo' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(sent).toEqual([
+      {
+        method: 'POST',
+        url: '/api/github/tokens/t1/repos',
+        body: { name: 'nueva', private: true, description: 'Mi app' },
+      },
+    ]);
+    const picker = screen.getByRole('combobox', { name: 'Repo de GitHub' }) as HTMLInputElement;
+    expect(picker.value).toBe('ana/nueva');
+    expect(screen.getByText('Repo creado en GitHub y elegido.')).toBeTruthy();
+
+    answer = () => [202, project];
+    type(screen.getByLabelText('Nombre'), 'Nueva');
+    fireEvent.click(screen.getByRole('button', { name: 'Crear proyecto' }));
+    await waitFor(() =>
+      expect(sent[1]?.body).toMatchObject({
+        tokenId: 't1',
+        repoUrl: 'https://github.com/ana/nueva',
+      }),
+    );
+  });
+
+  it('offers the organizations of the token and sends the one chosen', async () => {
+    tokens = [token('t2', 'Trabajo')];
+    const dialog = await open();
+    const account = within(dialog).getByLabelText('Cuenta');
+    expect(
+      within(account)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['ana (tu cuenta)', 'acme']);
+    fireEvent.change(account, { target: { value: 'acme' } });
+    fireEvent.click(within(dialog).getByLabelText(/Privado/));
+    type(within(dialog).getByLabelText('Nombre del repo'), 'web');
+    answer = () => [
+      201,
+      {
+        fullName: 'acme/web',
+        url: 'https://github.com/acme/web',
+        private: false,
+        description: null,
+      },
+    ];
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Crear repo' }));
+    await waitFor(() =>
+      expect(sent[0]?.body).toEqual({ name: 'web', private: false, owner: 'acme' }),
+    );
+  });
+
+  it('shows the error next to the name, or the permissions the token lacks', async () => {
+    const dialog = await open();
+    type(within(dialog).getByLabelText('Nombre del repo'), 'existe');
+    answer = () => [409, { error: 'repo_name_rejected', message: 'Ya existe', field: 'name' }];
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Crear repo' }));
+    expect(await within(dialog).findByText('Ya existe')).toBeTruthy();
+
+    answer = () => [422, { error: 'no_create_permission', message: 'Sin permiso' }];
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Crear repo' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toContain('Sin permiso');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Ver permisos del token' }));
+    expect(screen.getByRole('dialog', { name: 'Permisos mínimos del token' })).toBeTruthy();
+  });
+
+  it('lists the organizations seen in the repos', () => {
+    expect(
+      ownersOf([repo('acme/web'), repo('Ana/blog'), repo('beta/x'), repo('acme/api')], 'ana'),
+    ).toEqual(['acme', 'beta']);
+  });
+});
+
+describe('minimum permissions of the token', () => {
+  it('opens from the token field and closes with Escape', async () => {
+    render(<NewProjectForm onCreated={() => undefined} />);
+    await screen.findByText(/2 repos donde/);
+    fireEvent.click(screen.getByRole('button', { name: '¿Qué permisos necesita?' }));
+    const dialog = screen.getByRole('dialog', { name: 'Permisos mínimos del token' });
+    for (const text of ['Contents', 'Metadata', 'Administration', 'All repositories']) {
+      expect(within(dialog).getAllByText(text).length).toBeGreaterThan(0);
+    }
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('opens from the tokens page', async () => {
+    render(<GithubPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Ver los permisos mínimos' }));
+    expect(screen.getByRole('dialog', { name: 'Permisos mínimos del token' })).toBeTruthy();
   });
 });
