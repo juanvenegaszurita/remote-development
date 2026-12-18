@@ -2,10 +2,12 @@ import { randomUUID } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
 import {
   addGithubTokenInputSchema,
+  createGithubRepoInputSchema,
   MAX_GITHUB_TOKENS,
   replaceGithubTokenInputSchema,
   type AddGithubTokenInput,
   type GithubRepoList,
+  type GithubRepoOption,
   type GithubTokenDto,
   type ReplacedGithubToken,
 } from '@devpod/shared';
@@ -229,8 +231,27 @@ export function createGithubTokens({ db, vault, github }: GithubTokensDeps) {
       q.remove.run(id, userId);
     },
 
-    repos: async (userId: string, id: string): Promise<GithubRepoList> =>
-      github.listRepos(secret(userId, id)),
+    async repos(userId: string, id: string): Promise<GithubRepoList> {
+      const value = secret(userId, id);
+      return { login: must(userId, id).login, ...(await github.listRepos(value)) };
+    },
+
+    /** A new repo in the token user's account or in an organization (F17). */
+    async createRepo(userId: string, id: string, rawInput: unknown): Promise<GithubRepoOption> {
+      const input = createGithubRepoInputSchema.parse(rawInput);
+      const value = secret(userId, id);
+      const { login } = must(userId, id);
+      const org =
+        input.owner === undefined || input.owner.toLowerCase() === login.toLowerCase()
+          ? null
+          : input.owner;
+      return github.createRepo(value, {
+        org,
+        name: input.name,
+        description: input.description || undefined,
+        private: input.private,
+      });
+    },
   };
 }
 

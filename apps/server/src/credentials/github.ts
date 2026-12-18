@@ -14,7 +14,11 @@ export type GitHubErrorCode =
   | 'no_push_permission'
   | 'github_unavailable'
   /** The person has no such saved token (F16). */
-  | 'saved_token_not_found';
+  | 'saved_token_not_found'
+  /** Creating a repo (F17): GitHub refused the token, the account or the name. */
+  | 'no_create_permission'
+  | 'owner_not_found'
+  | 'repo_name_rejected';
 
 export class GitHubError extends Error {
   override name = 'GitHubError';
@@ -57,7 +61,16 @@ export interface GitHubAccount {
 export interface GitHubAccountClient {
   account(token: string): Promise<GitHubAccount>;
   /** Repos the token's user can write to, latest pushed first; archived ones are left out. */
-  listRepos(token: string): Promise<GithubRepoList>;
+  listRepos(token: string): Promise<Omit<GithubRepoList, 'login'>>;
+  /** Creates a repo with a README (F17); `org` null: in the token user's account. */
+  createRepo(token: string, repo: NewRepo): Promise<GithubRepoOption>;
+}
+
+export interface NewRepo {
+  org: string | null;
+  name: string;
+  description: string | undefined;
+  private: boolean;
 }
 
 /** 100 repos per page: up to 1000 repos. */
@@ -94,14 +107,16 @@ export function createGitHubClient(
     }
   }
 
-  const rest = (path: string, token: string) =>
+  const rest = (path: string, token: string, body?: object) =>
     call(`https://api.github.com${path}`, {
       headers: {
         Accept: 'application/vnd.github+json',
         Authorization: `Bearer ${token}`,
         'X-GitHub-Api-Version': '2022-11-28',
         'User-Agent': 'devpod',
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
       },
+      ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
     });
 
   /** The answer of a call about the token itself, not about a repo. */
@@ -142,6 +157,42 @@ export function createGitHubClient(
         if (body.length < 100) return { repos, truncated: false };
       }
       return { repos, truncated: true };
+    },
+
+    async createRepo(token, repo) {
+      const response = await rest(
+        repo.org === null ? '/user/repos' : `/orgs/${repo.org}/repos`,
+        token,
+        {
+          name: repo.name,
+          ...(repo.description ? { description: repo.description } : {}),
+          private: repo.private,
+          // A first commit in the default branch: the preview branch starts from it.
+          auto_init: true,
+        },
+      );
+      if (response.status === 401)
+        throw new GitHubError('invalid_token', 'token rejected by GitHub');
+      if (response.status === 403) {
+        throw new GitHubError('no_create_permission', 'the token cannot create repositories');
+      }
+      if (response.status === 404) throw new GitHubError('owner_not_found', 'no such organization');
+      if (response.status === 422) {
+        throw new GitHubError('repo_name_rejected', 'GitHub refused the repository name');
+      }
+      if (!response.ok) {
+        throw new GitHubError('github_unavailable', `GitHub API answered ${response.status}`);
+      }
+      const body = (await response.json()) as ListedRepo;
+      if (typeof body.full_name !== 'string') {
+        throw new GitHubError('github_unavailable', 'GitHub did not name the new repository');
+      }
+      return {
+        fullName: body.full_name,
+        url: `https://github.com/${body.full_name}`,
+        private: body.private === true,
+        description: typeof body.description === 'string' ? body.description : null,
+      };
     },
 
     async verifyPushAccess(repo, token) {

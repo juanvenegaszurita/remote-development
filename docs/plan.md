@@ -250,3 +250,10 @@ Objetivo: configurar los tokens de GitHub una vez y elegir el repo de una lista.
   - *Notas:* son por persona, no de todo el pod. `credentials/tokens.ts` y la migración 15 (`github_tokens`, y `github_token_id` en `credentials` y `project_repos`). Cada repo sigue con su propia copia cifrada, así que clonar, Traer y Publicar no cambian; el enlace sirve para renovar. Quitar uno no rompe los proyectos. El push se sigue verificando al agregar cada repo: la lista refleja el permiso del usuario, no el del token.
 - [x] **F16-02 Pantalla y selector.** `#/github` en escritorio y celular, y en los tres formularios el token guardado y un buscador de sus repos; pegar un token o un link sigue funcionando. *Listo:* se guarda un token y se crea un proyecto eligiendo el repo desde el celular.
   - *Notas:* `GithubPage.tsx`, `GithubFields.tsx` y `useGithub.ts`. Verificado en Chromium a 390 y 1440 px con un GitHub simulado (124 repos). Falta probarlo con un token real en el pod.
+
+## Fase 17: crear repos y permisos del token
+
+Objetivo: crear el repo en GitHub sin salir de DevPod, con el token guardado, y explicar qué permisos mínimos necesita el token. Pedido por el usuario.
+
+- [x] **F17-01 Crear repos en el servidor.** `POST /api/github/tokens/:id/repos` crea el repo en la cuenta del token o en una organización, con un README. *Listo:* nadie crea repos con el token de otra persona, y los rechazos de GitHub llegan con un mensaje claro.
+  - *Notas:* `createRepo` en `credentials/github.ts` (`/user/repos` u `/orgs/<org>/repos`, `auto_init` para que el repo tenga su primera rama). 403 es falta de permiso (Administration de escritura y, en un fine-grained, All repositories: con repos elegidos el token no alcanzaría el repo nuevo), 404 una organización que no existe o no lo deja, 422 un nombre rechazado. La lista de repos suma `login`. Después se agrega como siempre: se verifica el push y se clona.

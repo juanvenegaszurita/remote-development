@@ -31,6 +31,15 @@ export const githubMessages: Record<GitHubErrorCode, [number, string]> = {
   ],
   github_unavailable: [502, 'GitHub no respondió. Intenta de nuevo en un momento.'],
   saved_token_not_found: [422, 'Ese token guardado ya no existe. Elige otro.'],
+  no_create_permission: [
+    422,
+    'GitHub no deja crear repos con este token. Dale el permiso Administration: lectura y escritura y acceso a todos los repos (All repositories).',
+  ],
+  owner_not_found: [422, 'No existe esa organización, o el token no puede crear repos en ella.'],
+  repo_name_rejected: [
+    409,
+    'GitHub no aceptó ese nombre: puede que ya exista un repo con él en esa cuenta.',
+  ],
 };
 
 const messages: Record<ErrorCode, [number, string]> = {

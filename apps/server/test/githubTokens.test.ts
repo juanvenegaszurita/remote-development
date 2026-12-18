@@ -37,6 +37,8 @@ let user: CurrentUser;
 /** Repos (owner/name) the new token cannot push to. */
 let denied: Set<string>;
 let down: boolean;
+/** What the fake GitHub was asked to create, with the token used. */
+let created: { token: string; org: string | null; name: string; private: boolean }[];
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'devpod-tokens-'));
@@ -46,6 +48,7 @@ beforeEach(() => {
   vault = new Vault(randomBytes(32));
   denied = new Set();
   down = false;
+  created = [];
   const users = createUserStore(db, []);
   ana = users.get(users.add('ana@example.com', 'member').id) as CurrentUser;
   beto = users.get(users.add('beto@example.com', 'member').id) as CurrentUser;
@@ -73,6 +76,20 @@ beforeEach(() => {
       ],
       truncated: false,
     }),
+    createRepo: async (
+      token: string,
+      repo: { org: string | null; name: string; description: string | undefined; private: boolean },
+    ) => {
+      if (repo.name === 'existe') throw new GitHubError('repo_name_rejected', 'taken');
+      created.push({ token, org: repo.org, name: repo.name, private: repo.private });
+      const fullName = `${repo.org ?? 'ana-gh'}/${repo.name}`;
+      return {
+        fullName,
+        url: `https://github.com/${fullName}`,
+        private: repo.private,
+        description: repo.description ?? null,
+      };
+    },
   };
   tokens = createGithubTokens({ db, vault, github });
   const paths = createProjectPaths(root);
@@ -155,7 +172,48 @@ describe('saved GitHub tokens', () => {
   it('lists the repos of the token', async () => {
     const { id } = await save();
     const res = await call('GET', `/api/github/tokens/${id}/repos`);
-    expect(res.json()).toMatchObject({ repos: [{ fullName: 'acme/old' }], truncated: false });
+    expect(res.json()).toMatchObject({
+      login: 'ana-gh',
+      repos: [{ fullName: 'acme/old' }],
+      truncated: false,
+    });
+  });
+
+  it('creates a repo with it, in the account or in an organization', async () => {
+    const { id } = await save();
+    const mine = await call('POST', `/api/github/tokens/${id}/repos`, { name: 'tienda' });
+    expect(mine.statusCode).toBe(201);
+    expect(mine.json()).toEqual({
+      fullName: 'ana-gh/tienda',
+      url: 'https://github.com/ana-gh/tienda',
+      private: true,
+      description: null,
+    });
+    expect(mine.body).not.toContain('github_pat');
+    await call('POST', `/api/github/tokens/${id}/repos`, { owner: 'ANA-GH', name: 'b' });
+    const org = await call('POST', `/api/github/tokens/${id}/repos`, {
+      owner: 'acme',
+      name: 'web',
+      private: false,
+    });
+    expect(org.json()).toMatchObject({ fullName: 'acme/web', private: false });
+    expect(created).toEqual([
+      { token: OLD, org: null, name: 'tienda', private: true },
+      { token: OLD, org: null, name: 'b', private: true },
+      { token: OLD, org: 'acme', name: 'web', private: false },
+    ]);
+  });
+
+  it('refuses a bad name, a taken one and the token of another person', async () => {
+    const { id } = await save();
+    const bad = await call('POST', `/api/github/tokens/${id}/repos`, { name: 'mi tienda' });
+    expect([bad.statusCode, bad.json<{ field: string }>().field]).toEqual([400, 'name']);
+    const taken = await call('POST', `/api/github/tokens/${id}/repos`, { name: 'existe' });
+    expect([taken.statusCode, taken.json<{ field: string }>().field]).toEqual([409, 'name']);
+    user = beto;
+    const other = await call('POST', `/api/github/tokens/${id}/repos`, { name: 'robo' });
+    expect(other.statusCode).toBe(404);
+    expect(created).toEqual([]);
   });
 
   it("nobody reaches another person's", async () => {
@@ -302,6 +360,52 @@ describe('GitHub account calls', () => {
       description: 'x',
     });
     expect(urls).toHaveLength(2);
+  });
+
+  it('creates a repo with a README, in the account or in an organization', async () => {
+    const calls: { url: string; init: RequestInit }[] = [];
+    const client = createGitHubClient((async (url: string, init: RequestInit) => {
+      calls.push({ url, init });
+      return new Response(
+        JSON.stringify({ full_name: 'acme/web', private: true, description: null }),
+        { status: 201 },
+      );
+    }) as typeof fetch);
+    const repo = { name: 'web', description: 'La web', private: true };
+    expect(await client.createRepo(OLD, { org: null, ...repo })).toEqual({
+      fullName: 'acme/web',
+      url: 'https://github.com/acme/web',
+      private: true,
+      description: null,
+    });
+    await client.createRepo(OLD, { org: 'acme', ...repo });
+    expect(calls.map((c) => c.url)).toEqual([
+      'https://api.github.com/user/repos',
+      'https://api.github.com/orgs/acme/repos',
+    ]);
+    expect(calls[0]?.init.method).toBe('POST');
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({
+      name: 'web',
+      description: 'La web',
+      private: true,
+      auto_init: true,
+    });
+    expect(String(calls[0]?.init.body)).not.toContain(OLD);
+  });
+
+  it('says why GitHub did not create the repo', async () => {
+    const answering = (status: number) =>
+      createGitHubClient((async () => new Response('{}', { status })) as typeof fetch);
+    const repo = { org: null, name: 'web', description: undefined, private: true };
+    for (const [status, code] of [
+      [401, 'invalid_token'],
+      [403, 'no_create_permission'],
+      [404, 'owner_not_found'],
+      [422, 'repo_name_rejected'],
+      [500, 'github_unavailable'],
+    ] as const) {
+      await expect(answering(status).createRepo(OLD, repo)).rejects.toMatchObject({ code });
+    }
   });
 
   it('says when the token is rejected', async () => {

@@ -218,6 +218,7 @@ export const ROUTE_POLICIES: Readonly<Record<string, RoutePolicy>> = {
   'PATCH /api/github/tokens/:id': 'user',
   'DELETE /api/github/tokens/:id': 'user',
   'GET /api/github/tokens/:id/repos': 'user',
+  'POST /api/github/tokens/:id/repos': 'user',
   'GET /api/orchestrations': 'user',
   'POST /api/orchestrations': 'admin',
   'PATCH /api/orchestrations/:id': 'admin',

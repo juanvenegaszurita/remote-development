@@ -29,10 +29,18 @@ function sendTokenError(reply: FastifyReply, error: unknown): FastifyReply {
   }
   if (error instanceof GitHubError) {
     const [status, message] = githubMessages[error.code];
+    const field =
+      error.code === 'invalid_token'
+        ? 'token'
+        : error.code === 'repo_name_rejected'
+          ? 'name'
+          : error.code === 'owner_not_found'
+            ? 'owner'
+            : undefined;
     return reply.code(error.code === 'saved_token_not_found' ? 404 : status).send({
       error: error.code,
       message,
-      ...(error.code === 'invalid_token' ? { field: 'token' } : {}),
+      ...(field ? { field } : {}),
     });
   }
   throw error;
@@ -71,6 +79,20 @@ export function registerGithubRoutes(app: FastifyInstance, tokens: GithubTokens)
   app.get<{ Params: { id: string } }>('/api/github/tokens/:id/repos', async (request, reply) => {
     try {
       return await tokens.repos(currentUser(request).id, request.params.id);
+    } catch (error) {
+      return sendTokenError(reply, error);
+    }
+  });
+
+  app.post<{ Params: { id: string } }>('/api/github/tokens/:id/repos', async (request, reply) => {
+    try {
+      const repo = await tokens.createRepo(
+        currentUser(request).id,
+        request.params.id,
+        request.body ?? {},
+      );
+      request.log.info({ repo: repo.fullName }, 'github repo created');
+      return reply.code(201).send(repo);
     } catch (error) {
       return sendTokenError(reply, error);
     }
