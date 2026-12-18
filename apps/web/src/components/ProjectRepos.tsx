@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { api, ApiError } from '../api.js';
 import { ConfirmDialog } from './ConfirmDialog.js';
 import { DeployAppModal } from './DeployAppModal.js';
+import { isMissingRepoError, MissingRepoPrompt, type NewRepoChoice } from './MissingRepoPrompt.js';
 import { useGithubTokens } from '../hooks/useGithub.js';
 import { tokenInput } from '../newProject.js';
 import { Field, inputClass } from './Field.js';
@@ -351,17 +352,33 @@ function AddRepoForm(props: { project: ProjectDto; onAdded: () => void; onCancel
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** GitHub did not find the repo: offer to create it (F21). */
+  const [missing, setMissing] = useState(false);
   const set = (field: keyof typeof values) => (value: string) => {
+    if (field === 'repoUrl') setMissing(false);
     setValues((v) => ({ ...v, [field]: value }));
     setErrors((e) => Object.fromEntries(Object.entries(e).filter(([key]) => key !== field)));
   };
 
-  async function submit(event: FormEvent) {
+  const submit = (event: FormEvent) => {
     event.preventDefault();
+    void send(undefined);
+  };
+
+  async function send(create: NewRepoChoice | undefined) {
     setFormError(null);
+    setMissing(false);
     const input = {
       repoUrl: values.repoUrl,
       role: values.role,
+      ...(create === undefined
+        ? {}
+        : {
+            createIfMissing: {
+              private: create.private,
+              ...(create.description === '' ? {} : { description: create.description }),
+            },
+          }),
       previewBranch: values.previewBranch,
       ...(values.folder.trim() === '' ? {} : { folder: values.folder }),
       ...tokenInput(values),
@@ -378,8 +395,11 @@ function AddRepoForm(props: { project: ProjectDto; onAdded: () => void; onCancel
       props.onAdded();
     } catch (error) {
       setBusy(false);
-      if (error instanceof ApiError && error.field) setErrors({ [error.field]: error.message });
-      else setFormError(message(error));
+      if (error instanceof ApiError && isMissingRepoError(error.code, error.field)) {
+        setMissing(true);
+      } else if (error instanceof ApiError && error.field) {
+        setErrors({ [error.field]: error.message });
+      } else setFormError(message(error));
     }
   }
 
@@ -414,6 +434,14 @@ function AddRepoForm(props: { project: ProjectDto; onAdded: () => void; onCancel
         tokenId={values.tokenId}
         error={errors['repoUrl']}
       />
+      {missing && (
+        <MissingRepoPrompt
+          repoUrl={values.repoUrl}
+          busy={busy}
+          onCreate={(choice) => void send(choice)}
+          onDismiss={() => setMissing(false)}
+        />
+      )}
       <div className="grid gap-4 sm:grid-cols-2">
         <Field
           id={id('folder')}

@@ -67,6 +67,17 @@ export const repoFolderSchema = z
 /** Folders an extra repo can never use: they belong to the principal or to the tools. */
 export const RESERVED_REPO_FOLDERS: readonly string[] = ['specs', 'graphify-out', 'node_modules'];
 
+/**
+ * Create the repo in GitHub when the link points at one that does not exist (F21). It is only
+ * sent after the person said yes: without it a missing repo is an error, never a new repo.
+ */
+export const createIfMissingSchema = z.object({
+  /** Private unless the person chose otherwise. */
+  private: z.boolean().default(true),
+  description: z.string().trim().max(350).optional(),
+});
+export type CreateIfMissing = z.input<typeof createIfMissingSchema>;
+
 /** An extra repo of the project (F5). Without `token` or `tokenId`, the principal's is reused. */
 export const addRepoInputSchema = z.object({
   repoUrl: githubRepoUrlSchema,
@@ -77,6 +88,7 @@ export const addRepoInputSchema = z.object({
   tokenId: tokenIdSchema.optional(),
   previewBranch: previewBranchSchema.default('preview'),
   coolifyAppUuid: z.string().trim().min(1).max(64).optional(),
+  createIfMissing: createIfMissingSchema.optional(),
 });
 export type AddRepoInput = z.input<typeof addRepoInputSchema>;
 
@@ -104,6 +116,7 @@ const createProjectFields = z.object({
   workflowMode: workflowModeSchema.default('chat'),
   /** Role of the principal repo. */
   repoRole: z.enum(['frontend', 'backend', 'other']).default('other'),
+  createIfMissing: createIfMissingSchema.optional(),
   /** Extra repos cloned next to the principal (F5). */
   repos: z.array(addRepoInputSchema).max(5, 'Máximo 5 repos adicionales').default([]),
 });

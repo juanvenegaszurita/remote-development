@@ -32,11 +32,11 @@ Los mensajes están como los ves en la app. Si no encuentras el tuyo, mira el te
 | «Hay un proyecto archivado con ese nombre» | Un proyecto archivado conserva su nombre. Elige otro, o elimina el archivado |
 | «El link debe ser un repo de GitHub por HTTPS» | Usa `https://github.com/usuario/repo` |
 | «GitHub rechazó el token» | Revisa que esté bien copiado y que no haya vencido |
-| «No se encontró el repo, o el token no tiene acceso a él» | El token no incluye ese repo (en un token fine-grained, agrégalo a la lista de repos) |
+| «`usuario/repo` no existe en GitHub, o este token no lo ve. ¿Quieres crearlo ahora?» | El repo no existe: elige privado o público y **Crear el repo y continuar** ([tema 4](04-proyectos.md)). Si debería existir, el token no lo incluye (en un token fine-grained, agrégalo a la lista de repos) y conviene **No, corregir el link** |
 | «El token no puede subir cambios a este repo» | Dale el permiso **Contents: lectura y escritura** |
 | «GitHub no deja crear repos con este token» | Dale **Administration: lectura y escritura** y acceso a **All repositories** |
 | «No existe esa organización, o el token no puede crear repos en ella» | Revisa el nombre de la organización y que el token pertenezca a ella |
-| «GitHub no aceptó ese nombre» | Probablemente ya existe un repo con ese nombre en esa cuenta |
+| «GitHub no aceptó ese nombre» | Probablemente ya existe un repo con ese nombre en esa cuenta (o existe y tu token no lo ve). No se creó nada |
 | «El token de GitHub no puede agregar claves de despliegue a este repo» | Dale **Administration: lectura y escritura** sobre el repo ([tema 8](08-preview-y-coolify.md)) |
 | El proyecto quedó en **error** | La pantalla muestra el motivo. Elimínalo y créalo de nuevo |
 | Un repo adicional quedó en **error** | Quítalo y agrégalo otra vez (revisa el link y el token) |

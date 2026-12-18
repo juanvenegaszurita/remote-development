@@ -23,7 +23,8 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { TurnQueue } from '../src/agent/queue.js';
 import { buildApp } from '../src/app.js';
-import { GitHubError, type GitHubClient } from '../src/credentials/github.js';
+import { GitHubError, type GitHubClient, type NewRepo } from '../src/credentials/github.js';
+import type { RepoCreator } from '../src/credentials/ensureRepo.js';
 import { Vault } from '../src/credentials/vault.js';
 import { migrate } from '../src/db/migrate.js';
 import { bootstrapProject, cloneRepo, type GraphifyRunner } from '../src/projects/bootstrap.js';
@@ -103,6 +104,9 @@ const fakeGraphify: GraphifyRunner = async (args, cwd) => {
 
 let specifyCalls: string[];
 let purged: PurgeInfo[];
+/** Repos GitHub does not have (until they are created) and the ones that got created. */
+let missingRepos: Set<string>;
+let createdRepos: NewRepo[];
 const fakeSpecify: SpecKitRunner = async (args, cwd) => {
   specifyCalls.push(`${args[0]} @ ${cwd.replace(base, '')}`);
   for (const file of [
@@ -117,6 +121,8 @@ const fakeSpecify: SpecKitRunner = async (args, cwd) => {
 beforeEach(() => {
   specifyCalls = [];
   purged = [];
+  missingRepos = new Set();
+  createdRepos = [];
   base = mkdtempSync(join(tmpdir(), 'devpod-workspace-'));
   mkdirSync(join(base, 'projects'));
   remote('api', { 'src/server.ts': 'export const api = 1;\n' });
@@ -129,8 +135,21 @@ beforeEach(() => {
   graphifyCalls = [];
   pushDenied = new Set();
   const paths = createProjectPaths(join(base, 'projects'));
-  const github: GitHubClient = {
+  const github: GitHubClient & RepoCreator = {
+    account: async () => ({ login: 'acme', expiresAt: null }),
+    createRepo: async (_token, repo) => {
+      createdRepos.push(repo);
+      missingRepos.delete(repo.name);
+      remote(repo.name, null);
+      return {
+        fullName: `${repo.org ?? 'acme'}/${repo.name}`,
+        url: '',
+        private: repo.private,
+        description: null,
+      };
+    },
     verifyPushAccess: async (repo, token) => {
+      if (missingRepos.has(repo.name)) throw new GitHubError('repo_not_found', 'not found');
       if (pushDenied.has(`${repo.name}:${token}`)) {
         throw new GitHubError('no_push_permission', 'no push');
       }
@@ -146,6 +165,7 @@ beforeEach(() => {
     queue,
     graphify: fakeGraphify,
     specify: fakeSpecify,
+    ensureRepo: { sleep: async () => undefined },
     clone: (input) => cloneRepo({ ...input, cloneUrl: local(input.cloneUrl) }),
   });
   projects = createProjectService({
@@ -156,6 +176,7 @@ beforeEach(() => {
     author,
     queue,
     workspace: repos.workspace,
+    ensureRepo: { sleep: async () => undefined },
     onPurge: async (info) => {
       purged.push(info);
     },
@@ -943,5 +964,131 @@ describe('deleting a project for good', () => {
     expect(existsSync(join(claude, 'session-env', 'keep-me'))).toBe(true);
     // Nothing there: not an error.
     await removeClaudeHistory({ home: join(base, 'empty'), projectDir, sessionIds: [SESSION] });
+  });
+});
+
+describe('creating the repo when it does not exist (F21)', () => {
+  const create = {
+    name: 'Nueva',
+    repoUrl: 'https://github.com/acme/nueva',
+    token: TOKEN,
+  };
+
+  it('a link to a missing repo is an error, and nothing is created', async () => {
+    missingRepos.add('nueva');
+    await expect(projects.create(create)).rejects.toMatchObject({ code: 'repo_not_found' });
+    expect(createdRepos).toEqual([]);
+    expect(projects.list()).toEqual([]);
+    expect(existsSync(dirOf('nueva'))).toBe(false);
+  });
+
+  it("with the person's yes it creates the repo (private) and the project clones it", async () => {
+    missingRepos.add('nueva');
+    const { project, ready } = await projects.create({
+      ...create,
+      createIfMissing: { description: 'Mi tienda' },
+    });
+    expect(project.status).toBe('creating');
+    const done = await ready;
+    expect(done.status).toBe('ready');
+    expect(createdRepos).toEqual([
+      { org: null, name: 'nueva', private: true, description: 'Mi tienda' },
+    ]);
+    // An empty repo gets its README and first commit like any other.
+    expect(git(dirOf('nueva'), 'log', '--format=%s')).toContain('chore: initial commit');
+  });
+
+  it('creates it in the organization the link names, and public if asked', async () => {
+    missingRepos.add('nueva');
+    const { ready } = await projects.create({
+      ...create,
+      repoUrl: 'https://github.com/otra-org/nueva',
+      createIfMissing: { private: false },
+    });
+    expect((await ready).status).toBe('ready');
+    expect(createdRepos).toMatchObject([{ org: 'otra-org', private: false }]);
+  });
+
+  it('does not touch a repo that exists, even with the flag', async () => {
+    const { ready } = await projects.create({
+      name: 'Existente',
+      repoUrl: 'https://github.com/acme/api',
+      token: TOKEN,
+      createIfMissing: {},
+    });
+    expect((await ready).status).toBe('ready');
+    expect(createdRepos).toEqual([]);
+  });
+
+  it('shows what GitHub refuses next to the repo field of an extra repo, and creates nothing in the project', async () => {
+    missingRepos.add('nueva');
+    const refuse = (error: GitHubError) => {
+      const original = createdRepos.push.bind(createdRepos);
+      createdRepos.push = (...items: NewRepo[]) => {
+        original(...items);
+        throw error;
+      };
+    };
+    refuse(new GitHubError('repo_name_rejected', 'exists'));
+    await expect(
+      projects.create({
+        name: 'Con extra',
+        repoUrl: 'https://github.com/acme/api',
+        token: TOKEN,
+        repos: [{ repoUrl: 'https://github.com/acme/nueva', createIfMissing: {} }],
+      }),
+    ).rejects.toMatchObject({ field: 'repos.0.repoUrl', inner: { code: 'repo_name_rejected' } });
+    expect(projects.list()).toEqual([]);
+  });
+
+  it('an extra repo that does not exist is created with the project', async () => {
+    missingRepos.add('web2');
+    const { ready } = await projects.create({
+      name: 'Dos repos',
+      repoUrl: 'https://github.com/acme/api',
+      token: TOKEN,
+      repos: [{ repoUrl: 'https://github.com/acme/web2', createIfMissing: { private: true } }],
+    });
+    const done = await ready;
+    expect(done.status).toBe('ready');
+    expect(createdRepos).toMatchObject([{ name: 'web2', private: true }]);
+    expect(done.repos.map((r) => [r.path, r.status])).toEqual([
+      ['api', 'ready'],
+      ['web2', 'ready'],
+    ]);
+  });
+
+  it('can be added to an existing project the same way', async () => {
+    const id = await createApiWeb();
+    missingRepos.add('nuevo-repo');
+    await expect(
+      repos.add(id, { repoUrl: 'https://github.com/acme/nuevo-repo', role: 'other' }),
+    ).rejects.toMatchObject({ code: 'repo_not_found' });
+    expect(createdRepos).toEqual([]);
+    const added = await repos.add(id, {
+      repoUrl: 'https://github.com/acme/nuevo-repo',
+      createIfMissing: { description: 'Docs' },
+    });
+    expect(added.path).toBe('nuevo-repo');
+    await settle(id);
+    expect(createdRepos).toMatchObject([
+      { name: 'nuevo-repo', private: true, description: 'Docs' },
+    ]);
+    expect(projects.get(id)?.repos.at(-1)).toMatchObject({ path: 'nuevo-repo', status: 'ready' });
+  });
+
+  it('the API refuses a flag that is not what it should be, and answers with the field', async () => {
+    const app = buildApp({ auth: openAccess, projects, repos });
+    const post = (body: object) =>
+      app.inject({ method: 'POST', url: '/api/projects', payload: { ...create, ...body } });
+    missingRepos.add('nueva');
+    const missing = await post({});
+    expect(missing.statusCode).toBe(422);
+    expect(missing.json()).toMatchObject({ error: 'repo_not_found', field: 'repoUrl' });
+    expect((await post({ createIfMissing: { private: 'yes' } })).statusCode).toBe(400);
+    const ok = await post({ createIfMissing: { private: true } });
+    expect(ok.statusCode).toBe(202);
+    await app.close();
+    await idle();
   });
 });

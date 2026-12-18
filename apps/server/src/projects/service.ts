@@ -5,6 +5,11 @@ import type { Database } from 'better-sqlite3';
 import type { CreateProjectInput, ProjectDto, UpdateProjectInput } from '@devpod/shared';
 import { createProjectInputSchema, updateProjectInputSchema } from '@devpod/shared';
 import { GitHubError, parseGitHubRepoUrl, type GitHubClient } from '../credentials/github.js';
+import {
+  verifyOrCreateRepo,
+  type EnsureRepoOptions,
+  type RepoCreator,
+} from '../credentials/ensureRepo.js';
 import { resolveToken, type GithubTokens } from '../credentials/tokens.js';
 import type { Vault } from '../credentials/vault.js';
 import { redact } from '../git/exec.js';
@@ -55,7 +60,10 @@ export interface ProjectServiceDeps {
   db: Database;
   vault: Vault;
   paths: ProjectPaths;
-  github: GitHubClient;
+  /** Without the creator half, a link to a missing repo can only fail (F21). */
+  github: GitHubClient & Partial<RepoCreator>;
+  /** Pauses between the checks after a repo is created; tests pass a no-op. */
+  ensureRepo?: EnsureRepoOptions;
   /** Saved tokens (F16): a form can name one instead of bringing its own. */
   tokens?: Pick<GithubTokens, 'secret'>;
   bootstrap: (input: BootstrapInput) => Promise<BootstrapResult>;
@@ -431,7 +439,7 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
       const main = resolveToken(deps.tokens, userId, input);
       // The schema asks for one of the two.
       if (!main) throw new GitHubError('invalid_token', 'no token');
-      await github.verifyPushAccess(repo, main.token);
+      await verifyOrCreateRepo(github, repo, main.token, input.createIfMissing, deps.ensureRepo);
 
       // Extra repos (F5): each one checked before anything is written. A missing token
       // reuses the principal's; push access is still checked on that repo.
@@ -475,10 +483,20 @@ export function createProjectService(deps: ProjectServiceDeps): ProjectService {
         let own: { token: string; tokenId: string | null };
         try {
           own = resolveToken(deps.tokens, userId, extra) ?? main;
-          await github.verifyPushAccess(extraRepo, own.token);
+          await verifyOrCreateRepo(
+            github,
+            extraRepo,
+            own.token,
+            extra.createIfMissing,
+            deps.ensureRepo,
+          );
         } catch (error) {
           if (error instanceof GitHubError) {
-            const onUrl = error.code === 'repo_not_found' || error.code === 'invalid_url';
+            const onUrl =
+              error.code === 'repo_not_found' ||
+              error.code === 'invalid_url' ||
+              error.code === 'owner_not_found' ||
+              error.code === 'repo_name_rejected';
             throw new FieldError(error, field(onUrl ? 'repoUrl' : 'token'));
           }
           throw error;

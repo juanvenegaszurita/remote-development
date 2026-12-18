@@ -13,6 +13,11 @@ import {
 } from '@devpod/shared';
 import type { TurnQueue } from '../agent/queue.js';
 import { parseGitHubRepoUrl, type GitHubClient } from '../credentials/github.js';
+import {
+  verifyOrCreateRepo,
+  type EnsureRepoOptions,
+  type RepoCreator,
+} from '../credentials/ensureRepo.js';
 import { resolveToken, type GithubTokens } from '../credentials/tokens.js';
 import type { Vault } from '../credentials/vault.js';
 import { redact } from '../git/exec.js';
@@ -244,7 +249,10 @@ export function checkFolder(
 }
 
 export interface RepoServiceDeps extends WorkspaceDeps {
-  github: GitHubClient;
+  /** Without the creator half, a link to a missing repo can only fail (F21). */
+  github: GitHubClient & Partial<RepoCreator>;
+  /** Pauses between the checks after a repo is created; tests pass a no-op. */
+  ensureRepo?: EnsureRepoOptions;
   /** Saved tokens (F16): a repo can name one instead of bringing its own. */
   tokens?: Pick<GithubTokens, 'secret'>;
   queue?: Pick<TurnQueue, 'isBusy' | 'waiting' | 'enqueue'>;
@@ -328,7 +336,7 @@ export function createRepoService(deps: RepoServiceDeps) {
         token: store.token(projectId, MAIN_REPO_ID),
         tokenId: store.principalTokenId(projectId),
       };
-      await github.verifyPushAccess(repo, token);
+      await verifyOrCreateRepo(github, repo, token, input.createIfMissing, deps.ensureRepo);
 
       // Synchronous from here: checked again after GitHub, then written.
       readyProject(projectId);

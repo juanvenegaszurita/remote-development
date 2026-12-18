@@ -11,6 +11,7 @@ import {
   emptyExtraRepo,
   emptyNewProject,
   isField,
+  type CreateChoices,
   type ExtraRepoValues,
   validateNewProject,
   type FieldErrors,
@@ -20,6 +21,7 @@ import {
 import { useGithubTokens } from '../hooks/useGithub.js';
 import { Field, inputClass } from './Field.js';
 import { NEW_TOKEN_URL, RepoField, TokenField, type TokenChoice } from './GithubFields.js';
+import { isMissingRepoError, MissingRepoPrompt, type NewRepoChoice } from './MissingRepoPrompt.js';
 
 export const modes: { id: WorkflowMode; title: string; text: string }[] = [
   { id: 'chat', title: 'Chat', text: 'Le pides cambios a Claude en una conversación.' },
@@ -68,6 +70,8 @@ export function NewProjectForm(props: {
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** The link field GitHub did not find a repo for: the form offers to create it (F21). */
+  const [missing, setMissing] = useState<string | null>(null);
   const form = useRef<HTMLFormElement>(null);
   const uid = useId();
   const id = (field: NewProjectField) => `${uid}-${field}`;
@@ -75,6 +79,7 @@ export function NewProjectForm(props: {
   const set = (field: NewProjectField) => (value: string) => {
     setValues((v) => ({ ...v, [field]: value }));
     setErrors((e) => ({ ...e, [field]: undefined }));
+    if (field === 'repoUrl') setMissing(null);
   };
 
   const tokens = useGithubTokens();
@@ -90,6 +95,7 @@ export function NewProjectForm(props: {
       repos: v.repos.map((repo, i) => (i === index ? { ...repo, [field]: value } : repo)),
     }));
     setErrors((e) => ({ ...e, [`repos.${index}.${field}`]: undefined }));
+    if (field === 'repoUrl') setMissing(null);
   };
   const setExtraToken = (index: number, choice: TokenChoice) => {
     setValues((v) => ({
@@ -126,10 +132,16 @@ export function NewProjectForm(props: {
     requestAnimationFrame(() => document.getElementById(target)?.focus());
   };
 
-  async function submit(event: FormEvent) {
+  const submit = (event: FormEvent) => {
     event.preventDefault();
+    void send({});
+  };
+
+  /** `create`: the repos the person agreed to create, by the field of their link (F21). */
+  async function send(create: CreateChoices) {
     setFormError(null);
-    const checked = validateNewProject(values);
+    setMissing(null);
+    const checked = validateNewProject(values, create);
     if (!checked.ok) {
       setErrors(checked.errors);
       focusFirstError(checked.errors);
@@ -144,7 +156,11 @@ export function NewProjectForm(props: {
       props.onCreated(project);
     } catch (error) {
       setBusy(false);
-      if (error instanceof ApiError && isField(error.field)) {
+      if (error instanceof ApiError && isMissingRepoError(error.code, error.field)) {
+        // The question replaces the error: nothing is created until the person says yes.
+        setMissing(error.field);
+        setErrors({});
+      } else if (error instanceof ApiError && isField(error.field)) {
         const fieldErrors = { [error.field]: error.message };
         setErrors(fieldErrors);
         focusFirstError(fieldErrors);
@@ -219,6 +235,14 @@ export function NewProjectForm(props: {
         error={errors.repoUrl}
         hint="Link HTTPS del repo. El repo puede estar vacío."
       />
+      {missing === 'repoUrl' && (
+        <MissingRepoPrompt
+          repoUrl={values.repoUrl}
+          busy={busy}
+          onCreate={(choice) => void send({ repoUrl: choice })}
+          onDismiss={() => setMissing(null)}
+        />
+      )}
 
       <Field
         id={id('repoRole')}
@@ -277,6 +301,10 @@ export function NewProjectForm(props: {
             mainTokenId={values.tokenId}
             onToken={(choice) => setExtraToken(index, choice)}
             onRemove={() => removeExtra(index)}
+            missing={missing === `repos.${index}.repoUrl`}
+            busy={busy}
+            onCreate={(choice) => void send({ [`repos.${index}.repoUrl`]: choice })}
+            onDismiss={() => setMissing(null)}
           />
         ))}
         {values.repos.length < MAX_EXTRA_REPOS && (
@@ -385,6 +413,11 @@ function ExtraRepoFields(props: {
   mainTokenId: string;
   onToken: (choice: TokenChoice) => void;
   onRemove: () => void;
+  /** GitHub does not have this repo: offer to create it (F21). */
+  missing: boolean;
+  busy: boolean;
+  onCreate: (choice: NewRepoChoice) => void;
+  onDismiss: () => void;
 }) {
   const { repo, errors, id, set, index } = props;
   const error = (field: keyof ExtraRepoValues) => errors[`repos.${index}.${field}`];
@@ -418,6 +451,14 @@ function ExtraRepoFields(props: {
         tokenId={repo.tokenId || (repo.token === '' ? props.mainTokenId : '')}
         error={error('repoUrl')}
       />
+      {props.missing && (
+        <MissingRepoPrompt
+          repoUrl={repo.repoUrl}
+          busy={props.busy}
+          onCreate={props.onCreate}
+          onDismiss={props.onDismiss}
+        />
+      )}
       <div className="grid gap-4 sm:grid-cols-2">
         <Field
           id={id('folder')}

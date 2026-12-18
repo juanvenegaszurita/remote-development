@@ -27,7 +27,7 @@ Cada proyecto tiene su carpeta, sus repos de GitHub (uno principal y, si quieres
 **Crear un proyecto desde la interfaz:**
 
 1. Pulsas Nuevo proyecto, ingresas el nombre, eliges un token guardado y el repo de su lista, o lo creas en GitHub desde ahí mismo (o pegas un token y el link).
-2. El backend valida el token contra la API de GitHub y verifica permiso de push: la API confirma que el repo existe y que el usuario puede escribir, y una consulta a `info/refs?service=git-receive-pack` confirma que el token mismo tiene Contents de escritura (en tokens fine-grained la API informa el permiso del usuario, no el del token).
+2. El backend valida el token contra la API de GitHub y verifica permiso de push (si el repo no existe y la persona pidió crearlo, lo crea primero: ver «Repos que no existen todavía»): la API confirma que el repo existe y que el usuario puede escribir, y una consulta a `info/refs?service=git-receive-pack` confirma que el token mismo tiene Contents de escritura (en tokens fine-grained la API informa el permiso del usuario, no el del token).
 3. Clona el repo con el token vía `GIT_ASKPASS` (un repo vacío también se clona); si no tiene commits, crea un `README.md` y el primer commit en `main`.
 4. Instala Graphify en el proyecto (`graphify install --project --platform claude`), lo commitea como `chore: set up Graphify for Claude Code` para que el diff parta limpio, excluye `graphify-out/` en `.git/info/exclude` y construye el primer grafo (`graphify update .`).
 
@@ -174,6 +174,19 @@ Un admin conecta Coolify una vez y después crea, desde la edición de un proyec
 | Quién despliega | `deploy_trigger` en `projects` y `project_repos` (migración 17). Con GitHub App: `webhook`, como siempre. Con clave de despliegue no hay webhook de GitHub, así que es `api`: después de cada Publicar DevPod pide a Coolify construir la app (`/deploy?uuid=`) y sigue ese deploy |
 | Alcance | Solo admins, para cualquier proyecto. Una app por repo; un repo que ya tiene app no puede crear otra desde aquí |
 
+## Repos que no existen todavía
+
+Si el link del repo apunta a uno que GitHub no encuentra, la PWA **pregunta** si crearlo; el servidor no crea nada por su cuenta.
+
+| Qué | Cómo |
+| --- | --- |
+| Pregunta | El servidor responde `repo_not_found` con el campo del link. El formulario (Nuevo proyecto, repos adicionales y Agregar repo) muestra «`owner/repo` no existe en GitHub, o este token no lo ve. ¿Quieres crearlo ahora?» con **Privado** (por omisión) o **Público**, una descripción opcional, **Crear el repo y continuar** o **No, corregir el link** |
+| Creación | La PWA vuelve a enviar el mismo formulario con `createIfMissing` para ese repo. `credentials/ensureRepo.ts` verifica el repo y, solo si falla con `repo_not_found` y hay `createIfMissing`, lo crea con el token indicado: en la cuenta del token si el dueño del link es su usuario, o en la organización que el link nombra. Se crea con `auto_init` (README y primera rama), así que se clona como cualquier repo |
+| Después | GitHub puede tardar en mostrar un repo recién creado: se comprueba otra vez hasta 5 veces, con 800 ms entre intentos. Luego sigue el flujo normal (clonar, Graphify, etc.) |
+| Un repo que existe pero el token no ve | GitHub también responde 404. Si la persona acepta crearlo, GitHub rechaza el nombre (`repo_name_rejected`) y el formulario lo muestra junto al link; no se crea nada |
+| Errores de la creación | `no_create_permission` (el token necesita Administration: lectura y escritura y acceso a todos los repos; sale junto al token), `owner_not_found` y `repo_name_rejected` (junto al link) |
+| Alcance | Un proyecto con varios repos puede crear los que falten en el mismo envío. Si algo falla más tarde (otro repo, el nombre del proyecto), lo ya creado en GitHub se queda: DevPod no borra repos |
+
 ## Probar en el navegador
 
 Claude puede levantar la app del proyecto y probarla en un navegador dentro del mismo turno, en cualquier lenguaje con app web. Lo hace con dos servidores MCP que el runner pasa en cada turno (`--mcp-config` con `--strict-mcp-config`, así un `.mcp.json` del repo no agrega servidores): `devpod` (levantar las apps) y `browser` (el servidor MCP de Playwright). Ninguno de los dos abre la red del sandbox.
@@ -315,8 +328,8 @@ devpod/
 | `GET /api/projects/:id/members` | Dueño y personas con el proyecto compartido |
 | `POST /api/projects/:id/members` | Dueño o administrador: comparte con un correo que ya tenga acceso a DevPod |
 | `DELETE /api/projects/:id/members/:userId` | Dueño o administrador: quita el acceso y cierra los chats abiertos de esa persona en el proyecto |
-| `POST /api/projects` | Crea un proyecto: nombre, link de GitHub, token, UUID de Coolify, modo de flujo, rol del repo (`repoRole`) y hasta 5 repos adicionales (`repos`: link, carpeta, rol, token opcional). Cada token se verifica con GitHub antes de crear nada. Los errores traen `field` cuando se deben a un campo del formulario (`repos.<n>.<campo>` para un repo adicional) |
-| `POST /api/projects/:id/repos` | Agrega un repo adicional a un proyecto listo: link, carpeta (por defecto el nombre del repo), rol, token (vacío reusa el del principal), rama de preview y app de Coolify. Verifica el push con GitHub y responde 202 con el repo en `creating`; el clonado corre en la cola del proyecto. 409 si hay un turno o un trabajo de git en curso, si la carpeta está tomada o si el repo ya está en el proyecto |
+| `POST /api/projects` | Crea un proyecto: nombre, link de GitHub, token, UUID de Coolify, modo de flujo, rol del repo (`repoRole`) y hasta 5 repos adicionales (`repos`: link, carpeta, rol, token opcional). Cada token se verifica con GitHub antes de crear nada. Los errores traen `field` cuando se deben a un campo del formulario (`repos.<n>.<campo>` para un repo adicional) Con `createIfMissing` (`{private?, description?}`) en el repo principal o en uno adicional, un link a un repo que GitHub no encuentra lo crea (F21); sin él es el error `repo_not_found` de siempre y no se crea nada |
+| `POST /api/projects/:id/repos` | Agrega un repo adicional a un proyecto listo: link, carpeta (por defecto el nombre del repo), rol, token (vacío reusa el del principal), rama de preview y app de Coolify. Verifica el push con GitHub y responde 202 con el repo en `creating`; el clonado corre en la cola del proyecto. 409 si hay un turno o un trabajo de git en curso, si la carpeta está tomada o si el repo ya está en el proyecto También acepta `createIfMissing`, igual que al crear el proyecto (F21) |
 | `PATCH /api/projects/:id/repos/:repoId` | Cambia rol, rama de preview o app de Coolify (`null` la desvincula) de un repo adicional |
 | `DELETE /api/projects/:id/repos/:repoId` | Quita un repo adicional: se borra su token y su carpeta pasa a `.trash`. Si su clonado falló, se borra con la carpeta a medias. 409 si hay un turno o un trabajo de git en curso |
 | `PATCH /api/projects/:id` | Edita un proyecto listo: nombre visible (el slug y la carpeta no cambian), rol del repo principal (`repoRole`), token (se valida contra GitHub antes de reemplazar el guardado), rama de preview, app de Coolify (`null` la desvincula) o modo de flujo. 409 si hay un turno o un trabajo de git en curso; el repo no se cambia |

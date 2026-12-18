@@ -305,3 +305,13 @@ Objetivo: con un token de Coolify, crear todo lo necesario para desplegar un rep
 - [x] **F20-03 PWA.** Pantalla «Coolify» (`#/coolify`) y asistente «Crear app en Coolify» en la lista de repos de la edición del proyecto, solo para admins. *Listo:* se conecta Coolify, se pide la propuesta, se edita y se ve el resultado por paso.
   - *Notas:* `CoolifyPage.tsx` y `DeployAppModal.tsx`. La variable que llena una base de datos no se pide dos veces. Los valores de las variables se escriben ocultos. No se vio en el navegador.
 - [ ] **F20-04 Prueba real.** En tu Coolify: conectar el token, crear la app de un repo con GitHub App y otro con clave de despliegue, con una base de datos, y publicar. *Listo:* funciona sin tocar Coolify.
+
+## Fase 21: crear el repo si no existe
+
+Objetivo: que un link a un repo de GitHub que no existe pueda crearse en el momento, al crear un proyecto o al agregar un repo, sin ir a GitHub. Pedido por el usuario; completa F17 (crear desde el selector) para el caso del link pegado.
+
+- [x] **F21-01 Servidor.** `createIfMissing` en crear proyecto (repo principal y adicionales) y agregar repo; `credentials/ensureRepo.ts` crea el repo solo si GitHub no lo encuentra y la persona lo pidió. *Listo:* sin la opción un repo inexistente sigue siendo un error y no se crea nada; con ella se crea (privado por omisión, en la cuenta del token o en la organización del link) y el proyecto lo clona.
+  - *Notas:* decisión de diseño: la creación es **explícita** (un typo en un link no debe crear repos), por eso la PWA pregunta y reenvía. Se reintenta la verificación hasta 5 veces porque GitHub tarda en mostrar el repo. `github` de los servicios pasa a `GitHubClient & Partial<RepoCreator>`: sin la mitad que crea, el link inexistente solo falla. Los errores de creación (`owner_not_found`, `repo_name_rejected`, `no_create_permission`, `no_admin_permission`) ahora salen junto al campo que corresponde.
+- [x] **F21-02 PWA.** Aviso «no existe en GitHub, ¿crearlo?» en Nuevo proyecto (principal y adicionales) y en Agregar repo, con privado/público y descripción. *Listo:* se crea un proyecto con un repo nuevo desde el celular sin salir de DevPod.
+  - *Notas:* `MissingRepoPrompt.tsx`; el aviso reemplaza el texto del error y desaparece al cambiar el link. No se vio en el navegador.
+- [ ] **F21-03 Prueba real.** Con un token real: pegar el link de un repo que no existe, en tu cuenta y en una organización, y crear el proyecto. *Listo:* queda el repo en GitHub, clonado en el pod.

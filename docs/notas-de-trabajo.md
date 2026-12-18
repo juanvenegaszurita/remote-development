@@ -34,6 +34,7 @@ Lo que se aprendió trabajando con Claude en este repo y no está en `docs/plan.
 
 ## Pendiente
 
+- Fase 21 (crear el repo si no existe): falta F21-03, probarlo con un token real (en tu cuenta y en una organización). Sin verificar: cuánto tarda GitHub en mostrar un repo recién creado (se reintenta 5 veces, 800 ms).
 - Fase 20 (crear la app en Coolify): falta F20-04. Sin verificar: los nombres de campos de la API de Coolify (`private-github-app`, `private-deploy-key`, `/security/keys`, `/databases/<tipo>`, `internal_db_url`, `/deploy?uuid=`), los permisos que exige cada uno y que `GET /github-apps` exista en tu versión. Tampoco se probó el asistente en el navegador.
 - Fase 19 (iniciar sesión con Claude desde la app): falta F19-05. Sin verificar: que el helper `claude-pty.py` quede root-owned en la imagen construida, y un inicio de sesión real de punta a punta (se probó solo hasta el enlace; el resto con un CLI falso).
 - Fase 18 (repos a la misma altura): falta F18-07, convertir un proyecto real en el pod. Sin verificar con el CLI real: que Claude cargue `.claude/rules/devpod-workspace.md` y `CLAUDE.md` desde una carpeta sin git y que `--resume` siga la misma sesión tras convertir (el `cwd` no cambia, así que debería).

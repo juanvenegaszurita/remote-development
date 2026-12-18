@@ -29,6 +29,8 @@ En **Nuevo proyecto**, después del primer repo, agrega los demás (hasta 5 adic
 
 Un repo que falla al clonarse queda en **error** sin detener el proyecto: lo quitas o lo agregas de nuevo.
 
+Si el link de alguno de los repos **no existe** en GitHub, el formulario te pregunta si crearlo, igual que con el primero ([tema 4](04-proyectos.md)); puedes crear varios en el mismo envío.
+
 ## Agregar un repo a un proyecto existente
 
 **Editar proyecto → Repos → Agregar repo.** Solo se puede cuando Claude no está trabajando en el proyecto.

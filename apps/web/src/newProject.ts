@@ -73,19 +73,35 @@ export const tokenInput = (value: {
       ? { token: value.token }
       : {};
 
+/** A repo to create because GitHub does not have it (F21), by the field of its link. */
+export type CreateChoices = Partial<Record<string, { private: boolean; description: string }>>;
+
+const createFlag = (choice: CreateChoices[string]) =>
+  choice === undefined
+    ? {}
+    : {
+        createIfMissing: {
+          private: choice.private,
+          ...(choice.description.trim() === '' ? {} : { description: choice.description }),
+        },
+      };
+
 /** Same rules as the server (shared schema); empty optional fields are left out. */
 export function validateNewProject(
   values: NewProjectValues,
+  create: CreateChoices = {},
 ): { ok: true; input: CreateProjectInput } | { ok: false; errors: FieldErrors } {
-  const repos = values.repos.map((repo) => ({
+  const repos = values.repos.map((repo, index) => ({
     repoUrl: repo.repoUrl,
     role: repo.role,
+    ...createFlag(create[`repos.${index}.repoUrl`]),
     ...(repo.folder.trim() === '' ? {} : { folder: repo.folder }),
     ...tokenInput(repo),
   }));
   const candidate: CreateProjectInput = {
     name: values.name,
     repoUrl: values.repoUrl,
+    ...createFlag(create['repoUrl']),
     ...tokenInput(values),
     workflowMode: values.workflowMode,
     ...(values.repoRole === 'other' ? {} : { repoRole: values.repoRole }),
