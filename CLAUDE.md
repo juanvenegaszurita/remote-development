@@ -38,6 +38,7 @@ App web (PWA, escritorio y celular) que controla Claude Code CLI dentro de un po
 
 ## Cómo trabajar en este repo
 
+- Lee también `docs/notas-de-trabajo.md`: forma de trabajar, detalles que cuestan tiempo, cómo probar en el navegador y lo pendiente. Actualízalo cuando aprendas algo así.
 - Toma las tareas de `docs/plan.md` en orden. Al terminar una, marca su casilla y deja una línea de notas si cambió algo del diseño.
 - Si una decisión contradice `docs/arquitectura.md`, detente y pregunta antes de implementarla; si se aprueba, actualiza el documento en el mismo commit.
 - Antes de usar un flag nuevo del CLI de Claude Code o un comando de Spec Kit, verifica que existe en la versión instalada (`claude --help`, `specify --help`).

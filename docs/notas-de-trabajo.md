@@ -1,0 +1,34 @@
+# Notas de trabajo
+
+Lo que se aprendió trabajando con Claude en este repo y no está en `docs/plan.md` ni en `docs/arquitectura.md`. Sirve para seguir desde otro equipo o en una conversación nueva.
+
+## Cómo trabajar
+
+- Responde siempre en español; código y commits en inglés (ver `CLAUDE.md`).
+- Cada pedido nuevo del usuario se agrega como fase y tareas al final de `docs/plan.md` (con «Pedido por el usuario»), y se implementa como las demás: tests, `npm run typecheck`, `npm run lint`, `npm test`, criterio «Listo», casilla marcada con su línea de notas y un commit por tarea. No hacer push: lo hace el usuario.
+- Si un pedido cambia una regla de `docs/arquitectura.md`, se anota en el mismo commit y se le avisa al usuario en el informe final.
+- El informe final al usuario: qué cambió y cómo se usa, qué se verificó y cómo, y qué falta probar (sobre todo lo que solo se probó con servicios simulados).
+
+## Detalles del código que cuestan tiempo
+
+- Después de cambiar `packages/shared` hay que compilarlo (`npm run build -w packages/shared`) para que el servidor lo vea en sus tests.
+- Formato: `npx prettier --write <archivos>` antes de `npm run lint`.
+- `api()` de la PWA siempre pasa `method` (`'GET'` por defecto): en los tests con `fetch` falso, se separan las peticiones con `method !== 'GET'`.
+- Cada ruta nueva del servidor necesita su regla en `ROUTE_POLICIES` (`apps/server/src/auth/access.ts`); sin ella el servidor no arranca.
+- Un modal que se abre dentro de un formulario usa `components/Modal.tsx` (portal) y su propio `<form>` debe hacer `event.stopPropagation()` en el submit.
+- Test inestable conocido: en `apps/web/src/components.test.tsx`, «asks again while building and follows deploy_status» falla a veces con la máquina cargada; pasa al repetirlo.
+
+## Probar en el navegador sin servicios reales
+
+1. `npm run build`.
+2. Levantar el servidor compilado en `127.0.0.1:3999` con una base y carpetas temporales:
+   `APP_PASSWORD=<clave> MASTER_KEY=<64 hex> DATABASE_PATH=<tmp>/db.sqlite PROJECTS_ROOT=<tmp>/projects WORKSPACE_ROOT=<tmp> WEB_DIST=apps/web/dist PORT=3999 HOST=127.0.0.1 node apps/server/dist/index.js`
+3. Para simular GitHub, agregar `--import <archivo>.mjs` con un script que reemplaza `globalThis.fetch` para `api.github.com` y `github.com` (responder `/user`, `/user/repos?page=N`, `POST /user/repos`, `/orgs/<org>/repos` y `/repos/<owner>/<name>`), y deja pasar lo demás.
+4. Recorrer la PWA con Playwright y Chromium a 390 px (celular, `isMobile`) y 1440 px, mirar las capturas y revisar que ningún token aparezca en el log del servidor.
+5. Detener solo el servidor que se levantó.
+
+## Pendiente
+
+- Fase 6 está en espera por decisión del usuario.
+- Fases 16 y 17 (tokens guardados, crear repos): falta la prueba con un token real de GitHub en el pod. Sin confirmar con GitHub: que crear repos con un token fine-grained exija «All repositories».
+- Se ofreció una fase de respaldos (backups) de la base y los proyectos; el usuario no respondió. No empezarla sin su visto bueno.
