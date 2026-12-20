@@ -157,7 +157,7 @@ export interface Runner {
   runTurn(options: RunTurnOptions): TurnHandle;
 }
 
-const STDERR_LIMIT = 4096;
+export const STDERR_LIMIT = 4096;
 
 /** True while some process of the group is alive. */
 function groupAlive(pgid: number): boolean {
@@ -173,7 +173,7 @@ function groupAlive(pgid: number): boolean {
  * After the CLI exits, ends what it left running in its group (a dev server or a watcher
  * started in the background): SIGTERM now, SIGKILL after the grace if anything remains.
  */
-function reapGroup(pgid: number | undefined, graceMs: number): void {
+export function reapGroup(pgid: number | undefined, graceMs: number): void {
   if (pgid === undefined || !groupAlive(pgid)) return;
   try {
     process.kill(-pgid, 'SIGTERM');

@@ -7,6 +7,7 @@ const session: SessionDto = {
   projectId: 'p1',
   title: null,
   status: 'idle',
+  provider: 'claude',
   claudeSessionId: null,
   createdAt: '2026-12-13T00:00:00Z',
   lastTurnAt: null,

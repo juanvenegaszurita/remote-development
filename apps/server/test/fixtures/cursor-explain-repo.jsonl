@@ -1,0 +1,7 @@
+{"type":"system","subtype":"init","apiKeySource":"env","cwd":"/workspace/projects/prueba","session_id":"9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d","model":"Claude 4 Sonnet","permissionMode":"default"}
+{"type":"user","message":{"role":"user","content":[{"type":"text","text":"Explica este repo"}]},"session_id":"9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Voy a leer el README."}]},"session_id":"9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d"}
+{"type":"tool_call","subtype":"started","call_id":"call_1","tool_call":{"readToolCall":{"args":{"path":"README.md"}}},"session_id":"9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d"}
+{"type":"tool_call","subtype":"completed","call_id":"call_1","tool_call":{"readToolCall":{"args":{"path":"README.md"},"result":{"success":{"content":"# Prueba\nUna app de ejemplo.","isEmpty":false,"exceededLimit":false,"totalLines":2,"totalChars":28}}}},"session_id":"9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Es una app de ejemplo."}]},"session_id":"9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d"}
+{"type":"result","subtype":"success","is_error":false,"duration_ms":5234,"duration_api_ms":5100,"result":"Es una app de ejemplo.","session_id":"9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d","request_id":"req-1"}

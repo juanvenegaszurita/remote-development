@@ -28,6 +28,7 @@ DevPod puede ejecutar comandos en tu servidor a través de Claude, así que **tr
 - **Corre aislado:** como un usuario sin privilegios, con la carpeta del proyecto como directorio de trabajo, y dentro de un sandbox que **bloquea leer** otros proyectos, los datos de DevPod y la carpeta de configuración de Claude.
 - **No tiene tus credenciales de GitHub** ni acceso de red a github.com desde el sandbox, y las reglas bloquean `git push`. **Solo el botón Publicar sube código**, con el token de ese repo, que se le pasa a git únicamente durante el clone, el fetch y el push.
 - **Recibe un entorno reducido:** el proceso de Claude solo hereda lo necesario (entre ello, el token de tu suscripción, que necesita para funcionar). **No** recibe la clave maestra, ni tokens de GitHub, ni de Coolify.
+- **Cursor, si lo usas** ([tema 13](13-cursor.md)), no trae sandbox propio, así que corre dentro de uno que DevPod le arma: ve solo su proyecto, sin los otros proyectos, sin los datos de DevPod y sin los archivos de Claude, y su entorno nunca incluye el token de Claude ni ningún secreto del pod. Tiene internet (lo necesita para funcionar) pero no tiene credenciales de GitHub, así que tampoco puede empujar.
 - **No usa una API key:** el pod se niega a arrancar con `ANTHROPIC_API_KEY`, porque en este modo reemplazaría a tu suscripción.
 - **El texto de un repo no es una orden.** Cuando Claude lee un repo para proponer cómo desplegarlo, lo hace sin herramientas, y su propuesta se muestra para que tú la revises antes de crear nada.
 
@@ -42,6 +43,7 @@ DevPod puede ejecutar comandos en tu servidor a través de Claude, así que **tr
 | Acción | Quién | Salvaguarda |
 | --- | --- | --- |
 | Iniciar sesión con Claude / olvidar la sesión | Admins | Un solo proceso a la vez; el código se valida antes de escribirlo en la terminal |
+| Guardar la API key de Cursor | Admins | Se guarda cifrada y nunca se muestra; la prueba solo avisa, no bloquea |
 | Conectar Coolify y crear apps | Admins | Se comprueba el token antes de guardarlo; solo crea e inicia, nunca borra; avisa antes de pegar el token |
 | Eliminar un proyecto | Dueño o admin | Hay que escribir el nombre; no se hace con Claude trabajando; no toca GitHub ni Coolify |
 | Publicar | Quien tiene el proyecto | Nunca fuerza el push; revisas el diff y el mensaje antes |

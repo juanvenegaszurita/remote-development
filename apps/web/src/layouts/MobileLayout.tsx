@@ -20,6 +20,7 @@ import { UsagePanel } from '../components/UsagePanel.js';
 import { UserBadge, UsersOrNothing } from '../components/UsersPage.js';
 import { ClaudeSessionPage } from '../components/ClaudeSessionPage.js';
 import { CoolifyPage } from '../components/CoolifyPage.js';
+import { CursorPage } from '../components/CursorPage.js';
 import { GithubPage } from '../components/GithubPage.js';
 import { ConnectorsPage } from '../components/ConnectorsPage.js';
 import type { ProjectTab } from '../route.js';
@@ -62,6 +63,16 @@ export function MobileLayout(props: LayoutProps) {
             >
               <Icon name="plug" />
             </button>
+            {props.user.role === 'admin' && (
+              <button
+                type="button"
+                onClick={() => props.navigate({ name: 'cursor' })}
+                aria-label="Cursor"
+                className="grid size-11 place-items-center rounded-xl text-zinc-400 active:bg-zinc-900"
+              >
+                <Icon name="edit" />
+              </button>
+            )}
             {props.user.role === 'admin' && (
               <button
                 type="button"
@@ -197,6 +208,27 @@ export function MobileLayout(props: LayoutProps) {
         </header>
         <main className="pb-safe min-h-0 flex-1">
           <GithubPage />
+        </main>
+      </div>
+    );
+  }
+
+  if (route.name === 'cursor') {
+    return (
+      <div className="flex h-full flex-col">
+        <header className="pt-safe flex items-center gap-1 border-b border-zinc-800 pr-4 pl-1">
+          <button
+            type="button"
+            onClick={back}
+            aria-label="Volver a proyectos"
+            className="grid size-11 shrink-0 place-items-center rounded-xl text-zinc-300 active:bg-zinc-900"
+          >
+            <Icon name="back" />
+          </button>
+          <h1 className="flex h-14 items-center font-semibold">Cursor</h1>
+        </header>
+        <main className="pb-safe min-h-0 flex-1">
+          <CursorPage user={props.user} />
         </main>
       </div>
     );
@@ -392,6 +424,7 @@ export function MobileLayout(props: LayoutProps) {
             key={project.id}
             project={project}
             onRemoveFailed={props.removeFailedProject}
+            providers={props.status?.providers}
           />
         ) : route.tab === 'changes' ? (
           <ChangesPanel

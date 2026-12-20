@@ -1,10 +1,12 @@
-import type { AppStatus, ClaudeTokenSource, ClaudeUsage } from '@devpod/shared';
+import type { AppStatus, ClaudeTokenSource, ClaudeUsage, ProviderStatus } from '@devpod/shared';
 import type { FastifyInstance } from 'fastify';
 import { tokenStatus } from '../status/token.js';
 
 export interface StatusOptions {
   /** Day the token expires; a function when it can change (a sign-in from the app). */
   claudeTokenExpiresAt?: string | undefined | (() => string | undefined);
+  /** The AI providers of the pod and whether each can run (F22). */
+  providers?: () => ProviderStatus[];
   /** Where the token comes from (F19). */
   claudeTokenSource?: () => ClaudeTokenSource;
   /** Last reported use of the subscription. */
@@ -25,5 +27,6 @@ export function registerStatusRoutes(app: FastifyInstance, options: StatusOption
       ...(options.claudeTokenSource ? { source: options.claudeTokenSource() } : {}),
     },
     claudeUsage: options.usage?.() ?? null,
+    ...(options.providers ? { providers: options.providers() } : {}),
   }));
 }

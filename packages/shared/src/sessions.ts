@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { providerSchema } from './providers.js';
 
 export const sessionStatusSchema = z.enum(['idle', 'running', 'error']);
 export type SessionStatus = z.infer<typeof sessionStatusSchema>;
@@ -8,7 +9,12 @@ export const sessionDtoSchema = z.object({
   projectId: z.string(),
   title: z.string().nullable(),
   status: sessionStatusSchema,
-  /** Claude's own session id; null until the first turn finishes. */
+  /** The AI provider the conversation runs on (F22). */
+  provider: providerSchema.default('claude'),
+  /**
+   * The provider's own session id (Claude's, or Cursor's chat id); null until the first turn
+   * finishes. The name is from when Claude was the only one.
+   */
   claudeSessionId: z.string().nullable(),
   createdAt: z.string(),
   lastTurnAt: z.string().nullable(),
@@ -17,6 +23,8 @@ export type SessionDto = z.infer<typeof sessionDtoSchema>;
 
 export const createSessionInputSchema = z.object({
   title: z.string().trim().min(1).max(120).optional(),
+  /** Default: Claude. */
+  provider: providerSchema.optional(),
 });
 
 export const renameSessionInputSchema = z.object({

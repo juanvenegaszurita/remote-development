@@ -1,5 +1,10 @@
 import { useEffect, useState } from 'react';
-import type { SessionDto } from '@devpod/shared';
+import {
+  PROVIDER_LABELS,
+  type Provider,
+  type ProviderStatus,
+  type SessionDto,
+} from '@devpod/shared';
 import { ApiError } from '../api.js';
 import { ConfirmDialog } from './ConfirmDialog.js';
 import { Icon } from './Icon.js';
@@ -23,6 +28,18 @@ export function ago(iso: string, now = Date.now()): string {
   return new Date(then).toLocaleDateString('es', { day: 'numeric', month: 'short' });
 }
 
+/** Which provider a conversation runs on, when it is not the default one. */
+function ProviderTag({ provider }: { provider: Provider }) {
+  return (
+    <span
+      className="shrink-0 rounded-full bg-zinc-800 px-1.5 text-xs text-zinc-300"
+      title={`Esta conversación corre en ${PROVIDER_LABELS[provider]}`}
+    >
+      {PROVIDER_LABELS[provider]}
+    </span>
+  );
+}
+
 const errorText = (error: unknown, fallback: string) =>
   error instanceof ApiError ? error.message : fallback;
 
@@ -36,7 +53,10 @@ export function ConversationPicker(props: {
   /** The shown conversation is still empty: "Nueva" would just open another empty one. */
   currentEmpty: boolean;
   onSelect: (sessionId: string) => void;
-  onCreate: () => Promise<void>;
+  /** `provider` only when it is not Claude, the default. */
+  onCreate: (provider?: Provider) => Promise<void>;
+  /** The other AI providers the pod can run right now (F22); Claude is always offered. */
+  providers?: ProviderStatus[] | undefined;
   onRename: (sessionId: string, title: string) => Promise<void>;
   onRemove: (sessionId: string) => Promise<void>;
   onOpen: () => void;
@@ -65,11 +85,16 @@ export function ConversationPicker(props: {
     setError(null);
   }
 
-  async function create() {
+  /** The providers besides Claude that are installed and have their key. */
+  const others = (props.providers ?? []).filter(
+    (p) => p.id !== 'claude' && p.installed && p.configured,
+  );
+
+  async function create(provider?: Provider) {
     setBusy(true);
     setError(null);
     try {
-      await props.onCreate();
+      await props.onCreate(provider);
       setOpen(false);
     } catch (err) {
       setError(errorText(err, 'No se pudo crear la conversación.'));
@@ -118,6 +143,7 @@ export function ConversationPicker(props: {
       >
         <Icon name="chat" className="size-4 shrink-0 text-zinc-500" />
         <span className="truncate">{conversationName(current)}</span>
+        {current && current.provider !== 'claude' && <ProviderTag provider={current.provider} />}
         {props.sessions.length > 1 && (
           <span className="shrink-0 rounded-full bg-zinc-800 px-1.5 text-xs text-zinc-400 tabular-nums">
             {props.sessions.length}
@@ -148,6 +174,18 @@ export function ConversationPicker(props: {
               <Icon name="plus" className="size-4" />
               Nueva conversación
             </button>
+            {others.map((other) => (
+              <button
+                key={other.id}
+                type="button"
+                onClick={() => void create(other.id)}
+                disabled={busy}
+                className="flex min-h-11 items-center gap-2 border-b border-zinc-800 px-3 text-sm text-emerald-300 hover:bg-zinc-800 disabled:opacity-40 disabled:hover:bg-transparent"
+              >
+                <Icon name="plus" className="size-4" />
+                Nueva conversación con {other.label}
+              </button>
+            ))}
             {error && (
               <p role="alert" className="border-b border-zinc-800 px-3 py-2 text-xs text-red-300">
                 {error}
@@ -224,6 +262,9 @@ export function ConversationPicker(props: {
                         >
                           {name}
                         </span>
+                        {session.provider !== 'claude' && (
+                          <ProviderTag provider={session.provider} />
+                        )}
                       </span>
                       <span className="text-xs text-zinc-500">
                         {session.status === 'running'

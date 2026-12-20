@@ -43,6 +43,7 @@ Opcionales:
 | `CLAUDE_CODE_OAUTH_TOKEN` | Token de tu suscripción. Puedes omitirlo y [iniciar sesión desde la app](03-sesion-de-claude.md) |
 | `CLAUDE_TOKEN_EXPIRES_AT` | Día en que vence ese token (`AAAA-MM-DD`). La app avisa 30 días antes |
 | `COOLIFY_API_URL`, `COOLIFY_API_TOKEN` | Van juntas. Dirección de Coolify y un token de **solo lectura** para seguir el estado de los deploys. Para crear apps hace falta otra conexión ([tema 8](08-preview-y-coolify.md)) |
+| `CURSOR_API_KEY`, `CURSOR_MODEL`, `INSTALL_CURSOR` | Cursor como segundo proveedor ([tema 13](13-cursor.md)). `INSTALL_CURSOR=1` es una opción de **build** que agrega el programa a la imagen (apagada por omisión). La API key también se puede guardar desde la app |
 | `PUSH_SUBJECT` | Contacto que ven los servicios de notificaciones (`mailto:tu@correo`) |
 | `TRUST_PROXY_HOPS` | Cuántos proxies hay delante (por defecto `1`, el de Coolify) |
 

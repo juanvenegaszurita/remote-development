@@ -20,6 +20,7 @@ Esta guía es para quien **usa** DevPod. Si quieres saber cómo está hecho o qu
 | 10 | [Conectores y agentes](10-conectores-y-agentes.md) | Jira, Gmail y otros servicios; agentes y orquestaciones |
 | 11 | [Seguridad](11-seguridad.md) | Qué se guarda, dónde, y qué puede y no puede hacer Claude |
 | 12 | [Problemas comunes](12-problemas-comunes.md) | Mensajes que verás y cómo resolverlos |
+| 13 | [Cursor como segundo proveedor](13-cursor.md) | Usar Cursor además de Claude en una conversación |
 
 ## Para empezar rápido
 

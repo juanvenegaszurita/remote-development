@@ -409,4 +409,14 @@ export const migrations: readonly Migration[] = [
         CHECK (deploy_trigger IN ('webhook', 'api'));
     `,
   },
+  {
+    id: 18,
+    name: 'session_provider',
+    // The AI provider a conversation runs on (F22). Existing conversations are Claude's.
+    // `claude_session_id` keeps its name: it holds the provider's own session id.
+    sql: `
+      ALTER TABLE sessions ADD COLUMN provider TEXT NOT NULL DEFAULT 'claude'
+        CHECK (provider IN ('claude', 'cursor'));
+    `,
+  },
 ];

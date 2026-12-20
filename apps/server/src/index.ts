@@ -1,10 +1,17 @@
 import { dirname, join } from 'node:path';
 import { createHmac } from 'node:crypto';
-import { MAIN_REPO_ID, type DeployPlanInput } from '@devpod/shared';
+import {
+  MAIN_REPO_ID,
+  PROVIDER_LABELS,
+  type DeployPlanInput,
+  type ProviderStatus,
+} from '@devpod/shared';
 import { mkdir } from 'node:fs/promises';
 import { TurnQueue } from './agent/queue.js';
 import { createRunner } from './agent/runner.js';
+import { createCursorRunner } from './agent/cursorRunner.js';
 import { createClaudeAuth } from './claude/auth.js';
+import { checkCursorKey, createCursorAuth, createCursorInstalledCheck } from './cursor/auth.js';
 import { createClaudeLogin, defaultLoginCommand } from './claude/login.js';
 import { createGithubTokens } from './credentials/tokens.js';
 import { createConnectorStore } from './connectors/store.js';
@@ -158,6 +165,34 @@ const claudeAuth = createClaudeAuth({
   environmentExpiresAt: config.claudeTokenExpiresAt,
 });
 claudeAuth.load();
+// Cursor, the second provider (F22): its own key, saved from the app or from CURSOR_API_KEY.
+const cursorCommand = process.env['CURSOR_AGENT_BIN'] || 'cursor-agent';
+const cursorAuth = createCursorAuth({ db, vault, env: process.env });
+cursorAuth.load();
+const cursorInstalled = createCursorInstalledCheck(cursorCommand);
+const cursorRunner = createCursorRunner({
+  command: [cursorCommand],
+  // Cursor has no sandbox of its own: it runs inside bubblewrap. Off only for development.
+  ...(process.env['DEVPOD_CURSOR_SANDBOX'] === 'off'
+    ? {}
+    : { sandbox: { home: process.env['HOME'] ?? '/home/dev' } }),
+  ...(process.env['CURSOR_MODEL'] ? { model: process.env['CURSOR_MODEL'] } : {}),
+});
+/** What each provider can do right now, for the status screen and the conversation picker. */
+const providerStatuses = (): ProviderStatus[] => [
+  {
+    id: 'claude',
+    label: PROVIDER_LABELS.claude,
+    installed: true,
+    configured: claudeAuth.info().source !== 'none',
+  },
+  {
+    id: 'cursor',
+    label: PROVIDER_LABELS.cursor,
+    installed: cursorInstalled(),
+    configured: cursorAuth.info().source !== 'none',
+  },
+];
 const claudeLogin = createClaudeLogin({
   command: await defaultLoginCommand(),
   onToken: (token) => claudeAuth.save(token),
@@ -170,6 +205,7 @@ const sessions: SessionService = createSessionService({
   agents: () => agents.definitions(),
   // The chat turns get the enabled connectors of whoever sent the message (F12).
   connectors: (userId, dir) => connectors.forTurn(userId, users.get(userId)?.role === 'admin', dir),
+  cursorRunner,
   runner: createRunner({
     privateDir,
     onRateLimit: (event) => {
@@ -282,8 +318,14 @@ const app = buildApp({
     claudeTokenExpiresAt: () => claudeAuth.info().expiresAt,
     claudeTokenSource: () => claudeAuth.info().source,
     usage: () => usage.get(),
+    providers: providerStatuses,
   },
   claude: { login: claudeLogin, auth: claudeAuth },
+  cursor: {
+    auth: cursorAuth,
+    installed: cursorInstalled,
+    check: (key) => checkCursorKey(cursorCommand, key),
+  },
   coolify: {
     connection: coolifyConnection,
     makeAdmin: (baseUrl, token) => createCoolifyAdmin({ baseUrl, token }),

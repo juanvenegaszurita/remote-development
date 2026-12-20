@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { claudeTokenSourceSchema } from './claude.js';
+import { providerStatusSchema } from './providers.js';
 import { usageWindowSchema } from './events.js';
 
 /** Days at or below which the PWA warns that the Claude token is about to expire. */
@@ -27,5 +28,7 @@ export const appStatusSchema = z.object({
   }),
   /** null until the first turn reports it. */
   claudeUsage: claudeUsageSchema.nullable(),
+  /** The AI providers of the pod and whether each can run (F22); absent before F22. */
+  providers: z.array(providerStatusSchema).optional(),
 });
 export type AppStatus = z.infer<typeof appStatusSchema>;

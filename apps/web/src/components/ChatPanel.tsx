@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { ProjectDto } from '@devpod/shared';
+import type { ProjectDto, ProviderStatus } from '@devpod/shared';
 import { ApiError } from '../api.js';
 import { ChatStream } from '../chat/ChatStream.js';
 import { Composer } from '../chat/Composer.js';
@@ -14,12 +14,15 @@ export function ChatPanel({
   project,
   onRemoveFailed,
   actions,
+  providers,
 }: {
   project: ProjectDto;
   /** Deletes the failed project; the layout then opens the form again. */
   onRemoveFailed: (id: string) => Promise<void>;
   /** Buttons of the column, at the end of the chat's bar (desktop). */
   actions?: ReactNode;
+  /** The AI providers of the pod (F22): a conversation can start on another one. */
+  providers?: ProviderStatus[] | undefined;
 }) {
   const ready = project.status === 'ready';
   if (project.status === 'error') {
@@ -37,7 +40,7 @@ export function ChatPanel({
       </EmptyState>
     );
   }
-  return <Chat project={project} actions={actions} />;
+  return <Chat project={project} actions={actions} providers={providers} />;
 }
 
 function FailedProject({
@@ -83,7 +86,15 @@ function FailedProject({
   );
 }
 
-function Chat({ project, actions }: { project: ProjectDto; actions: ReactNode }) {
+function Chat({
+  project,
+  actions,
+  providers,
+}: {
+  project: ProjectDto;
+  actions: ReactNode;
+  providers: ProviderStatus[] | undefined;
+}) {
   const conversation = useProjectSession(project.id, true);
   const sessionId = conversation.state.status === 'ready' ? conversation.state.sessionId : null;
   const { state, connection, send, stop, dismissError } = useSession(sessionId);
@@ -141,8 +152,9 @@ function Chat({ project, actions }: { project: ProjectDto; actions: ReactNode })
           currentId={sessionId}
           currentEmpty={sessionId === null || (empty && !running)}
           onSelect={conversation.select}
-          onCreate={async () => {
-            await conversation.create();
+          providers={providers}
+          onCreate={async (provider) => {
+            await conversation.create(provider);
           }}
           onRename={conversation.rename}
           onRemove={conversation.remove}

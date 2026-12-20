@@ -30,6 +30,7 @@ const session = (
   projectId: 'p1',
   title,
   status: 'idle',
+  provider: 'claude',
   claudeSessionId: null,
   createdAt: new Date().toISOString(),
   lastTurnAt: null,

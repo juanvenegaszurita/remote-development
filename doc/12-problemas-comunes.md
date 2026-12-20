@@ -13,6 +13,10 @@ Los mensajes están como los ves en la app. Si no encuentras el tuyo, mira el te
 | «Claude está trabajando en este proyecto…» | Hay un turno (o una publicación) en curso en ese proyecto | Espera a que termine, o pulsa **Detener** |
 | Un conector avisa que falló | No conectó durante el turno | El turno siguió sin él; revisa el conector con **Probar** ([tema 10](10-conectores-y-agentes.md)) |
 
+## Cursor
+
+Los mensajes de Cursor (API key rechazada, no aparece «Nueva conversación con Cursor», chat que empezó de nuevo) están en el [tema 13](13-cursor.md).
+
 ## Iniciar sesión con Claude desde la app
 
 | Qué ves | Qué hacer |

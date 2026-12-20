@@ -7,6 +7,7 @@ export * from './events.js';
 export * from './files.js';
 export * from './github.js';
 export * from './projects.js';
+export * from './providers.js';
 export * from './push.js';
 export * from './sessions.js';
 export * from './status.js';

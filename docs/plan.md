@@ -315,3 +315,17 @@ Objetivo: que un link a un repo de GitHub que no existe pueda crearse en el mome
 - [x] **F21-02 PWA.** Aviso «no existe en GitHub, ¿crearlo?» en Nuevo proyecto (principal y adicionales) y en Agregar repo, con privado/público y descripción. *Listo:* se crea un proyecto con un repo nuevo desde el celular sin salir de DevPod.
   - *Notas:* `MissingRepoPrompt.tsx`; el aviso reemplaza el texto del error y desaparece al cambiar el link. No se vio en el navegador.
 - [ ] **F21-03 Prueba real.** Con un token real: pegar el link de un repo que no existe, en tu cuenta y en una organización, y crear el proyecto. *Listo:* queda el repo en GitHub, clonado en el pod.
+
+## Fase 22: Cursor como segundo proveedor de IA
+
+Objetivo: que una conversación pueda correr en Cursor además de Claude, sin cambiar nada de lo que ya funciona. Pedido por el usuario; matiza la regla «el backend lanza el CLI de Claude Code» de `docs/arquitectura.md`: Claude sigue siendo el de siempre y el único del resto de las funciones.
+
+- [x] **F22-01 Diseño.** Proveedor por conversación, un solo contrato `Runner`, aislamiento propio para Cursor, credencial por API key. *Listo:* sección «Varios proveedores de IA» en `docs/arquitectura.md`, y una línea en `CLAUDE.md`.
+  - *Notas:* decisión mía, no preguntada: Cursor solo para el chat (sin Spec-Driven, agentes, orquestaciones, conectores ni pruebas con navegador: son funciones de Claude Code) y con **API key** en vez de un login por navegador, por ser lo más simple sin pantalla. La CLI de Cursor no estaba instalada ni se pudo consultar: el formato del flujo y los flags vienen de su documentación.
+- [x] **F22-02 Servidor.** `sessions.provider` (migración 18), `agent/cursorParser.ts`, `agent/cursorRunner.ts` (con bubblewrap), `cursor/auth.ts`, `routes/cursor.ts`, `providers` en `GET /api/status`, y las sesiones eligen el runner por proveedor. *Listo:* con un `cursor-agent` simulado una conversación de Cursor completa turnos y se retoma, y todo lo de Claude pasa igual que antes (sin cambios en sus pruebas).
+  - *Notas:* se exportaron `reapGroup`, `STDERR_LIMIT` (runner) y `rootEntries` (sandbox) para reusarlos; no cambió ninguna lógica de Claude. La prueba del aislamiento con bubblewrap real (`cursorSandbox.test.ts`) se omite donde no hay namespaces (este entorno de desarrollo): corre en el pod. Un test de fecha de F19 dependía del reloj y se arregló.
+- [x] **F22-03 Imagen y despliegue.** `INSTALL_CURSOR` (apagado), volumen `cursor-home`, `CURSOR_API_KEY` y `CURSOR_MODEL` en `docker-compose.yml`. *Listo:* con `INSTALL_CURSOR=0` la imagen es la de antes.
+  - *Notas:* el paso de instalación (`curl https://cursor.com/install | bash` y mover a `/opt`) no se pudo probar: es lo primero que puede fallar al construir con `INSTALL_CURSOR=1`.
+- [x] **F22-04 PWA.** Pantalla «Cursor» (`#/cursor`, admins), «Nueva conversación con Cursor» y etiqueta en las conversaciones de Cursor. *Listo:* un admin guarda la key y cualquiera abre una conversación en Cursor desde el celular.
+  - *Notas:* `CursorPage.tsx`, `ConversationPicker.tsx` y `providers` por `ChatPanel`. No se vio en el navegador.
+- [ ] **F22-05 Prueba real.** Construir con `INSTALL_CURSOR=1`, guardar una API key real y mantener una conversación que edite archivos y se retome. *Listo:* funciona, o queda anotado qué flag o formato difiere.

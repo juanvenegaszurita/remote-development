@@ -1,0 +1,7 @@
+{"type":"system","subtype":"init","apiKeySource":"env","cwd":"/workspace/projects/prueba","session_id":"9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d","model":"auto","permissionMode":"default"}
+{"type":"tool_call","subtype":"started","call_id":"call_w","tool_call":{"writeToolCall":{"args":{"path":"src/hola.ts","fileText":"export const hola = 1;\n"}}},"session_id":"9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d"}
+{"type":"tool_call","subtype":"completed","call_id":"call_w","tool_call":{"writeToolCall":{"args":{"path":"src/hola.ts","fileText":"export const hola = 1;\n"},"result":{"success":{"path":"src/hola.ts","linesCreated":1,"fileSize":23}}}},"session_id":"9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d"}
+{"type":"tool_call","subtype":"started","call_id":"call_s","tool_call":{"shellToolCall":{"args":{"command":"npm test"}}},"session_id":"9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d"}
+{"type":"tool_call","subtype":"completed","call_id":"call_s","tool_call":{"shellToolCall":{"args":{"command":"npm test"},"result":{"failure":{"command":"npm test","exitCode":1,"stderr":"1 test failed"}}}},"session_id":"9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d"}
+{"type":"tool_call","subtype":"started","call_id":"call_f","tool_call":{"function":{"name":"web_search","arguments":"{\"query\":\"vitest\"}"}},"session_id":"9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d"}
+{"type":"result","subtype":"success","is_error":false,"duration_ms":900,"result":"Creé src/hola.ts; los tests fallan.","session_id":"9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d"}

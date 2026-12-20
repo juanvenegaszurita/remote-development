@@ -15,7 +15,7 @@ if [[ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]]; then
 fi
 
 # Volumes may be mounted empty: recreate the layout.
-mkdir -p /workspace/projects /workspace/data /home/dev/.claude
+mkdir -p /workspace/projects /workspace/data /home/dev/.claude /home/dev/.cursor
 
 # Commit identity and safe defaults. Credentials are never stored here:
 # Publish passes the project token to git only during push (GIT_ASKPASS).

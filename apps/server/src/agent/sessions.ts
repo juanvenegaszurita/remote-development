@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
 import {
+  DEFAULT_PROVIDER,
   RESERVED_CONNECTOR_NAMES,
   type DeployStatus,
   type DiffSummary,
   messageContentSchema,
   type MessageContent,
   type MessageDto,
+  type Provider,
   type SessionDto,
   type StreamEvent,
   type WorkflowRunDto,
@@ -23,7 +25,9 @@ export type SessionErrorCode =
   | 'project_not_ready'
   | 'session_not_found'
   | 'empty_message'
-  | 'session_busy';
+  | 'session_busy'
+  /** The provider asked for is not set up in this pod (F22). */
+  | 'provider_unavailable';
 
 export class SessionError extends Error {
   override name = 'SessionError';
@@ -82,7 +86,7 @@ export interface TurnHooks {
 }
 
 export interface SessionService {
-  create(projectId: string, title?: string): SessionDto;
+  create(projectId: string, title?: string, provider?: Provider): SessionDto;
   get(sessionId: string): SessionDto | undefined;
   /** The project's conversations, the one with the latest activity first. */
   listForProject(projectId: string): SessionDto[];
@@ -110,6 +114,8 @@ export interface SessionServiceDeps {
   db: Database;
   paths: ProjectPaths;
   runner: Runner;
+  /** Runs the conversations on Cursor (F22). Without it they cannot be created or sent to. */
+  cursorRunner?: Runner;
   queue: TurnQueue;
   /**
    * Runs after every turn, still inside the project's queue slot (no other turn of the
@@ -130,6 +136,7 @@ interface SessionRow {
   project_id: string;
   title: string | null;
   status: SessionDto['status'];
+  provider: Provider;
   claude_session_id: string | null;
   created_at: string;
   last_turn_at: string | null;
@@ -145,6 +152,21 @@ interface MessageRow {
 }
 
 const MISSING_CONVERSATION = /No conversation found with session ID/;
+/** What Cursor's CLI says about a chat it does not have (not checked against a real one). */
+const MISSING_CURSOR_CHAT =
+  /(chat|conversation|session)[^\n]{0,60}not found|no (such )?(chat|conversation)/i;
+
+/** A failed Cursor turn whose cause was the API key. */
+const CURSOR_AUTH_FAILURE =
+  /unauthori[sz]ed|authentication|api key|not logged in|invalid (token|credentials)|\b401\b/i;
+
+export function isCursorAuthFailure(outcome: TurnOutcome): boolean {
+  if (outcome.status !== 'failed') return false;
+  return CURSOR_AUTH_FAILURE.test(`${outcome.stderr}\n${outcome.result?.result ?? ''}`);
+}
+
+export const CURSOR_AUTH_FAILED_MESSAGE =
+  'Cursor rechazó la API key (vencida, revocada o inválida). Un admin puede poner una nueva en la pantalla Cursor.';
 
 /** What the CLI 2.1.332 says when CLAUDE_CODE_OAUTH_TOKEN is expired or invalid. */
 const AUTH_FAILURE = /Failed to authenticate|OAuth access token|authentication_failed/i;
@@ -164,6 +186,7 @@ const toSessionDto = (row: SessionRow): SessionDto => ({
   projectId: row.project_id,
   title: row.title,
   status: row.status,
+  provider: row.provider,
   claudeSessionId: row.claude_session_id,
   createdAt: row.created_at,
   lastTurnAt: row.last_turn_at,
@@ -204,7 +227,9 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
     project: db.prepare<[string], { slug: string; status: string }>(
       'SELECT slug, status FROM projects WHERE id = ?',
     ),
-    insertSession: db.prepare('INSERT INTO sessions (id, project_id, title) VALUES (?, ?, ?)'),
+    insertSession: db.prepare(
+      'INSERT INTO sessions (id, project_id, title, provider) VALUES (?, ?, ?, ?)',
+    ),
     // Sessions of an archived project are gone for the API and the socket.
     session: db.prepare<[string], SessionRow>(
       `SELECT s.* FROM sessions s JOIN projects p ON p.id = s.project_id
@@ -439,20 +464,27 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
     emit(sessionId, { type: 'turn_started', turnId });
 
     let sawAuthRetry = false;
-    const agents = deps.agents?.();
+    // The conversation's provider (F22). Cursor runs the plain chat: no global agents, connectors
+    // or test tools, which are Claude Code features.
+    const onCursor = session.provider === 'cursor';
+    const turnRunner = onCursor ? deps.cursorRunner : runner;
+    const agents = onCursor ? undefined : deps.agents?.();
     const attempt = (resumeSessionId: string | null): Promise<TurnOutcome> => {
       const record = recorder(sessionId, turnId);
       sawAuthRetry = false;
       const { userId } = hooks;
       const connectors = deps.connectors;
-      const handle = runner.runTurn({
+      if (!turnRunner) throw new Error('no runner for this provider');
+      const handle = turnRunner.runTurn({
         projectDir,
         prompt: text,
         resumeSessionId: resumeSessionId ?? undefined,
         agents,
         agent: hooks.agent,
         connectors:
-          userId !== undefined && connectors ? (dir) => connectors(userId, dir) : undefined,
+          !onCursor && userId !== undefined && connectors
+            ? (dir) => connectors(userId, dir)
+            : undefined,
         onEvent: (event) => {
           if (
             event.type === 'api_retry' &&
@@ -486,6 +518,20 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
           });
         }
       }
+      if (onCursor && (!deps.cursorRunner || hooks.agent !== undefined)) {
+        return await finish(sessionId, session.project_id, turnId, hooks, {
+          status: 'failed',
+          exitCode: null,
+          signal: null,
+          claudeSessionId: null,
+          result: null,
+          stderr: '',
+          warnings: [],
+          error: deps.cursorRunner
+            ? 'los agentes globales solo funcionan con Claude'
+            : 'Cursor no está disponible en este pod',
+        });
+      }
       if (hooks.agent !== undefined && !(agents && hooks.agent in agents)) {
         return await finish(sessionId, session.project_id, turnId, hooks, {
           status: 'failed',
@@ -506,7 +552,7 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
       if (
         resumed !== null &&
         outcome.status === 'failed' &&
-        MISSING_CONVERSATION.test(outcome.stderr)
+        (onCursor ? MISSING_CURSOR_CHAT : MISSING_CONVERSATION).test(outcome.stderr)
       ) {
         q.clearClaudeSession.run(sessionId);
         addMessage(sessionId, turnId, 'system', {
@@ -518,13 +564,15 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
         });
         outcome = await attempt(null);
       }
-      const authFailed = isAuthFailure(outcome, sawAuthRetry);
+      const authFailed = onCursor
+        ? isCursorAuthFailure(outcome)
+        : isAuthFailure(outcome, sawAuthRetry);
       if (authFailed) {
         addMessage(sessionId, turnId, 'system', {
           kind: 'notice',
           level: 'error',
           code: 'auth_failed',
-          message: AUTH_FAILED_MESSAGE,
+          message: onCursor ? CURSOR_AUTH_FAILED_MESSAGE : AUTH_FAILED_MESSAGE,
         });
       }
       return await finish(sessionId, session.project_id, turnId, hooks, outcome, authFailed);
@@ -583,13 +631,16 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
   }
 
   return {
-    create(projectId, title) {
+    create(projectId, title, provider = DEFAULT_PROVIDER) {
       const project = q.project.get(projectId);
       if (!project) throw new SessionError('project_not_found', 'project not found');
       if (project.status !== 'ready')
         throw new SessionError('project_not_ready', 'project is not ready');
       const id = randomUUID();
-      q.insertSession.run(id, projectId, title ?? null);
+      if (provider === 'cursor' && !deps.cursorRunner) {
+        throw new SessionError('provider_unavailable', 'Cursor is not available in this pod');
+      }
+      q.insertSession.run(id, projectId, title ?? null, provider);
       return toSessionDto(mustSession(id));
     },
 

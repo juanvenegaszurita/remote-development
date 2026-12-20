@@ -15,6 +15,10 @@ const messages: Record<SessionErrorCode, [number, string]> = {
     409,
     'Esta conversación tiene un turno en curso o en cola. Espera a que termine (o detenlo).',
   ],
+  provider_unavailable: [
+    409,
+    'Ese proveedor no está disponible en este pod: falta instalarlo o ponerle su API key.',
+  ],
 };
 
 export function registerSessionRoutes(app: FastifyInstance, sessions: SessionService): void {
@@ -32,7 +36,9 @@ export function registerSessionRoutes(app: FastifyInstance, sessions: SessionSer
     if (!input.success) {
       return reply.code(400).send({ error: 'invalid_input', message: 'Título inválido' });
     }
-    const result = handle(() => sessions.create(request.params.id, input.data.title));
+    const result = handle(() =>
+      sessions.create(request.params.id, input.data.title, input.data.provider),
+    );
     if (!result.ok) {
       const [status, message] = messages[result.code];
       return reply.code(status).send({ error: result.code, message });

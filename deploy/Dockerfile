@@ -78,6 +78,21 @@ RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
     && npm cache clean --force
 ENV DISABLE_AUTOUPDATER=1
 
+# Cursor's CLI, the second AI provider (F22). OFF by default, so the image is the one it was
+# before: build with --build-arg INSTALL_CURSOR=1 to add it. It uses Cursor's official installer,
+# which does not take a version, so this is the one tool here that is not pinned; and the install
+# could not be tried when this was written, so check the build the first time. It is copied out of
+# root's home to /opt (the Cursor sandbox sees /opt and /usr read-only) and linked into the PATH.
+ARG INSTALL_CURSOR=0
+RUN if [ "${INSTALL_CURSOR}" = "1" ]; then \
+        curl -fsSL https://cursor.com/install | bash \
+        && mkdir -p /opt/cursor-agent \
+        && cp -a /root/.local/share/cursor-agent/. /opt/cursor-agent/ \
+        && ln -s "$(ls -d /opt/cursor-agent/versions/*/cursor-agent | head -n 1)" /usr/local/bin/cursor-agent \
+        && cursor-agent --version \
+        && rm -rf /root/.local /root/.cache; \
+    fi
+
 # Playwright's MCP server and the Chromium it was built for (F7-03), outside the user's home
 # so the browser sandbox can mount them read-only. --with-deps adds Chromium's libraries;
 # the headless shell is not installed (the MCP server uses the full Chromium).
@@ -120,7 +135,7 @@ COPY --chown=root:root --chmod=0755 deploy/claude-pty.py /usr/local/libexec/devp
 # Non-root user `dev` (reuses uid/gid 1000 from the base image's `node` user).
 RUN groupmod -n dev node \
     && usermod -l dev -d /home/dev -m node \
-    && mkdir -p /workspace/projects /workspace/data /home/dev/.claude \
+    && mkdir -p /workspace/projects /workspace/data /home/dev/.claude /home/dev/.cursor \
     && chown -R dev:dev /workspace /home/dev
 
 # Server (build output and production dependencies only) and entrypoint.

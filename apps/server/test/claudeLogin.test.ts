@@ -338,7 +338,13 @@ describe('routes', () => {
 
   function appWith(login: ClaudeLogin) {
     const env = env0();
-    const auth = createClaudeAuth({ db, vault, env, environmentExpiresAt: '2027-03-01' });
+    const auth = createClaudeAuth({
+      db,
+      vault,
+      env,
+      environmentExpiresAt: '2027-03-01',
+      now: () => new Date('2026-12-18T10:00:00Z'),
+    });
     const app = buildApp({
       auth: openAccess,
       projects: {} as never,

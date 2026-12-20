@@ -38,7 +38,7 @@ export function nodeDirs(): string[] {
   return prefix.startsWith('/usr/') || prefix === '/usr' ? [] : [prefix];
 }
 
-function rootEntries(): string[] {
+export function rootEntries(): string[] {
   const args: string[] = [];
   for (const path of ROOT_LINKS) {
     let info;

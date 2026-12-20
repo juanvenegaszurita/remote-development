@@ -35,8 +35,8 @@ export { SOCKET_CLOSE_UNAUTHORIZED as CLOSE_UNAUTHORIZED };
 
 const SOCKET_PATH = /^\/api\/sessions\/([^/]+)\/ws$/;
 
-/** Errors sending a message can give (session_busy is only for deleting). */
-type SendErrorCode = Exclude<SessionErrorCode, 'session_busy'>;
+/** Errors sending a message can give (session_busy is only for deleting, provider_unavailable only for creating). */
+type SendErrorCode = Exclude<SessionErrorCode, 'session_busy' | 'provider_unavailable'>;
 
 const errorMessages: Record<SendErrorCode, string> = {
   project_not_found: 'No existe ese proyecto.',
@@ -192,7 +192,13 @@ export function registerSessionSocket(
           sendError('turn_crashed', 'El turno terminó con un error interno del servidor.');
         });
       } catch (error) {
-        if (!(error instanceof SessionError) || error.code === 'session_busy') throw error;
+        if (
+          !(error instanceof SessionError) ||
+          error.code === 'session_busy' ||
+          error.code === 'provider_unavailable'
+        ) {
+          throw error;
+        }
         sendError(error.code, errorMessages[error.code]);
       }
     });

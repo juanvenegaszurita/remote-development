@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { sessionDtoSchema, type SessionDto } from '@devpod/shared';
+import { sessionDtoSchema, type Provider, type SessionDto } from '@devpod/shared';
 import { z } from 'zod';
 import { api, ApiError } from '../api.js';
 import {
@@ -27,8 +27,12 @@ async function latest(projectId: string, signal?: AbortSignal): Promise<string |
   }
 }
 
-async function createSession(projectId: string): Promise<string> {
-  const session = await api(sessionsUrl(projectId), sessionDtoSchema, { method: 'POST', body: {} });
+async function createSession(projectId: string, provider?: Provider): Promise<string> {
+  // Claude is the default: the body only names a provider when it is another one.
+  const session = await api(sessionsUrl(projectId), sessionDtoSchema, {
+    method: 'POST',
+    body: provider === undefined || provider === 'claude' ? {} : { provider },
+  });
   return session.id;
 }
 
@@ -128,12 +132,15 @@ export function useProjectSession(projectId: string, enabled: boolean) {
   }, [projectId, reloadList]);
 
   /** Starts a new conversation and makes it the current one. */
-  const create = useCallback(async () => {
-    const id = await createSession(projectId);
-    // It stays the shown one when the chat mounts again.
-    openSession(projectId, id);
-    return id;
-  }, [projectId]);
+  const create = useCallback(
+    async (provider?: Provider) => {
+      const id = await createSession(projectId, provider);
+      // It stays the shown one when the chat mounts again.
+      openSession(projectId, id);
+      return id;
+    },
+    [projectId],
+  );
 
   /** Shows another conversation of the project. */
   const select = useCallback((sessionId: string) => openSession(projectId, sessionId), [projectId]);

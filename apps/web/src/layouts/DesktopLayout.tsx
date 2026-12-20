@@ -21,6 +21,7 @@ import { PreviewPanel } from '../components/PreviewPanel.js';
 import { SpecPanel } from '../components/SpecPanel.js';
 import { ClaudeSessionPage } from '../components/ClaudeSessionPage.js';
 import { CoolifyPage } from '../components/CoolifyPage.js';
+import { CursorPage } from '../components/CursorPage.js';
 import { GithubPage } from '../components/GithubPage.js';
 import { ConnectorsPage } from '../components/ConnectorsPage.js';
 import { UsagePanel } from '../components/UsagePanel.js';
@@ -45,7 +46,8 @@ export function DesktopLayout(props: LayoutProps) {
     name === 'connectors' ||
     name === 'github' ||
     name === 'claude' ||
-    name === 'coolify';
+    name === 'coolify' ||
+    name === 'cursor';
   // Forms and notices live in the chat's column: it opens for them, whatever was saved.
   const chatNeeded = !fullPage && (name !== 'project' || project?.status !== 'ready');
   const minimized = minimizedNow(columns, chatNeeded);
@@ -113,7 +115,9 @@ export function DesktopLayout(props: LayoutProps) {
                         ? 'Sesión de Claude'
                         : props.route.name === 'coolify'
                           ? 'Coolify'
-                          : 'Ningún proyecto abierto'}
+                          : props.route.name === 'cursor'
+                            ? 'Cursor'
+                            : 'Ningún proyecto abierto'}
           </span>
         )}
         <div className="flex shrink-0 items-center gap-2">
@@ -204,6 +208,17 @@ export function DesktopLayout(props: LayoutProps) {
             {props.user.role === 'admin' && (
               <button
                 type="button"
+                onClick={() => props.navigate({ name: 'cursor' })}
+                aria-current={props.route.name === 'cursor' ? 'page' : undefined}
+                className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-900 aria-[current=page]:bg-zinc-900 aria-[current=page]:text-zinc-100"
+              >
+                <Icon name="agent" className="size-4 text-zinc-500" />
+                Cursor
+              </button>
+            )}
+            {props.user.role === 'admin' && (
+              <button
+                type="button"
                 onClick={() => props.navigate({ name: 'coolify' })}
                 aria-current={props.route.name === 'coolify' ? 'page' : undefined}
                 className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-900 aria-[current=page]:bg-zinc-900 aria-[current=page]:text-zinc-100"
@@ -271,6 +286,10 @@ export function DesktopLayout(props: LayoutProps) {
         <main className="col-span-2 min-h-0">
           <CoolifyPage user={props.user} />
         </main>
+      ) : props.route.name === 'cursor' ? (
+        <main className="col-span-2 min-h-0">
+          <CursorPage user={props.user} />
+        </main>
       ) : (
         <>
           <main className="min-h-0 min-w-0 border-r border-zinc-800">
@@ -311,6 +330,7 @@ export function DesktopLayout(props: LayoutProps) {
                   key={project.id}
                   project={project}
                   onRemoveFailed={props.removeFailedProject}
+                  providers={props.status?.providers}
                   actions={
                     <ColumnButtons
                       name="el chat"
