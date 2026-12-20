@@ -15,7 +15,7 @@ Los mensajes están como los ves en la app. Si no encuentras el tuyo, mira el te
 
 ## Cursor
 
-Los mensajes de Cursor (API key rechazada, no aparece «Nueva conversación con Cursor», chat que empezó de nuevo) están en el [tema 13](13-cursor.md).
+Los mensajes de Cursor (sesión o API key rechazada, no aparece «Nueva conversación con Cursor», chat que empezó de nuevo) están en el [tema 13](13-cursor.md).
 
 ## Iniciar sesión con Claude desde la app
 

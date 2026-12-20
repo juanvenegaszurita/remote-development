@@ -18,7 +18,7 @@ Para enviar códigos hace falta una cuenta de [Resend](https://resend.com) con t
 
 | Rol | Qué puede |
 | --- | --- |
-| **Admin** | Todo lo que puede un miembro, y además: ver todos los proyectos, invitar personas, cambiar la [sesión de Claude](03-sesion-de-claude.md) y la [API key de Cursor](13-cursor.md), conectar [Coolify](08-preview-y-coolify.md), crear y cambiar [agentes y orquestaciones](10-conectores-y-agentes.md) y agregar conectores por URL o comando |
+| **Admin** | Todo lo que puede un miembro, y además: ver todos los proyectos, invitar personas, cambiar la [sesión de Claude](03-sesion-de-claude.md) y la [sesión de Cursor](13-cursor.md), conectar [Coolify](08-preview-y-coolify.md), crear y cambiar [agentes y orquestaciones](10-conectores-y-agentes.md) y agregar conectores por URL o comando |
 | **Miembro** | Crear proyectos, ver los suyos y los que le compartieron, usar los agentes, y tener sus propios conectores de Jira y Gmail |
 
 Los correos de `ADMIN_EMAILS` son administradores siempre.

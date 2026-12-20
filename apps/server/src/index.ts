@@ -12,7 +12,8 @@ import { createRunner } from './agent/runner.js';
 import { createCursorRunner } from './agent/cursorRunner.js';
 import { createClaudeAuth } from './claude/auth.js';
 import { checkCursorKey, createCursorAuth, createCursorInstalledCheck } from './cursor/auth.js';
-import { createClaudeLogin, defaultLoginCommand } from './claude/login.js';
+import { createClaudeLogin, defaultLoginCommand, ptyHelperPath } from './claude/login.js';
+import { createCursorLogin } from './cursor/login.js';
 import { createGithubTokens } from './credentials/tokens.js';
 import { createConnectorStore } from './connectors/store.js';
 import { probeMcpServer } from './connectors/probe.js';
@@ -170,6 +171,17 @@ const cursorCommand = process.env['CURSOR_AGENT_BIN'] || 'cursor-agent';
 const cursorAuth = createCursorAuth({ db, vault, env: process.env });
 cursorAuth.load();
 const cursorInstalled = createCursorInstalledCheck(cursorCommand);
+const cursorHome = process.env['HOME'] ?? '/home/dev';
+// Signing in with the account, without a key (F23): `cursor-agent login` in a terminal.
+const cursorLogin = createCursorLogin({
+  command: ['python3', await ptyHelperPath(), cursorCommand, 'login'],
+  logoutCommand: [cursorCommand, 'logout'],
+  home: cursorHome,
+  installed: cursorInstalled,
+  onSignedIn: () => cursorAuth.markSignedIn(),
+  onSignedOut: () => cursorAuth.markSignedOut(),
+  onError: (error) => app.log.error({ err: error }, 'cursor sign-in failed'),
+});
 const cursorRunner = createCursorRunner({
   command: [cursorCommand],
   // Cursor has no sandbox of its own: it runs inside bubblewrap. Off only for development.
@@ -190,7 +202,7 @@ const providerStatuses = (): ProviderStatus[] => [
     id: 'cursor',
     label: PROVIDER_LABELS.cursor,
     installed: cursorInstalled(),
-    configured: cursorAuth.info().source !== 'none',
+    configured: cursorAuth.configured(),
   },
 ];
 const claudeLogin = createClaudeLogin({
@@ -323,6 +335,7 @@ const app = buildApp({
   claude: { login: claudeLogin, auth: claudeAuth },
   cursor: {
     auth: cursorAuth,
+    login: cursorLogin,
     installed: cursorInstalled,
     check: (key) => checkCursorKey(cursorCommand, key),
   },

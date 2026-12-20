@@ -43,7 +43,7 @@ DevPod puede ejecutar comandos en tu servidor a través de Claude, así que **tr
 | Acción | Quién | Salvaguarda |
 | --- | --- | --- |
 | Iniciar sesión con Claude / olvidar la sesión | Admins | Un solo proceso a la vez; el código se valida antes de escribirlo en la terminal |
-| Guardar la API key de Cursor | Admins | Se guarda cifrada y nunca se muestra; la prueba solo avisa, no bloquea |
+| Iniciar sesión en Cursor, o guardar su API key | Admins | El inicio de sesión corre sin ninguna key ni secreto del pod y solo ofrece enlaces de cursor.com; la key se guarda cifrada y nunca se muestra, y su prueba solo avisa |
 | Conectar Coolify y crear apps | Admins | Se comprueba el token antes de guardarlo; solo crea e inicia, nunca borra; avisa antes de pegar el token |
 | Eliminar un proyecto | Dueño o admin | Hay que escribir el nombre; no se hace con Claude trabajando; no toca GitHub ni Coolify |
 | Publicar | Quien tiene el proyecto | Nunca fuerza el push; revisas el diff y el mensaje antes |

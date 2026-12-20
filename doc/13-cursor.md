@@ -23,14 +23,21 @@ Es decir: Cursor responde en el **chat de una conversación**, y todo lo demás 
 ## Ponerlo en marcha (admins)
 
 1. **Instalar el programa en el pod.** Está apagado por omisión para que la imagen sea la de siempre. Construye con `INSTALL_CURSOR=1` (en Coolify, como variable de build) y vuelve a desplegar. Usa el instalador oficial de Cursor, que no permite fijar una versión; revisa el log del build la primera vez.
-2. **Crear una API key** en tu cuenta de Cursor (cursor.com/dashboard → Integrations).
-3. **Guardarla en DevPod:** pantalla **Cursor** (solo admins) → pega la key → **Guardar y probar**. Se guarda cifrada y no se vuelve a mostrar. La app la prueba con el programa y te dice si Cursor la aceptó; si no puede confirmarlo, igual queda guardada.
-   - Alternativa: la variable `CURSOR_API_KEY` del pod. La guardada desde la app gana, y **Olvidar la key guardada** vuelve a la variable.
-4. Opcional: `CURSOR_MODEL` para fijar el modelo; vacío, el de tu cuenta.
+2. **Iniciar sesión con tu cuenta de Cursor**, sin API key (como con Claude):
+   1. Abre la pantalla **Cursor** (solo admins) y pulsa **Iniciar sesión con Cursor**.
+   2. Pulsa **Abrir Cursor**, inicia sesión en Cursor y aprueba. Sirve desde el celular.
+   3. No hay nada que pegar: la pantalla se actualiza sola cuando apruebas y dice «Sesión iniciada con tu cuenta».
+   - **Cancelar** detiene el proceso, el límite es de 10 minutos y solo puede haber un inicio de sesión a la vez.
+   - **Cerrar la sesión de Cursor** la quita (las conversaciones no se borran).
+3. Opcional: `CURSOR_MODEL` para fijar el modelo; vacío, el de tu cuenta.
+
+**Alternativa con API key:** en la misma pantalla, «O usar una API key en vez de iniciar sesión». La creas en cursor.com/dashboard → Integrations y se guarda cifrada. También sirve la variable `CURSOR_API_KEY` del pod. Es la opción si el inicio de sesión no te funciona.
 
 Variables y opciones relacionadas: `INSTALL_CURSOR` (build), `CURSOR_API_KEY`, `CURSOR_MODEL`, `CURSOR_AGENT_BIN` (ruta del programa si no está en el `PATH`) y `DEVPOD_CURSOR_SANDBOX=off` (solo para desarrollo sin bubblewrap; **no** lo uses en el pod).
 
-El pod guarda lo de Cursor (sus chats y su configuración) en el volumen `cursor-home`. Inclúyelo en tus respaldos: sin él, una conversación de Cursor no puede retomarse después de un redeploy (empieza una nueva y te lo avisa).
+El pod guarda lo de Cursor (su sesión, sus chats y su configuración) en el volumen `cursor-home`. Inclúyelo en tus respaldos: sin él tendrías que iniciar sesión de nuevo y una conversación de Cursor no podría retomarse después de un redeploy (empieza una nueva y te lo avisa).
+
+> **Sin verificar:** el inicio de sesión se construyó a partir de la documentación de Cursor y no se pudo probar con el programa real. Si el enlace no aparece o la sesión no se conserva, usa la API key y avisa. Revisa también que los términos de tu plan de Cursor permitan usar la sesión desde un servidor.
 
 ## Usarlo
 
@@ -38,14 +45,16 @@ En el chat, abre el selector de conversaciones: si Cursor está instalado y tien
 
 ## Seguridad
 
-Claude trae su propio aislamiento; Cursor no, así que DevPod lo ejecuta **dentro de bubblewrap**: ve su proyecto y nada más (ni los otros proyectos, ni los datos de DevPod, ni los archivos de Claude). Sí tiene internet, porque necesita hablar con Cursor. No recibe ninguna credencial de DevPod, de GitHub ni de Claude (solo su propia API key), así que **no puede hacer `git push`**: solo **Publicar** sube código. Más en [Seguridad](11-seguridad.md).
+Claude trae su propio aislamiento; Cursor no, así que DevPod lo ejecuta **dentro de bubblewrap**: ve su proyecto y nada más (ni los otros proyectos, ni los datos de DevPod, ni los archivos de Claude). Sí tiene internet, porque necesita hablar con Cursor. No recibe ninguna credencial de DevPod, de GitHub ni de Claude (solo su propia sesión o API key), así que **no puede hacer `git push`**: solo **Publicar** sube código. Más en [Seguridad](11-seguridad.md).
 
 ## Problemas
 
 | Qué ves | Qué hacer |
 | --- | --- |
-| No aparece «Nueva conversación con Cursor» | Falta instalar el programa (`INSTALL_CURSOR=1`) o guardar la API key. La pantalla **Cursor** dice cuál |
-| «Cursor rechazó la API key…» | La key venció, se revocó o está mal copiada. Un admin pone una nueva |
+| No aparece «Nueva conversación con Cursor» | Falta instalar el programa (`INSTALL_CURSOR=1`) o iniciar sesión (o guardar una API key). La pantalla **Cursor** dice cuál |
+| El inicio de sesión no muestra el enlace, o termina con «Cursor no terminó el inicio de sesión» | Intenta de nuevo; si se repite, usa la API key como alternativa y avisa con el mensaje exacto |
+| La sesión de Cursor «desapareció» tras un redeploy | El volumen `cursor-home` no se conservó. Inicia sesión otra vez |
+| «Cursor rechazó la sesión o la API key…» | La sesión o la key venció o se revocó. Un admin inicia sesión de nuevo o pone una key nueva |
 | «Cursor no está disponible en este pod» | El servidor no lo tiene configurado; revisa los logs y el volumen |
 | «Esa conversación empezó una nueva» | Cursor no encontró el chat anterior (por ejemplo, se perdió el volumen). Es lo esperado: sigue en uno nuevo |
 | El turno termina con «Sandbox no disponible» | El pod no deja a bubblewrap crear su aislamiento ([tema 1](01-instalacion.md)) |

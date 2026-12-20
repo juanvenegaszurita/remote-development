@@ -38,6 +38,7 @@ function server(answers: Record<string, () => Promise<Response>>) {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe('route', () => {
@@ -47,7 +48,16 @@ describe('route', () => {
   });
 });
 
-describe('CursorPage (F22)', () => {
+describe('CursorPage (F22, F23)', () => {
+  const LINK = 'https://cursor.com/loginDeepControl?challenge=abc&uuid=u1&mode=login';
+  const session = (extra: Record<string, unknown> = {}) => ({
+    installed: true,
+    key: { source: 'none' },
+    signedIn: false,
+    login: { status: 'idle' },
+    ...extra,
+  });
+
   it('is only for admins and asks the server for nothing otherwise', () => {
     const calls = server({});
     render(<CursorPage user={member} />);
@@ -55,24 +65,103 @@ describe('CursorPage (F22)', () => {
     expect(calls).toEqual([]);
   });
 
-  it('warns when the program is not in the pod', async () => {
-    server({
-      'GET /api/cursor/session': () => json({ installed: false, key: { source: 'none' } }),
-    });
+  it('warns when the program is not in the pod, and cannot sign in without it', async () => {
+    server({ 'GET /api/cursor/session': () => json(session({ installed: false })) });
     render(<CursorPage user={admin} />);
-    expect(await screen.findByText('Sin API key')).toBeTruthy();
+    expect(await screen.findByText('Sin sesión ni API key')).toBeTruthy();
     expect(screen.getByText(/no está\s+instalado en el pod/)).toBeTruthy();
     expect(screen.getByText(/INSTALL_CURSOR=1/)).toBeTruthy();
+    expect(
+      (screen.getByRole('button', { name: 'Iniciar sesión con Cursor' }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
   });
 
-  it('saves the key as an object, shows what the CLI said, and never shows the key', async () => {
+  it('starts the sign-in with the account and shows the link to approve', async () => {
     const calls = server({
-      'GET /api/cursor/session': () => json({ installed: true, key: { source: 'none' } }),
-      'PUT /api/cursor/key': () =>
-        json({ session: { installed: true, key: { source: 'saved' } }, check: 'ok' }),
+      'GET /api/cursor/session': () => json(session()),
+      'POST /api/cursor/login': () =>
+        json(session({ login: { status: 'awaiting_approval', url: LINK } }), 202),
+      'DELETE /api/cursor/login': () => json(session()),
     });
     render(<CursorPage user={admin} />);
-    await screen.findByText('Sin API key');
+    fireEvent.click(await screen.findByRole('button', { name: 'Iniciar sesión con Cursor' }));
+    const link = (await screen.findByRole('link', { name: /Abrir Cursor/ })) as HTMLAnchorElement;
+    expect(link.href).toBe(LINK);
+    expect(link.target).toBe('_blank');
+    expect(link.rel).toContain('noopener');
+    // Nothing to paste: the screen says it follows by itself.
+    expect(screen.getByText(/se actualiza sola/)).toBeTruthy();
+    expect(screen.queryByLabelText(/código/i)).toBeNull();
+    expect(calls.some((c) => c.key === 'POST /api/cursor/login')).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(await screen.findByRole('button', { name: 'Iniciar sesión con Cursor' })).toBeTruthy();
+    expect(calls.some((c) => c.key === 'DELETE /api/cursor/login')).toBe(true);
+  });
+
+  it('follows the server until the person approves, then shows the account as signed in', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const answers = [
+      session({ login: { status: 'awaiting_approval', url: LINK } }),
+      session({ signedIn: true, login: { status: 'done' } }),
+    ];
+    server({ 'GET /api/cursor/session': () => json(answers.shift() ?? answers[0] ?? session()) });
+    render(<CursorPage user={admin} />);
+    expect(await screen.findByRole('link', { name: /Abrir Cursor/ })).toBeTruthy();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1600);
+    });
+    expect((await screen.findByRole('status')).textContent).toContain(
+      'la sesión de Cursor quedó iniciada',
+    );
+    expect(screen.getByText('Sesión iniciada con tu cuenta')).toBeTruthy();
+    expect(screen.getByText('Las conversaciones de Cursor pueden responder.')).toBeTruthy();
+  });
+
+  it('shows a failure with a way to retry', async () => {
+    server({
+      'GET /api/cursor/session': () =>
+        json(
+          session({ login: { status: 'failed', error: 'Cursor no terminó el inicio de sesión.' } }),
+        ),
+    });
+    render(<CursorPage user={admin} />);
+    expect((await screen.findByRole('alert')).textContent).toContain('no terminó');
+    expect(screen.getByRole('button', { name: 'Iniciar sesión con Cursor' })).toBeTruthy();
+  });
+
+  it('shows the server error when the sign-in cannot start', async () => {
+    server({
+      'GET /api/cursor/session': () => json(session()),
+      'POST /api/cursor/login': () =>
+        json({ error: 'login_in_progress', message: 'Ya hay un inicio de sesión en curso.' }, 409),
+    });
+    render(<CursorPage user={admin} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Iniciar sesión con Cursor' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Ya hay un inicio de sesión');
+  });
+
+  it('signs out of the account after asking, and leaves the API key alone', async () => {
+    const calls = server({
+      'GET /api/cursor/session': () => json(session({ signedIn: true })),
+      'DELETE /api/cursor/account': () => json(session({ signedIn: false })),
+    });
+    render(<CursorPage user={admin} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cerrar la sesión de Cursor' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión' }));
+    expect(await screen.findByText('Sin sesión ni API key')).toBeTruthy();
+    expect(calls.map((c) => c.key)).toContain('DELETE /api/cursor/account');
+  });
+
+  it('saves an API key as the alternative: as an object, with what the CLI said, never shown', async () => {
+    const calls = server({
+      'GET /api/cursor/session': () => json(session()),
+      'PUT /api/cursor/key': () =>
+        json({ session: session({ key: { source: 'saved' } }), check: 'ok' }),
+    });
+    render(<CursorPage user={admin} />);
+    await screen.findByText('Sin sesión ni API key');
     const box = screen.getByLabelText('API key de Cursor') as HTMLInputElement;
     expect(box.type).toBe('password');
     fireEvent.change(box, { target: { value: '  key_abc123456789  ' } });
@@ -83,34 +172,34 @@ describe('CursorPage (F22)', () => {
       key: 'key_abc123456789',
     });
     expect(box.value).toBe('');
-    expect(screen.getByText(/Guardada desde la app/)).toBeTruthy();
+    expect(screen.getByText('Con API key')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Olvidar la key guardada' })).toBeTruthy();
   });
 
   it('says so when the CLI does not confirm the key, but it stays saved', async () => {
     server({
-      'GET /api/cursor/session': () => json({ installed: true, key: { source: 'none' } }),
+      'GET /api/cursor/session': () => json(session()),
       'PUT /api/cursor/key': () =>
-        json({ session: { installed: true, key: { source: 'saved' } }, check: 'failed' }),
+        json({ session: session({ key: { source: 'saved' } }), check: 'failed' }),
     });
     render(<CursorPage user={admin} />);
-    await screen.findByText('Sin API key');
+    await screen.findByText('Sin sesión ni API key');
     fireEvent.change(screen.getByLabelText('API key de Cursor'), {
       target: { value: 'key_abc123456789' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar y probar' }));
     expect((await screen.findByRole('status')).textContent).toContain('no confirmó');
-    expect(screen.getByText(/Guardada desde la app/)).toBeTruthy();
+    expect(screen.getByText('Con API key')).toBeTruthy();
   });
 
   it('shows a field error from the server next to the key', async () => {
     server({
-      'GET /api/cursor/session': () => json({ installed: true, key: { source: 'none' } }),
+      'GET /api/cursor/session': () => json(session()),
       'PUT /api/cursor/key': () =>
         json({ error: 'invalid_key', message: 'La API key no lleva espacios.', field: 'key' }, 400),
     });
     render(<CursorPage user={admin} />);
-    await screen.findByText('Sin API key');
+    await screen.findByText('Sin sesión ni API key');
     fireEvent.change(screen.getByLabelText('API key de Cursor'), { target: { value: 'una key' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar y probar' }));
     expect(await screen.findByText('La API key no lleva espacios.')).toBeTruthy();
@@ -118,13 +207,13 @@ describe('CursorPage (F22)', () => {
 
   it('forgets the saved key after asking', async () => {
     const calls = server({
-      'GET /api/cursor/session': () => json({ installed: true, key: { source: 'saved' } }),
-      'DELETE /api/cursor/key': () => json({ installed: true, key: { source: 'none' } }),
+      'GET /api/cursor/session': () => json(session({ key: { source: 'saved' } })),
+      'DELETE /api/cursor/key': () => json(session()),
     });
     render(<CursorPage user={admin} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Olvidar la key guardada' }));
     fireEvent.click(screen.getByRole('button', { name: 'Olvidar' }));
-    expect(await screen.findByText('Sin API key')).toBeTruthy();
+    expect(await screen.findByText('Sin sesión ni API key')).toBeTruthy();
     expect(calls.map((c) => c.key)).toContain('DELETE /api/cursor/key');
   });
 });

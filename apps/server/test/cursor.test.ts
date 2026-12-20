@@ -625,6 +625,12 @@ describe('Cursor routes and conversations', () => {
       },
       cursor: {
         auth,
+        login: {
+          state: () => ({ status: 'idle' as const }),
+          start: () => ({ status: 'idle' as const }),
+          cancel: () => ({ status: 'idle' as const }),
+          signOut: async () => undefined,
+        },
         installed: () => installed,
         check: async (key) => (key === KEY ? 'ok' : 'failed'),
       },
@@ -632,6 +638,8 @@ describe('Cursor routes and conversations', () => {
     expect(cursorSessionSchema.parse((await app.inject('/api/cursor/session')).json())).toEqual({
       installed: true,
       key: { source: 'none' },
+      signedIn: false,
+      login: { status: 'idle' },
     });
     const before = appStatusSchema.parse((await app.inject('/api/status')).json());
     expect(before.providers?.map((p) => [p.id, p.configured])).toEqual([
@@ -651,7 +659,12 @@ describe('Cursor routes and conversations', () => {
     });
     expect(saved.statusCode).toBe(200);
     expect(cursorCheckSchema.parse(saved.json())).toEqual({
-      session: { installed: true, key: { source: 'saved' } },
+      session: {
+        installed: true,
+        key: { source: 'saved' },
+        signedIn: false,
+        login: { status: 'idle' },
+      },
       check: 'ok',
     });
     expect(saved.body).not.toContain(KEY);

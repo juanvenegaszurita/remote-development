@@ -24,6 +24,12 @@ export interface CursorAuth {
   /** Forgets the saved key and goes back to the variable of the pod, if it has one. */
   clear(): void;
   info(): { source: CursorKeySource };
+  /** An admin signed in with the account (F23): no API key is needed. */
+  signedIn(): boolean;
+  markSignedIn(): void;
+  markSignedOut(): void;
+  /** There is a way to run a turn: a key (saved or from the variable) or the account's sign-in. */
+  configured(): boolean;
 }
 
 /**
@@ -47,6 +53,7 @@ export function createCursorAuth(options: {
      ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
   );
   const remove = db.prepare<[string]>('DELETE FROM app_settings WHERE key = ?');
+  const LOGIN_SETTING = 'cursor_login';
 
   /** The saved key, or null if there is none or it cannot be read (another MASTER_KEY). */
   function saved(): string | null {
@@ -96,6 +103,14 @@ export function createCursorAuth(options: {
     info() {
       if (saved() !== null) return { source: 'saved' };
       return { source: fromEnvironment ? 'environment' : 'none' };
+    },
+    // The sign-in itself is a file Cursor keeps under ~/.cursor; this only remembers that it
+    // ended well, so a CLI whose `status` we could not read does not hide the provider.
+    signedIn: () => read.get(LOGIN_SETTING) !== undefined,
+    markSignedIn: () => write.run(LOGIN_SETTING, new Date().toISOString()),
+    markSignedOut: () => remove.run(LOGIN_SETTING),
+    configured() {
+      return this.info().source !== 'none' || this.signedIn();
     },
   };
 }

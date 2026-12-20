@@ -22,13 +22,17 @@ export const SYSTEM_PTY_HELPER = '/usr/local/libexec/devpod/claude-pty';
 /** The same script in the repo, for development (the compiled server sits at the same depth). */
 const REPO_PTY_HELPER = fileURLToPath(new URL('../../../../deploy/claude-pty.py', import.meta.url));
 
-/** Command that runs `claude setup-token` in a pseudo-terminal (python3 is in the image). */
-export async function defaultLoginCommand(claude = 'claude'): Promise<string[]> {
-  const helper = await access(SYSTEM_PTY_HELPER).then(
+/** The helper that runs a program in a pseudo-terminal: the image's, or the repo's in development. */
+export async function ptyHelperPath(): Promise<string> {
+  return access(SYSTEM_PTY_HELPER).then(
     () => SYSTEM_PTY_HELPER,
     () => REPO_PTY_HELPER,
   );
-  return ['python3', helper, claude, 'setup-token'];
+}
+
+/** Command that runs `claude setup-token` in a pseudo-terminal (python3 is in the image). */
+export async function defaultLoginCommand(claude = 'claude'): Promise<string[]> {
+  return ['python3', await ptyHelperPath(), claude, 'setup-token'];
 }
 
 export interface ClaudeLogin {
@@ -74,12 +78,13 @@ export function plainText(raw: string): string {
   /* eslint-enable no-control-regex */
 }
 
-function linkIn(text: string): string | null {
+/** The first https link of the text that points at one of `hosts` (or a subdomain of them). */
+export function linkIn(text: string, hosts: readonly string[] = LINK_HOSTS): string | null {
   for (const match of text.matchAll(/https:\/\/[^\s"'<>]+/g)) {
     try {
       const url = new URL(match[0]);
       const host = url.hostname;
-      if (LINK_HOSTS.some((h) => host === h || host.endsWith(`.${h}`))) return url.toString();
+      if (hosts.some((h) => host === h || host.endsWith(`.${h}`))) return url.toString();
     } catch {
       // not a link
     }

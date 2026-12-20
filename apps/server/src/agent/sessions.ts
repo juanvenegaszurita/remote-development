@@ -166,7 +166,7 @@ export function isCursorAuthFailure(outcome: TurnOutcome): boolean {
 }
 
 export const CURSOR_AUTH_FAILED_MESSAGE =
-  'Cursor rechazó la API key (vencida, revocada o inválida). Un admin puede poner una nueva en la pantalla Cursor.';
+  'Cursor rechazó la sesión o la API key (vencida, revocada o inválida). Un admin puede iniciar sesión de nuevo o poner una API key nueva en la pantalla Cursor.';
 
 /** What the CLI 2.1.332 says when CLAUDE_CODE_OAUTH_TOKEN is expired or invalid. */
 const AUTH_FAILURE = /Failed to authenticate|OAuth access token|authentication_failed/i;

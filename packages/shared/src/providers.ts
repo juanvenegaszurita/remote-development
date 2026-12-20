@@ -39,10 +39,29 @@ export type ProviderStatus = z.infer<typeof providerStatusSchema>;
 export const cursorKeySourceSchema = z.enum(['saved', 'environment', 'none']);
 export type CursorKeySource = z.infer<typeof cursorKeySourceSchema>;
 
-/** GET /api/cursor/session (admins). Never carries the key. */
+/**
+ * Sign-in to Cursor with the account, without an API key (F23): the server runs
+ * `cursor-agent login` in a terminal, gives the link, and the person approves it in their
+ * browser; the CLI notices on its own, so there is no code to paste.
+ */
+export const cursorLoginStateSchema = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('idle') }),
+  /** The CLI is starting: there is no link yet. */
+  z.object({ status: z.literal('starting') }),
+  /** Open `url`, sign in to Cursor and approve; the CLI finishes by itself. */
+  z.object({ status: z.literal('awaiting_approval'), url: z.string() }),
+  z.object({ status: z.literal('done') }),
+  z.object({ status: z.literal('failed'), error: z.string() }),
+]);
+export type CursorLoginState = z.infer<typeof cursorLoginStateSchema>;
+
+/** GET /api/cursor/session (admins). Never carries the key or the sign-in's files. */
 export const cursorSessionSchema = z.object({
   installed: z.boolean(),
   key: z.object({ source: cursorKeySourceSchema }),
+  /** An admin signed in with the account (F23): no API key needed. */
+  signedIn: z.boolean().default(false),
+  login: cursorLoginStateSchema.default({ status: 'idle' }),
 });
 export type CursorSession = z.infer<typeof cursorSessionSchema>;
 

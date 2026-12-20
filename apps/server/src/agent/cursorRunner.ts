@@ -52,6 +52,18 @@ export function cursorEnv(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 }
 
 /**
+ * Where Cursor keeps its settings and its sign-in: inside `~/.cursor`, the one folder the
+ * sandbox of a turn keeps. The turns and the sign-in (F23) must use the same ones, or a login
+ * would be made where no turn looks.
+ */
+export function cursorHomeEnv(home: string): Record<string, string> {
+  return {
+    XDG_CONFIG_HOME: `${home}/.cursor/xdg/config`,
+    XDG_DATA_HOME: `${home}/.cursor/xdg/data`,
+  };
+}
+
+/**
  * The prompt travels as an argument (that is how the CLI takes it), so it has a limit well
  * under the kernel's 128 KB per argument.
  */
@@ -191,8 +203,7 @@ export function createCursorRunner(options: CursorRunnerOptions = {}): Runner {
             (entry): entry is [string, string] => entry[1] !== undefined,
           ),
         ) as Record<string, string>),
-        XDG_CONFIG_HOME: `${home}/.cursor/xdg/config`,
-        XDG_DATA_HOME: `${home}/.cursor/xdg/data`,
+        ...cursorHomeEnv(home),
         // Nothing of the repo or the user's git configuration runs in the turn.
         GIT_CONFIG_GLOBAL: '/dev/null',
         GIT_TERMINAL_PROMPT: '0',
