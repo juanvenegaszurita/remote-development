@@ -323,6 +323,73 @@ describe('DeployAppModal (F20)', () => {
     expect(onCreated).toHaveBeenCalled();
   });
 
+  it('says which field is wrong, in Spanish, before sending anything', async () => {
+    const { calls } = open({
+      'POST /api/projects/p1/coolify/proposal': () => json(proposal),
+      'POST /api/projects/p1/coolify/provision': () =>
+        json({ ok: true, appUuid: 'a', url: null, deployStarted: false, steps: [] }),
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Proponer con Claude' }));
+    await screen.findByText('Revisa el puerto.');
+
+    // The name of the variable of the database is typed as something else than a name.
+    const dbVar = screen.getByLabelText('Variable que recibe su URL') as HTMLInputElement;
+    fireEvent.change(dbVar, { target: { value: 'DATABASE-URL' } });
+    // A variable with a value and no name, and a port that is not a number.
+    fireEvent.click(screen.getByRole('button', { name: '+ Agregar variable' }));
+    fireEvent.change(screen.getAllByLabelText('Valor de la variable')[0] as HTMLElement, {
+      target: { value: 'algo' },
+    });
+    fireEvent.change(screen.getByLabelText('Puerto de la app'), { target: { value: '80a' } });
+    // Nothing is said until Crear is pressed.
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Crear en Coolify' }));
+    await waitFor(() => expect(dbVar.getAttribute('aria-invalid')).toBe('true'));
+    // Nothing was sent, and the message is the one of the field, not zod's English one.
+    expect(calls.some((c) => c.key.endsWith('/provision'))).toBe(false);
+    expect(screen.queryByText(/Invalid string/)).toBeNull();
+    expect(screen.getAllByText(/letras, números y guion bajo/)).toHaveLength(1);
+    expect(screen.getByText(/El puerto son solo números/)).toBeTruthy();
+    expect(screen.getByText(/Falta el nombre de la variable/)).toBeTruthy();
+    expect(screen.getByText('Hay 3 datos por corregir (marcados en rojo).')).toBeTruthy();
+    // The first wrong field gets the focus.
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-invalid')).toBe('true'));
+    // The label says it is the name of a variable, not the URL.
+    expect(screen.getByText(/no la URL/)).toBeTruthy();
+
+    // Fixing a field clears its message on the spot, and a valid form is sent.
+    fireEvent.change(dbVar, { target: { value: 'DATABASE_URL' } });
+    expect(dbVar.getAttribute('aria-invalid')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Puerto de la app'), { target: { value: '8080' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Quitar variable' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Crear en Coolify' }));
+    await screen.findByLabelText('Pasos');
+    expect(calls.filter((c) => c.key.endsWith('/provision'))).toHaveLength(1);
+    expect(calls.find((c) => c.key.endsWith('/provision'))?.body).toMatchObject({
+      port: '8080',
+      databases: [{ envKey: 'DATABASE_URL' }],
+    });
+  });
+
+  it('a database variable left empty is not an error, and a name with a dash is', async () => {
+    const { calls } = open({
+      'POST /api/projects/p1/coolify/proposal': () => json(proposal),
+      'POST /api/projects/p1/coolify/provision': () =>
+        json({ ok: true, appUuid: 'a', url: null, deployStarted: false, steps: [] }),
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Proponer con Claude' }));
+    await screen.findByText('Revisa el puerto.');
+    fireEvent.change(screen.getByLabelText('Variable que recibe su URL'), {
+      target: { value: '' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Crear en Coolify' }));
+    await screen.findByLabelText('Pasos');
+    expect(
+      (calls.find((c) => c.key.endsWith('/provision'))?.body as { databases: object[] }).databases,
+    ).toEqual([{ type: 'postgresql', name: 'tienda-api-postgresql' }]);
+  });
+
   it('uses an existing Coolify project and the GitHub App when that is chosen', async () => {
     const { calls } = open({
       'POST /api/projects/p1/coolify/provision': () =>

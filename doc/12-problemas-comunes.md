@@ -71,6 +71,8 @@ Los mensajes de Cursor (sesión o API key rechazada, no aparece «Nueva conversa
 | «Primero conecta Coolify con un token de escritura» | Conecta Coolify en la pantalla **Coolify** |
 | «Coolify respondió 403…» o «sin permiso» | El token no tiene `read`, `write` y `deploy` (y `read:sensitive` para las bases de datos) |
 | «Coolify respondió 422: campo: …» | Tu versión de Coolify no acepta ese campo o valor. El mensaje dice cuál; corrígelo en el formulario, o avisa si es un fallo de DevPod |
+| «El nombre solo lleva letras, números y guion bajo (_)…» junto a una variable | El nombre de una variable (o la «variable que recibe su URL» de una base de datos) tiene un espacio, un guion, un punto o empieza con un número. Usa por ejemplo `DATABASE_URL`. El formulario marca el campo en rojo y no envía nada hasta que lo corrijas |
+| «Falta el nombre de la variable» | Hay una fila con valor pero sin nombre: ponle nombre o quítala |
 | La base de datos se creó pero «Coolify no mostró su URL» | Falta el permiso `read:sensitive` en el token. Copia la URL a la variable en Coolify |
 | «Este repo ya tiene una app de Coolify» | Un repo solo crea su app una vez desde aquí; edita la existente en Coolify |
 | La app creada con clave de despliegue no se despliega al publicar | Falta la conexión guardada (se quitó o el token perdió el permiso `deploy`). Reconéctala, o lanza el deploy desde Coolify |

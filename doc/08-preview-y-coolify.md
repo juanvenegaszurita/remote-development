@@ -55,7 +55,7 @@ El token se guarda cifrado y no se vuelve a mostrar.
    - **Puerto** de la app, **carpeta del repo** (si la app no está en la raíz) y **dominio** (vacío: Coolify elige uno).
    - **Servidor, proyecto y entorno de Coolify**: existentes o nuevos.
    - **Variables de entorno:** los valores se escriben ocultos. El botón con el **ojo** de cada variable muestra su valor (y lo vuelve a ocultar), para revisar lo que pegaste antes de crear. «Al construir» las hace visibles durante el build.
-   - **Bases de datos:** tipo, nombre y la variable que recibirá su URL (por ejemplo `DATABASE_URL`).
+   - **Bases de datos:** tipo, nombre y la variable que recibirá su URL. Esa casilla lleva el **nombre** de la variable (por ejemplo `DATABASE_URL`), no la URL: solo letras, números y guion bajo, sin espacios ni guiones, y sin empezar con un número. Vacía, la URL no se agrega a las variables.
 4. Elige **cómo lee Coolify tu repo privado**:
    - **GitHub App que ya tiene Coolify:** la más simple, si ya la configuraste en Coolify.
    - **Clave de despliegue que crea DevPod:** DevPod genera una clave SSH (ed25519), la agrega a tu repo en GitHub como clave de **solo lectura** y la registra en Coolify. Hace falta que el token de GitHub del repo tenga **Administration: lectura y escritura**. Si luego la app no se crea, DevPod quita la clave de GitHub.

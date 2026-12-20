@@ -760,6 +760,23 @@ describe('routes', () => {
     const noAdmin = await post({ ...valid, name: 'otra' });
     expect(noAdmin.statusCode).toBe(422);
     expect(noAdmin.json().message).toContain('Administration');
+    // A database variable that is not a name: the message is Spanish and says which field.
+    const dash = await post({
+      ...valid,
+      databases: [{ type: 'postgresql', name: 'db', envKey: 'DATABASE-URL' }],
+    });
+    expect(dash.statusCode).toBe(400);
+    expect(dash.json()).toMatchObject({ error: 'invalid_plan', field: 'databases.0.envKey' });
+    expect(dash.json().message).toContain('letras, números y guion bajo');
+    expect(dash.json().message).not.toContain('Invalid');
+    const noName = await post({ ...valid, env: [{ key: '', value: 'x' }] });
+    expect(noName.json()).toMatchObject({
+      field: 'env.0.key',
+      message: 'Falta el nombre de la variable',
+    });
+    const badDomain = await post({ ...valid, domain: 'app.test' });
+    expect(badDomain.json()).toMatchObject({ field: 'domain' });
+    expect(badDomain.json().message).toContain('https://');
     const invalid = await post({ ...valid, port: 'abc' });
     expect(invalid.statusCode).toBe(400);
     expect(invalid.json()).toMatchObject({ error: 'invalid_plan', field: 'port' });

@@ -2,6 +2,7 @@ import {
   BUILD_PACKS,
   coolifyOptionsSchema,
   DATABASE_TYPES,
+  deployPlanSchema,
   deployProposalSchema,
   provisionResultSchema,
   type CoolifyOptions,
@@ -61,6 +62,29 @@ interface DbRow {
 const NEW_PROJECT = '__new__';
 
 /**
+ * What is wrong with a plan, by field (`databases.0.envKey`), with the server's own rules and
+ * messages: the form shows it next to the field before anything is sent.
+ */
+function planErrors(plan: DeployPlanInput): Record<string, string> {
+  const checked = deployPlanSchema.safeParse(plan);
+  if (checked.success) return {};
+  const found: Record<string, string> = {};
+  for (const issue of checked.error.issues) found[issue.path.join('.')] ??= issue.message;
+  return found;
+}
+
+/** Fields the form shows an error under; any other error goes in the summary. */
+const SHOWN_ERRORS = new Set([
+  'name',
+  'branch',
+  'port',
+  'baseDirectory',
+  'domain',
+  'environment',
+  'project.name',
+]);
+
+/**
  * Creates the Coolify app of one repo (F20). Claude can propose the settings after reading the
  * repo; everything stays editable, and nothing is created until the admin presses Crear.
  */
@@ -95,6 +119,8 @@ export function DeployAppModal(props: {
   const [proposing, setProposing] = useState(false);
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
+  /** The person pressed Crear: from then on the fields are checked as they change. */
+  const [attempted, setAttempted] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ProvisionResult | null>(null);
 
@@ -158,12 +184,9 @@ export function DeployAppModal(props: {
     }
   }
 
-  async function create(event: FormEvent) {
-    event.preventDefault();
-    event.stopPropagation();
-    setBusy(true);
-    setError(null);
-    const plan: DeployPlanInput = {
+  /** The plan as the form holds it: what is checked, and what is sent. */
+  function buildPlan(): DeployPlanInput {
+    return {
       repoId: repo.id,
       serverUuid,
       project:
@@ -179,8 +202,9 @@ export function DeployAppModal(props: {
       port: port.trim(),
       baseDirectory: baseDirectory.trim() || '/',
       ...(domain.trim() === '' ? {} : { domain: domain.trim() }),
+      // A row with nothing in it is left out; one with a value but no name is an error.
       env: env
-        .filter((row) => row.key.trim() !== '')
+        .filter((row) => row.key.trim() !== '' || row.value !== '')
         .map((row) => ({ key: row.key.trim(), value: row.value, buildTime: row.buildTime })),
       databases: databases.map((db) => ({
         type: db.type,
@@ -189,6 +213,34 @@ export function DeployAppModal(props: {
       })),
       deploy: deployNow,
     };
+  }
+
+  // Rows of `env` that go in the plan, to tell which row an error of `env.N.key` is about.
+  const sentEnvRows = env.flatMap((row, i) =>
+    row.key.trim() !== '' || row.value !== '' ? [i] : [],
+  );
+  const errors = attempted ? planErrors(buildPlan()) : {};
+  const envError = (row: number) => errors[`env.${sentEnvRows.indexOf(row)}.key`];
+  const invalid = (path: string) => (errors[path] ? true : undefined);
+  const loose = Object.entries(errors).filter(
+    ([path]) =>
+      !SHOWN_ERRORS.has(path) && !path.startsWith('env.') && !path.startsWith('databases.'),
+  );
+
+  async function create(event: FormEvent) {
+    event.preventDefault();
+    event.stopPropagation();
+    setAttempted(true);
+    setError(null);
+    const plan = buildPlan();
+    if (Object.keys(planErrors(plan)).length > 0) {
+      // Nothing is sent: the fields in error say what to fix, and the first one gets the focus.
+      requestAnimationFrame(() =>
+        document.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
+      );
+      return;
+    }
+    setBusy(true);
     try {
       const created = await api(
         `/api/projects/${encodeURIComponent(project.id)}/coolify/provision`,
@@ -243,19 +295,21 @@ export function DeployAppModal(props: {
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field id={`${uid}-name`} label="Nombre de la app">
+            <Field id={`${uid}-name`} label="Nombre de la app" error={errors['name']}>
               <input
                 id={`${uid}-name`}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
+                aria-invalid={invalid('name')}
                 className={inputClass}
               />
             </Field>
-            <Field id={`${uid}-branch`} label="Rama que despliega">
+            <Field id={`${uid}-branch`} label="Rama que despliega" error={errors['branch']}>
               <input
                 id={`${uid}-branch`}
                 value={branch}
                 onChange={(e) => setBranch(e.target.value)}
+                aria-invalid={invalid('branch')}
                 className={`${inputClass} font-mono`}
               />
             </Field>
@@ -273,28 +327,42 @@ export function DeployAppModal(props: {
                 ))}
               </select>
             </Field>
-            <Field id={`${uid}-port`} label="Puerto de la app">
+            <Field id={`${uid}-port`} label="Puerto de la app" error={errors['port']}>
               <input
                 id={`${uid}-port`}
                 value={port}
                 onChange={(e) => setPort(e.target.value)}
+                aria-invalid={invalid('port')}
                 inputMode="numeric"
                 className={`${inputClass} font-mono`}
               />
             </Field>
-            <Field id={`${uid}-dir`} label="Carpeta del repo" hint="/ si la app está en la raíz.">
+            <Field
+              id={`${uid}-dir`}
+              label="Carpeta del repo"
+              hint="/ si la app está en la raíz."
+              error={errors['baseDirectory']}
+            >
               <input
                 id={`${uid}-dir`}
                 value={baseDirectory}
                 onChange={(e) => setBaseDirectory(e.target.value)}
+                aria-invalid={invalid('baseDirectory')}
                 className={`${inputClass} font-mono`}
               />
             </Field>
-            <Field id={`${uid}-domain`} label="Dominio" optional hint="Vacío: Coolify elige uno.">
+            <Field
+              id={`${uid}-domain`}
+              label="Dominio"
+              optional
+              hint="Vacío: Coolify elige uno."
+              error={errors['domain']}
+            >
               <input
                 id={`${uid}-domain`}
                 value={domain}
                 onChange={(e) => setDomain(e.target.value)}
+                aria-invalid={invalid('domain')}
                 placeholder="https://app.tudominio.cl"
                 inputMode="url"
                 className={inputClass}
@@ -343,11 +411,16 @@ export function DeployAppModal(props: {
               </select>
             </Field>
             {coolifyProject === NEW_PROJECT && (
-              <Field id={`${uid}-newproject`} label="Nombre del proyecto nuevo">
+              <Field
+                id={`${uid}-newproject`}
+                label="Nombre del proyecto nuevo"
+                error={errors['project.name']}
+              >
                 <input
                   id={`${uid}-newproject`}
                   value={newProjectName}
                   onChange={(e) => setNewProjectName(e.target.value)}
+                  aria-invalid={invalid('project.name')}
                   className={inputClass}
                 />
               </Field>
@@ -355,6 +428,7 @@ export function DeployAppModal(props: {
             <Field
               id={`${uid}-env`}
               label="Entorno"
+              error={errors['environment']}
               hint={
                 chosen && chosen.environments.length > 0
                   ? `En este proyecto: ${chosen.environments.join(', ')}`
@@ -365,6 +439,7 @@ export function DeployAppModal(props: {
                 id={`${uid}-env`}
                 value={environment}
                 onChange={(e) => setEnvironment(e.target.value)}
+                aria-invalid={invalid('environment')}
                 className={inputClass}
               />
             </Field>
@@ -425,65 +500,95 @@ export function DeployAppModal(props: {
             <legend className="px-1 text-sm text-zinc-400">Bases de datos</legend>
             {databases.length === 0 && <p className="text-sm text-zinc-500">Ninguna.</p>}
             {databases.map((db, index) => (
-              <div key={index} className="space-y-1 rounded-lg bg-zinc-900 p-2">
-                <div className="flex flex-wrap gap-2">
-                  <select
-                    aria-label="Tipo de base de datos"
-                    value={db.type}
-                    onChange={(e) =>
-                      setDatabases(
-                        databases.map((row, i) =>
-                          i === index
-                            ? {
-                                ...row,
-                                type: e.target.value as DatabaseType,
-                                envKey: DEFAULT_ENV[e.target.value as DatabaseType],
-                              }
-                            : row,
-                        ),
-                      )
-                    }
-                    className={`${inputClass} w-auto`}
-                  >
-                    {DATABASE_TYPES.map((type) => (
-                      <option key={type} value={type}>
-                        {type}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    aria-label="Nombre de la base de datos"
-                    value={db.name}
-                    onChange={(e) =>
-                      setDatabases(
-                        databases.map((row, i) =>
-                          i === index ? { ...row, name: e.target.value } : row,
-                        ),
-                      )
-                    }
-                    className={`${inputClass} min-w-0 flex-1`}
-                  />
-                  <input
-                    aria-label="Variable que recibe su URL"
-                    value={db.envKey}
-                    onChange={(e) =>
-                      setDatabases(
-                        databases.map((row, i) =>
-                          i === index ? { ...row, envKey: e.target.value } : row,
-                        ),
-                      )
-                    }
-                    className={`${inputClass} w-44 font-mono`}
-                  />
+              <div key={index} className="space-y-1.5 rounded-lg bg-zinc-900 p-2">
+                <div className="flex flex-wrap items-end gap-2">
+                  <label className="flex flex-col gap-0.5 text-xs text-zinc-500">
+                    Tipo
+                    <select
+                      aria-label="Tipo de base de datos"
+                      value={db.type}
+                      onChange={(e) =>
+                        setDatabases(
+                          databases.map((row, i) =>
+                            i === index
+                              ? {
+                                  ...row,
+                                  type: e.target.value as DatabaseType,
+                                  envKey: DEFAULT_ENV[e.target.value as DatabaseType],
+                                }
+                              : row,
+                          ),
+                        )
+                      }
+                      className={`${inputClass} w-auto`}
+                    >
+                      {DATABASE_TYPES.map((type) => (
+                        <option key={type} value={type}>
+                          {type}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="flex min-w-0 flex-1 flex-col gap-0.5 text-xs text-zinc-500">
+                    Nombre
+                    <input
+                      aria-label="Nombre de la base de datos"
+                      value={db.name}
+                      placeholder="mi-app-postgresql"
+                      onChange={(e) =>
+                        setDatabases(
+                          databases.map((row, i) =>
+                            i === index ? { ...row, name: e.target.value } : row,
+                          ),
+                        )
+                      }
+                      aria-invalid={invalid(`databases.${index}.name`)}
+                      className={inputClass}
+                    />
+                  </label>
+                  <label className="flex flex-col gap-0.5 text-xs text-zinc-500">
+                    Variable que recibe su URL
+                    <input
+                      aria-label="Variable que recibe su URL"
+                      value={db.envKey}
+                      placeholder="DATABASE_URL"
+                      autoCapitalize="characters"
+                      autoComplete="off"
+                      spellCheck={false}
+                      onChange={(e) =>
+                        setDatabases(
+                          databases.map((row, i) =>
+                            i === index ? { ...row, envKey: e.target.value } : row,
+                          ),
+                        )
+                      }
+                      aria-invalid={invalid(`databases.${index}.envKey`)}
+                      className={`${inputClass} w-48 font-mono`}
+                    />
+                  </label>
                   <button
                     type="button"
                     aria-label="Quitar base de datos"
                     onClick={() => setDatabases(databases.filter((_, i) => i !== index))}
-                    className="rounded-lg px-2 text-red-300 hover:bg-zinc-800"
+                    className="rounded-lg px-2 py-2 text-red-300 hover:bg-zinc-800"
                   >
                     Quitar
                   </button>
                 </div>
+                {errors[`databases.${index}.name`] && (
+                  <p role="alert" className="text-xs text-red-400">
+                    {errors[`databases.${index}.name`]}
+                  </p>
+                )}
+                {errors[`databases.${index}.envKey`] && (
+                  <p role="alert" className="text-xs text-red-400">
+                    {errors[`databases.${index}.envKey`]}
+                  </p>
+                )}
+                <p className="text-xs text-zinc-500">
+                  La variable es el <em>nombre</em> con el que la app lee la URL de la base de datos
+                  (por ejemplo DATABASE_URL), no la URL. Vacía: la URL no se agrega a las variables.
+                </p>
                 {db.reason && <p className="text-xs text-zinc-500">{db.reason}</p>}
               </div>
             ))}
@@ -514,6 +619,11 @@ export function DeployAppModal(props: {
                 <div className="flex flex-wrap gap-2">
                   <input
                     aria-label="Nombre de la variable"
+                    placeholder="NOMBRE_VARIABLE"
+                    autoCapitalize="characters"
+                    autoComplete="off"
+                    spellCheck={false}
+                    aria-invalid={envError(index) ? true : undefined}
                     value={row.key}
                     onChange={(e) =>
                       setEnv(env.map((r, i) => (i === index ? { ...r, key: e.target.value } : r)))
@@ -571,6 +681,11 @@ export function DeployAppModal(props: {
                     Quitar
                   </button>
                 </div>
+                {envError(index) && (
+                  <p role="alert" className="text-xs text-red-400">
+                    {envError(index)}
+                  </p>
+                )}
                 {row.hint && <p className="text-xs text-zinc-500">{row.hint}</p>}
               </div>
             ))}
@@ -594,6 +709,18 @@ export function DeployAppModal(props: {
             Lanzar el primer deploy al terminar
           </label>
 
+          {attempted && Object.keys(errors).length > 0 && (
+            <div role="alert" className="space-y-1 text-sm text-red-400">
+              <p>
+                {Object.keys(errors).length === 1
+                  ? 'Hay un dato por corregir (marcado en rojo).'
+                  : `Hay ${Object.keys(errors).length} datos por corregir (marcados en rojo).`}
+              </p>
+              {loose.map(([path, text]) => (
+                <p key={path}>{text}</p>
+              ))}
+            </div>
+          )}
           {error && (
             <p role="alert" className="text-sm break-words text-red-400">
               {error}

@@ -60,12 +60,21 @@ export const coolifyOptionsSchema = z.object({
 export type CoolifyOptions = z.infer<typeof coolifyOptionsSchema>;
 
 const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
-export const envVarSchema = z.object({
-  key: z
+/** What an invalid variable name is told, in the PWA and in the API. */
+export const ENV_KEY_MESSAGE =
+  'El nombre solo lleva letras, números y guion bajo (_), sin espacios ni guiones, y no empieza con un número. Por ejemplo: DATABASE_URL';
+const envKey = () =>
+  z
     .string()
-    .regex(ENV_KEY, 'Solo letras, números y _; no puede empezar con un número')
-    .max(128),
-  value: z.string().max(10_000),
+    .min(1, 'Falta el nombre de la variable')
+    .regex(ENV_KEY, ENV_KEY_MESSAGE)
+    .max(128, 'Máximo 128 caracteres');
+
+const PORT_MESSAGE = 'El puerto son solo números, de 2 a 5 cifras. Por ejemplo: 3000';
+
+export const envVarSchema = z.object({
+  key: envKey(),
+  value: z.string().max(10_000, 'El valor es demasiado largo'),
   /** Needed while building (for example NEXT_PUBLIC_ variables), not only when running. */
   buildTime: z.boolean().default(false),
 });
@@ -76,12 +85,12 @@ export const deployProposalSchema = z.object({
   name: z.string().min(1).max(80),
   buildPack: buildPackSchema,
   /** Port the app listens on inside its container. */
-  port: z.string().regex(/^\d{2,5}$/),
+  port: z.string().regex(/^\d{2,5}$/, PORT_MESSAGE),
   baseDirectory: z.string().max(200).default('/'),
   env: z
     .array(
       z.object({
-        key: z.string().regex(ENV_KEY).max(128),
+        key: envKey(),
         description: z.string().max(300).default(''),
         required: z.boolean().default(true),
       }),
@@ -103,29 +112,34 @@ export const deployPlanSchema = z.object({
   /** An existing Coolify project, or the name of one to create. */
   project: z.union([
     z.object({ uuid: z.string().min(1).max(64) }),
-    z.object({ name: z.string().trim().min(1).max(80) }),
+    z.object({ name: z.string().trim().min(1, 'Escribe el nombre del proyecto').max(80) }),
   ]),
-  environment: z.string().trim().min(1).max(80).default('production'),
+  environment: z.string().trim().min(1, 'Escribe el entorno').max(80).default('production'),
   /** How Coolify reads the private repo: a GitHub App it already has, or a deploy key DevPod makes. */
   source: z.union([
     z.object({ kind: z.literal('github_app'), githubAppUuid: z.string().min(1).max(64) }),
     z.object({ kind: z.literal('deploy_key') }),
   ]),
-  branch: z.string().trim().min(1).max(200),
-  name: z.string().trim().min(1).max(80),
+  branch: z.string().trim().min(1, 'Escribe la rama').max(200),
+  name: z.string().trim().min(1, 'Escribe el nombre de la app').max(80),
   buildPack: buildPackSchema,
-  port: z.string().regex(/^\d{2,5}$/),
+  port: z.string().regex(/^\d{2,5}$/, PORT_MESSAGE),
   baseDirectory: z.string().max(200).default('/'),
   /** https://app.example.com; empty: Coolify chooses one. */
-  domain: z.url({ protocol: /^https?$/ }).optional(),
+  domain: z
+    .url({
+      protocol: /^https?$/,
+      error: 'Escribe el dominio completo, con https://. Por ejemplo: https://app.tudominio.cl',
+    })
+    .optional(),
   env: z.array(envVarSchema).max(50).default([]),
   databases: z
     .array(
       z.object({
         type: databaseTypeSchema,
-        name: z.string().trim().min(1).max(80),
+        name: z.string().trim().min(1, 'Escribe el nombre de la base de datos').max(80),
         /** The variable that receives the connection URL (for example DATABASE_URL). */
-        envKey: z.string().regex(ENV_KEY).max(128).optional(),
+        envKey: envKey().optional(),
       }),
     )
     .max(5)
