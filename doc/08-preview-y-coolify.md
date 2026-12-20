@@ -54,7 +54,7 @@ El token se guarda cifrado y no se vuelve a mostrar.
    - **Tipo de build:** Nixpacks (detecta el lenguaje), Dockerfile del repo, sitio estático o Docker Compose.
    - **Puerto** de la app, **carpeta del repo** (si la app no está en la raíz) y **dominio** (vacío: Coolify elige uno).
    - **Servidor, proyecto y entorno de Coolify**: existentes o nuevos.
-   - **Variables de entorno:** los valores se escriben ocultos. «Al construir» las hace visibles durante el build.
+   - **Variables de entorno:** los valores se escriben ocultos. El botón con el **ojo** de cada variable muestra su valor (y lo vuelve a ocultar), para revisar lo que pegaste antes de crear. «Al construir» las hace visibles durante el build.
    - **Bases de datos:** tipo, nombre y la variable que recibirá su URL (por ejemplo `DATABASE_URL`).
 4. Elige **cómo lee Coolify tu repo privado**:
    - **GitHub App que ya tiene Coolify:** la más simple, si ya la configuraste en Coolify.

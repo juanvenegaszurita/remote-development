@@ -230,6 +230,42 @@ describe('DeployAppModal (F20)', () => {
     );
   });
 
+  it('lets you see the value of a variable with the eye button, one variable at a time', async () => {
+    const { calls } = open({ 'POST /api/projects/p1/coolify/proposal': () => json(proposal) });
+    fireEvent.click(await screen.findByRole('button', { name: 'Proponer con Claude' }));
+    await screen.findByText('Revisa el puerto.');
+    fireEvent.click(screen.getByRole('button', { name: '+ Agregar variable' }));
+    const names = screen.getAllByLabelText('Nombre de la variable');
+    fireEvent.change(names[1] as HTMLElement, { target: { value: 'API_URL' } });
+    fireEvent.change(screen.getByLabelText('Valor de STRIPE_KEY'), {
+      target: { value: 'sk_live_x' },
+    });
+    fireEvent.change(screen.getByLabelText('Valor de API_URL'), {
+      target: { value: 'https://api.test' },
+    });
+
+    const stripe = screen.getByLabelText('Valor de STRIPE_KEY') as HTMLInputElement;
+    const api = screen.getByLabelText('Valor de API_URL') as HTMLInputElement;
+    // Hidden by default.
+    expect([stripe.type, api.type]).toEqual(['password', 'password']);
+    const eye = screen.getByRole('button', { name: 'Mostrar el valor de STRIPE_KEY' });
+    expect(eye.getAttribute('aria-pressed')).toBe('false');
+
+    fireEvent.click(eye);
+    expect(stripe.type).toBe('text');
+    expect(stripe.value).toBe('sk_live_x');
+    // Only that one; the others stay hidden.
+    expect(api.type).toBe('password');
+    const hide = screen.getByRole('button', { name: 'Ocultar el valor de STRIPE_KEY' });
+    expect(hide.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Mostrar el valor de API_URL' })).toBeTruthy();
+
+    fireEvent.click(hide);
+    expect(stripe.type).toBe('password');
+    // The button never sends the form.
+    expect(calls.some((c) => c.key.endsWith('/provision'))).toBe(false);
+  });
+
   it('sends the confirmed plan as an object and shows each step of the result', async () => {
     const result: ProvisionResult = {
       ok: false,

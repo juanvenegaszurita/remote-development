@@ -15,6 +15,7 @@ import {
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { api, ApiError } from '../api.js';
 import { Field, inputClass } from './Field.js';
+import { Icon } from './Icon.js';
 import { Modal } from './Modal.js';
 
 const message = (error: unknown) =>
@@ -47,6 +48,8 @@ interface EnvRow {
   buildTime: boolean;
   /** What Claude says it is for. */
   hint: string;
+  /** The value is shown instead of hidden (the eye button of its row). */
+  shown: boolean;
 }
 interface DbRow {
   type: DatabaseType;
@@ -139,7 +142,13 @@ export function DeployAppModal(props: {
       setEnv(
         proposal.env
           .filter((v) => !filled.has(v.key))
-          .map((v) => ({ key: v.key, value: '', buildTime: false, hint: v.description })),
+          .map((v) => ({
+            key: v.key,
+            value: '',
+            buildTime: false,
+            hint: v.description,
+            shown: false,
+          })),
       );
       setNotes(proposal.notes);
     } catch (err) {
@@ -511,16 +520,34 @@ export function DeployAppModal(props: {
                     }
                     className={`${inputClass} w-48 font-mono`}
                   />
-                  <input
-                    aria-label={`Valor de ${row.key || 'la variable'}`}
-                    type="password"
-                    value={row.value}
-                    onChange={(e) =>
-                      setEnv(env.map((r, i) => (i === index ? { ...r, value: e.target.value } : r)))
-                    }
-                    autoComplete="off"
-                    className={`${inputClass} min-w-0 flex-1 font-mono`}
-                  />
+                  <div className="relative min-w-0 flex-1">
+                    <input
+                      aria-label={`Valor de ${row.key || 'la variable'}`}
+                      type={row.shown ? 'text' : 'password'}
+                      value={row.value}
+                      onChange={(e) =>
+                        setEnv(
+                          env.map((r, i) => (i === index ? { ...r, value: e.target.value } : r)),
+                        )
+                      }
+                      autoComplete="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      className={`${inputClass} pr-11 font-mono`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEnv(env.map((r, i) => (i === index ? { ...r, shown: !r.shown } : r)))
+                      }
+                      aria-pressed={row.shown}
+                      aria-label={`${row.shown ? 'Ocultar' : 'Mostrar'} el valor de ${row.key || 'la variable'}`}
+                      title={row.shown ? 'Ocultar el valor' : 'Mostrar el valor'}
+                      className="absolute inset-y-0 right-0 grid w-11 place-items-center rounded-r-xl text-zinc-400 hover:text-zinc-100"
+                    >
+                      <Icon name={row.shown ? 'eye-off' : 'eye'} className="size-5" />
+                    </button>
+                  </div>
                   <label className="flex items-center gap-1 text-xs text-zinc-400">
                     <input
                       type="checkbox"
@@ -549,7 +576,9 @@ export function DeployAppModal(props: {
             ))}
             <button
               type="button"
-              onClick={() => setEnv([...env, { key: '', value: '', buildTime: false, hint: '' }])}
+              onClick={() =>
+                setEnv([...env, { key: '', value: '', buildTime: false, hint: '', shown: false }])
+              }
               className="rounded-lg px-2 py-1 text-sm text-emerald-300 hover:bg-zinc-800"
             >
               + Agregar variable
