@@ -343,7 +343,7 @@ const app = buildApp({
     connection: coolifyConnection,
     makeAdmin: (baseUrl, token) => createCoolifyAdmin({ baseUrl, token }),
     admin: writeAdmin,
-    propose: async (projectId, repoId) => {
+    propose: async (projectId, repoId, help) => {
       const project = db
         .prepare<[string], { slug: string }>(
           "SELECT slug FROM projects WHERE id = ? AND status = 'ready'",
@@ -351,7 +351,7 @@ const app = buildApp({
         .get(projectId);
       const repo = repoStore.get(projectId, repoId);
       if (!project || !repo) throw new ProvisionError('repo_missing', 'repo not found');
-      return deployProposer(await paths.resolveInProject(project.slug, repo.path));
+      return deployProposer(await paths.resolveInProject(project.slug, repo.path), help);
     },
     provision: (projectId, plan) => provisioner(projectId, plan as DeployPlanInput),
   },

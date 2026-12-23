@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   coolifyConnectionInputSchema,
   deployPlanSchema,
+  proposalRequestSchema,
   type CoolifyCheck,
   type CoolifyConnection,
   type CoolifyOptions,
@@ -23,7 +24,7 @@ export interface CoolifyRoutesDeps {
   /** The client of the saved connection, or null. */
   admin: () => CoolifyAdmin | null;
   /** Claude reads the repo and proposes how to deploy it. */
-  propose: (projectId: string, repoId: string) => Promise<DeployProposal>;
+  propose: (projectId: string, repoId: string, help?: string) => Promise<DeployProposal>;
   provision: (projectId: string, plan: unknown) => Promise<ProvisionResult>;
   /** After the connection changed: the deploy statuses are asked again. */
   onConnectionChanged?: () => void;
@@ -121,11 +122,17 @@ export function registerCoolifyRoutes(app: FastifyInstance, deps: CoolifyRoutesD
   app.post<{ Params: { id: string } }>(
     '/api/projects/:id/coolify/proposal',
     async (request, reply) => {
-      const body = z.object({ repoId: z.string().min(1) }).safeParse(request.body);
-      if (!body.success)
-        return reply.code(400).send({ error: 'invalid_plan', message: 'Falta el repo.' });
+      const body = proposalRequestSchema.safeParse(request.body);
+      if (!body.success) {
+        const first = body.error.issues[0];
+        return reply.code(400).send({
+          error: 'invalid_plan',
+          message: first?.message ?? 'Falta el repo.',
+          ...(first && first.path.length > 0 ? { field: first.path.join('.') } : {}),
+        });
+      }
       try {
-        return reply.send(await deps.propose(request.params.id, body.data.repoId));
+        return reply.send(await deps.propose(request.params.id, body.data.repoId, body.data.help));
       } catch (error) {
         return failure(error, reply);
       }

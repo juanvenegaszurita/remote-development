@@ -37,6 +37,9 @@ export interface NewApplication {
   buildPack: string;
   port: string;
   baseDirectory: string;
+  /** Only when it is not Coolify's default (F24). */
+  dockerfileLocation?: string | undefined;
+  dockerComposeLocation?: string | undefined;
   name: string;
   domain?: string | undefined;
 }
@@ -236,6 +239,10 @@ export function createCoolifyAdmin(options: CoolifyAdminOptions): CoolifyAdmin {
         build_pack: app.buildPack,
         ports_exposes: app.port,
         base_directory: app.baseDirectory,
+        ...(app.dockerfileLocation ? { dockerfile_location: app.dockerfileLocation } : {}),
+        ...(app.dockerComposeLocation
+          ? { docker_compose_location: app.dockerComposeLocation }
+          : {}),
         name: app.name,
         instant_deploy: false,
         ...(app.domain ? { domains: app.domain } : {}),

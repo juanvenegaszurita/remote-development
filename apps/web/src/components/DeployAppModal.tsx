@@ -2,6 +2,8 @@ import {
   BUILD_PACKS,
   coolifyOptionsSchema,
   DATABASE_TYPES,
+  DEFAULT_DOCKER_COMPOSE,
+  DEFAULT_DOCKERFILE,
   deployPlanSchema,
   deployProposalSchema,
   provisionResultSchema,
@@ -15,6 +17,7 @@ import {
 } from '@devpod/shared';
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { api, ApiError } from '../api.js';
+import { formatEnvText, parseEnvText } from '../envText.js';
 import { Field, inputClass } from './Field.js';
 import { Icon } from './Icon.js';
 import { Modal } from './Modal.js';
@@ -79,6 +82,8 @@ const SHOWN_ERRORS = new Set([
   'branch',
   'port',
   'baseDirectory',
+  'dockerfileLocation',
+  'dockerComposeLocation',
   'domain',
   'environment',
   'project.name',
@@ -104,6 +109,8 @@ export function DeployAppModal(props: {
   const [buildPack, setBuildPack] = useState<(typeof BUILD_PACKS)[number]>('nixpacks');
   const [port, setPort] = useState('3000');
   const [baseDirectory, setBaseDirectory] = useState('/');
+  const [dockerfileLocation, setDockerfileLocation] = useState(DEFAULT_DOCKERFILE);
+  const [composeLocation, setComposeLocation] = useState(DEFAULT_DOCKER_COMPOSE);
   const [branch, setBranch] = useState(repo.previewBranch);
   const [environment, setEnvironment] = useState('production');
   const [serverUuid, setServerUuid] = useState('');
@@ -113,10 +120,15 @@ export function DeployAppModal(props: {
   const [githubAppUuid, setGithubAppUuid] = useState('');
   const [domain, setDomain] = useState('');
   const [env, setEnv] = useState<EnvRow[]>([]);
+  /** The variables as `.env` text (Coolify's Developer view), while it is open (F24). */
+  const [devMode, setDevMode] = useState(false);
+  const [envText, setEnvText] = useState('');
   const [databases, setDatabases] = useState<DbRow[]>([]);
   const [deployNow, setDeployNow] = useState(true);
 
   const [proposing, setProposing] = useState(false);
+  /** What the person tells Claude to guide the proposal (F24). */
+  const [help, setHelp] = useState('');
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
   /** The person pressed Crear: from then on the fields are checked as they change. */
@@ -150,12 +162,19 @@ export function DeployAppModal(props: {
       const proposal: DeployProposal = await api(
         `/api/projects/${encodeURIComponent(project.id)}/coolify/proposal`,
         deployProposalSchema,
-        { method: 'POST', body: { repoId: repo.id } },
+        {
+          method: 'POST',
+          body: { repoId: repo.id, ...(help.trim() === '' ? {} : { help: help.trim() }) },
+        },
       );
       setName(proposal.name);
       setBuildPack(proposal.buildPack);
       setPort(proposal.port);
       setBaseDirectory(proposal.baseDirectory);
+      setDockerfileLocation(proposal.dockerfileLocation ?? DEFAULT_DOCKERFILE);
+      setComposeLocation(proposal.dockerComposeLocation ?? DEFAULT_DOCKER_COMPOSE);
+      // The proposal fills the rows: the text view, if it was open, goes back to them.
+      setDevMode(false);
       const dbRows = proposal.databases.map((db) => ({
         type: db.type,
         name: `${proposal.name}-${db.type}`.slice(0, 80),
@@ -184,6 +203,8 @@ export function DeployAppModal(props: {
     }
   }
 
+  const textEnv = parseEnvText(devMode ? envText : '');
+
   /** The plan as the form holds it: what is checked, and what is sent. */
   function buildPlan(): DeployPlanInput {
     return {
@@ -201,11 +222,24 @@ export function DeployAppModal(props: {
       buildPack,
       port: port.trim(),
       baseDirectory: baseDirectory.trim() || '/',
+      // Only the file of the build pack that uses it.
+      ...(buildPack === 'dockerfile' && dockerfileLocation.trim() !== ''
+        ? { dockerfileLocation: dockerfileLocation.trim() }
+        : {}),
+      ...(buildPack === 'dockercompose' && composeLocation.trim() !== ''
+        ? { dockerComposeLocation: composeLocation.trim() }
+        : {}),
       ...(domain.trim() === '' ? {} : { domain: domain.trim() }),
       // A row with nothing in it is left out; one with a value but no name is an error.
-      env: env
-        .filter((row) => row.key.trim() !== '' || row.value !== '')
-        .map((row) => ({ key: row.key.trim(), value: row.value, buildTime: row.buildTime })),
+      env: devMode
+        ? textEnv.vars.map((v) => ({
+            key: v.key,
+            value: v.value,
+            buildTime: env.find((row) => row.key === v.key)?.buildTime ?? false,
+          }))
+        : env
+            .filter((row) => row.key.trim() !== '' || row.value !== '')
+            .map((row) => ({ key: row.key.trim(), value: row.value, buildTime: row.buildTime })),
       databases: databases.map((db) => ({
         type: db.type,
         name: db.name.trim(),
@@ -219,13 +253,48 @@ export function DeployAppModal(props: {
   const sentEnvRows = env.flatMap((row, i) =>
     row.key.trim() !== '' || row.value !== '' ? [i] : [],
   );
-  const errors = attempted ? planErrors(buildPlan()) : {};
+  const errors: Record<string, string> = attempted
+    ? {
+        ...planErrors(buildPlan()),
+        // A line that is not NAME=value: nothing is sent until it is fixed.
+        ...(devMode && textEnv.errors.length > 0
+          ? { envText: 'Corrige las líneas con error en las variables.' }
+          : {}),
+      }
+    : {};
   const envError = (row: number) => errors[`env.${sentEnvRows.indexOf(row)}.key`];
   const invalid = (path: string) => (errors[path] ? true : undefined);
   const loose = Object.entries(errors).filter(
     ([path]) =>
-      !SHOWN_ERRORS.has(path) && !path.startsWith('env.') && !path.startsWith('databases.'),
+      !SHOWN_ERRORS.has(path) &&
+      path !== 'envText' &&
+      !(path.startsWith('env.') && !devMode) &&
+      !path.startsWith('databases.'),
   );
+
+  /** Opens the text view with the rows, or goes back to the rows with what the text says. */
+  function toggleDevMode() {
+    if (!devMode) {
+      setEnvText(formatEnvText(env.filter((row) => row.key.trim() !== '')));
+      setDevMode(true);
+      return;
+    }
+    if (textEnv.errors.length > 0) return;
+    // The rows keep what the text cannot say (build time, the hint, the eye).
+    setEnv(
+      textEnv.vars.map((v) => {
+        const before = env.find((row) => row.key === v.key);
+        return {
+          key: v.key,
+          value: v.value,
+          buildTime: before?.buildTime ?? false,
+          hint: before?.hint ?? '',
+          shown: before?.shown ?? false,
+        };
+      }),
+    );
+    setDevMode(false);
+  }
 
   async function create(event: FormEvent) {
     event.preventDefault();
@@ -233,7 +302,7 @@ export function DeployAppModal(props: {
     setAttempted(true);
     setError(null);
     const plan = buildPlan();
-    if (Object.keys(planErrors(plan)).length > 0) {
+    if (Object.keys(planErrors(plan)).length > 0 || (devMode && textEnv.errors.length > 0)) {
       // Nothing is sent: the fields in error say what to fix, and the first one gets the focus.
       requestAnimationFrame(() =>
         document.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
@@ -283,6 +352,23 @@ export function DeployAppModal(props: {
               Claude lee el repo y propone el tipo de build, el puerto, las variables y las bases de
               datos. Revisa todo antes de crear: nada se crea hasta que lo pidas.
             </p>
+            <label className="mt-3 block text-sm text-zinc-300">
+              Texto de ayuda para Claude <span className="text-xs text-zinc-500">Opcional</span>
+              <textarea
+                aria-label="Texto de ayuda para Claude"
+                value={help}
+                onChange={(e) => setHelp(e.target.value)}
+                rows={3}
+                maxLength={2000}
+                placeholder="Ej.: Es una app Next.js con Postgres. Usa Dockerfile.prod y escucha en el puerto 8080. No hay que desplegar la carpeta docs."
+                className={`${inputClass} mt-1`}
+              />
+            </label>
+            <p className="mt-1 text-xs text-zinc-500">
+              Cuéntale lo que ya sabes (el lenguaje, qué archivo Docker usar, qué base de datos, el
+              puerto): lo sigue antes que sus suposiciones. Puedes ajustar el texto y proponer de
+              nuevo. {help.length}/2000
+            </p>
             <button
               type="button"
               onClick={() => void propose()}
@@ -327,6 +413,46 @@ export function DeployAppModal(props: {
                 ))}
               </select>
             </Field>
+            {buildPack === 'dockerfile' && (
+              <Field
+                id={`${uid}-dockerfile`}
+                label="Archivo Dockerfile"
+                hint={`Ruta dentro de la carpeta del repo. Si es ${DEFAULT_DOCKERFILE}, Coolify lo encuentra solo.`}
+                error={errors['dockerfileLocation']}
+              >
+                <input
+                  id={`${uid}-dockerfile`}
+                  value={dockerfileLocation}
+                  onChange={(e) => setDockerfileLocation(e.target.value)}
+                  aria-invalid={invalid('dockerfileLocation')}
+                  placeholder="/Dockerfile.prod"
+                  autoCapitalize="none"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className={`${inputClass} font-mono`}
+                />
+              </Field>
+            )}
+            {buildPack === 'dockercompose' && (
+              <Field
+                id={`${uid}-compose`}
+                label="Archivo de Docker Compose"
+                hint={`Ruta dentro de la carpeta del repo. Si es ${DEFAULT_DOCKER_COMPOSE}, Coolify lo encuentra solo.`}
+                error={errors['dockerComposeLocation']}
+              >
+                <input
+                  id={`${uid}-compose`}
+                  value={composeLocation}
+                  onChange={(e) => setComposeLocation(e.target.value)}
+                  aria-invalid={invalid('dockerComposeLocation')}
+                  placeholder="/docker-compose.prod.yml"
+                  autoCapitalize="none"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className={`${inputClass} font-mono`}
+                />
+              </Field>
+            )}
             <Field id={`${uid}-port`} label="Puerto de la app" error={errors['port']}>
               <input
                 id={`${uid}-port`}
@@ -613,91 +739,156 @@ export function DeployAppModal(props: {
 
           <fieldset className="space-y-2 rounded-xl p-3 ring-1 ring-zinc-800">
             <legend className="px-1 text-sm text-zinc-400">Variables de entorno</legend>
-            {env.length === 0 && <p className="text-sm text-zinc-500">Ninguna.</p>}
-            {env.map((row, index) => (
-              <div key={index} className="space-y-1 rounded-lg bg-zinc-900 p-2">
-                <div className="flex flex-wrap gap-2">
-                  <input
-                    aria-label="Nombre de la variable"
-                    placeholder="NOMBRE_VARIABLE"
-                    autoCapitalize="characters"
-                    autoComplete="off"
-                    spellCheck={false}
-                    aria-invalid={envError(index) ? true : undefined}
-                    value={row.key}
-                    onChange={(e) =>
-                      setEnv(env.map((r, i) => (i === index ? { ...r, key: e.target.value } : r)))
-                    }
-                    className={`${inputClass} w-48 font-mono`}
-                  />
-                  <div className="relative min-w-0 flex-1">
-                    <input
-                      aria-label={`Valor de ${row.key || 'la variable'}`}
-                      type={row.shown ? 'text' : 'password'}
-                      value={row.value}
-                      onChange={(e) =>
-                        setEnv(
-                          env.map((r, i) => (i === index ? { ...r, value: e.target.value } : r)),
-                        )
-                      }
-                      autoComplete="off"
-                      autoCapitalize="none"
-                      spellCheck={false}
-                      className={`${inputClass} pr-11 font-mono`}
-                    />
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setEnv(env.map((r, i) => (i === index ? { ...r, shown: !r.shown } : r)))
-                      }
-                      aria-pressed={row.shown}
-                      aria-label={`${row.shown ? 'Ocultar' : 'Mostrar'} el valor de ${row.key || 'la variable'}`}
-                      title={row.shown ? 'Ocultar el valor' : 'Mostrar el valor'}
-                      className="absolute inset-y-0 right-0 grid w-11 place-items-center rounded-r-xl text-zinc-400 hover:text-zinc-100"
-                    >
-                      <Icon name={row.shown ? 'eye-off' : 'eye'} className="size-5" />
-                    </button>
-                  </div>
-                  <label className="flex items-center gap-1 text-xs text-zinc-400">
-                    <input
-                      type="checkbox"
-                      checked={row.buildTime}
-                      onChange={(e) =>
-                        setEnv(
-                          env.map((r, i) =>
-                            i === index ? { ...r, buildTime: e.target.checked } : r,
-                          ),
-                        )
-                      }
-                    />
-                    Al construir
-                  </label>
-                  <button
-                    type="button"
-                    aria-label={`Quitar ${row.key || 'variable'}`}
-                    onClick={() => setEnv(env.filter((_, i) => i !== index))}
-                    className="rounded-lg px-2 text-red-300 hover:bg-zinc-800"
-                  >
-                    Quitar
-                  </button>
-                </div>
-                {envError(index) && (
-                  <p role="alert" className="text-xs text-red-400">
-                    {envError(index)}
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs text-zinc-500">
+                {devMode
+                  ? 'Una variable por línea: NOMBRE=valor.'
+                  : 'Cada variable en su fila, con su ojo para ver el valor.'}
+              </p>
+              <button
+                type="button"
+                onClick={toggleDevMode}
+                aria-pressed={devMode}
+                disabled={devMode && textEnv.errors.length > 0}
+                title={
+                  devMode && textEnv.errors.length > 0
+                    ? 'Corrige las líneas con error para volver a la vista normal'
+                    : 'Como la Developer view de Coolify: todas las variables en un texto .env'
+                }
+                className="shrink-0 rounded-lg px-2 py-1 text-sm text-emerald-300 ring-1 ring-zinc-800 hover:bg-zinc-800 disabled:opacity-50"
+              >
+                {devMode ? 'Vista normal' : 'Modo desarrollador'}
+              </button>
+            </div>
+            {devMode ? (
+              <div className="space-y-2">
+                <textarea
+                  aria-label="Variables en formato .env"
+                  value={envText}
+                  onChange={(e) => setEnvText(e.target.value)}
+                  rows={10}
+                  spellCheck={false}
+                  autoCapitalize="none"
+                  autoComplete="off"
+                  aria-invalid={
+                    invalid('envText') ?? (textEnv.errors.length > 0 ? true : undefined)
+                  }
+                  placeholder={
+                    'DATABASE_URL=postgres://usuario:clave@host:5432/app\n# un comentario\nAPI_KEY="valor con espacios"'
+                  }
+                  className={`${inputClass} font-mono`}
+                />
+                {textEnv.errors.map((problem) => (
+                  <p key={problem.line} role="alert" className="text-xs text-red-400">
+                    Línea {problem.line}: {problem.message}
+                  </p>
+                ))}
+                {textEnv.duplicates.length > 0 && (
+                  <p className="text-xs text-amber-300">
+                    Repetidas (vale la última): {textEnv.duplicates.join(', ')}.
                   </p>
                 )}
-                {row.hint && <p className="text-xs text-zinc-500">{row.hint}</p>}
+                <p className="text-xs text-zinc-500">
+                  Los valores se ven en texto plano. Las líneas con # son comentarios y los valores
+                  con espacios van entre comillas. «Al construir» se cambia en la vista normal.
+                </p>
               </div>
-            ))}
-            <button
-              type="button"
-              onClick={() =>
-                setEnv([...env, { key: '', value: '', buildTime: false, hint: '', shown: false }])
-              }
-              className="rounded-lg px-2 py-1 text-sm text-emerald-300 hover:bg-zinc-800"
-            >
-              + Agregar variable
-            </button>
+            ) : (
+              <>
+                {env.length === 0 && <p className="text-sm text-zinc-500">Ninguna.</p>}
+                {env.map((row, index) => (
+                  <div key={index} className="space-y-1 rounded-lg bg-zinc-900 p-2">
+                    <div className="flex flex-wrap gap-2">
+                      <input
+                        aria-label="Nombre de la variable"
+                        placeholder="NOMBRE_VARIABLE"
+                        autoCapitalize="characters"
+                        autoComplete="off"
+                        spellCheck={false}
+                        aria-invalid={envError(index) ? true : undefined}
+                        value={row.key}
+                        onChange={(e) =>
+                          setEnv(
+                            env.map((r, i) => (i === index ? { ...r, key: e.target.value } : r)),
+                          )
+                        }
+                        className={`${inputClass} w-48 font-mono`}
+                      />
+                      <div className="relative min-w-0 flex-1">
+                        <input
+                          aria-label={`Valor de ${row.key || 'la variable'}`}
+                          type={row.shown ? 'text' : 'password'}
+                          value={row.value}
+                          onChange={(e) =>
+                            setEnv(
+                              env.map((r, i) =>
+                                i === index ? { ...r, value: e.target.value } : r,
+                              ),
+                            )
+                          }
+                          autoComplete="off"
+                          autoCapitalize="none"
+                          spellCheck={false}
+                          className={`${inputClass} pr-11 font-mono`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEnv(env.map((r, i) => (i === index ? { ...r, shown: !r.shown } : r)))
+                          }
+                          aria-pressed={row.shown}
+                          aria-label={`${row.shown ? 'Ocultar' : 'Mostrar'} el valor de ${row.key || 'la variable'}`}
+                          title={row.shown ? 'Ocultar el valor' : 'Mostrar el valor'}
+                          className="absolute inset-y-0 right-0 grid w-11 place-items-center rounded-r-xl text-zinc-400 hover:text-zinc-100"
+                        >
+                          <Icon name={row.shown ? 'eye-off' : 'eye'} className="size-5" />
+                        </button>
+                      </div>
+                      <label className="flex items-center gap-1 text-xs text-zinc-400">
+                        <input
+                          type="checkbox"
+                          checked={row.buildTime}
+                          onChange={(e) =>
+                            setEnv(
+                              env.map((r, i) =>
+                                i === index ? { ...r, buildTime: e.target.checked } : r,
+                              ),
+                            )
+                          }
+                        />
+                        Al construir
+                      </label>
+                      <button
+                        type="button"
+                        aria-label={`Quitar ${row.key || 'variable'}`}
+                        onClick={() => setEnv(env.filter((_, i) => i !== index))}
+                        className="rounded-lg px-2 text-red-300 hover:bg-zinc-800"
+                      >
+                        Quitar
+                      </button>
+                    </div>
+                    {envError(index) && (
+                      <p role="alert" className="text-xs text-red-400">
+                        {envError(index)}
+                      </p>
+                    )}
+                    {row.hint && <p className="text-xs text-zinc-500">{row.hint}</p>}
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEnv([
+                      ...env,
+                      { key: '', value: '', buildTime: false, hint: '', shown: false },
+                    ])
+                  }
+                  className="rounded-lg px-2 py-1 text-sm text-emerald-300 hover:bg-zinc-800"
+                >
+                  + Agregar variable
+                </button>
+              </>
+            )}
           </fieldset>
 
           <label className="flex items-center gap-2 text-sm text-zinc-300">

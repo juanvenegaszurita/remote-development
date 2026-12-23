@@ -53,6 +53,9 @@ const KEY_FILES = [
   'README.md',
 ];
 
+/** Dockerfile, Dockerfile.prod, docker-compose.prod.yml, compose.dev.yaml... */
+const DOCKER_FILE = /^(Dockerfile[\w.-]*|(docker-)?compose[\w.-]*\.ya?ml)$/i;
+
 const MAX_LISTED = 250;
 const MAX_DEPTH = 3;
 const MAX_FILE = 6 * 1024;
@@ -100,8 +103,10 @@ export async function collectRepoSnapshot(repoDir: string): Promise<string> {
   let total = 0;
   const files: string[] = [];
   // Root files first, then the same names one level down (monorepos).
+  // The Docker files with another name (Dockerfile.prod, docker-compose.prod.yml) say how it runs.
+  const dockerFiles = listed.filter((p) => !p.includes('/') && DOCKER_FILE.test(p));
   const candidates = [
-    ...KEY_FILES.map((name) => name),
+    ...new Set([...KEY_FILES, ...dockerFiles]),
     ...listed.filter((p) => p.split('/').length === 2 && KEY_FILES.includes(p.split('/')[1] ?? '')),
   ];
   for (const path of candidates) {
@@ -122,6 +127,8 @@ Reply with ONE JSON object and nothing else (no code fences, no comments), with 
   "buildPack": one of "nixpacks" (most apps: Node, Python, Go, Ruby, PHP...), "dockerfile" (the repo has a Dockerfile that builds the app), "static" (plain HTML/CSS/JS or a static site build), "dockercompose" (only if the repo is meant to run through its compose file),
   "port": the port the app listens on inside its container, as a string like "3000",
   "baseDirectory": "/" or the folder of the app inside the repo, like "/apps/web",
+  "dockerfileLocation": only with "dockerfile": the path of the Dockerfile to build, starting with "/" and relative to baseDirectory, like "/Dockerfile.prod"; leave it out when it is "/Dockerfile",
+  "dockerComposeLocation": only with "dockercompose": the path of the compose file, like "/docker-compose.prod.yml"; leave it out when it is "/docker-compose.yaml",
   "env": [ { "key": VARIABLE_NAME, "description": what it is for, in Spanish, "required": true|false } ]  (variables the app reads, from .env.example or the code; never invent secrets),
   "databases": [ { "type": one of ${DATABASE_TYPES.map((t) => `"${t}"`).join(', ')}, "reason": why, in Spanish } ]  (only databases the app clearly needs),
   "notes": anything the person should check before deploying, in Spanish
@@ -146,13 +153,19 @@ export function extractJson(text: string): unknown {
   }
 }
 
-export type DeployProposer = (repoDir: string) => Promise<DeployProposal>;
+/** `help`: what the person wrote to guide the proposal (F24). */
+export type DeployProposer = (repoDir: string, help?: string) => Promise<DeployProposal>;
 
 /** Asks Claude, with no tools, how to deploy the repo in `repoDir`. */
 export function createDeployProposer(ask: ClaudeAsker): DeployProposer {
-  return async (repoDir) => {
+  return async (repoDir, help) => {
     const snapshot = await collectRepoSnapshot(repoDir);
-    const answer = await ask(repoDir, `${INSTRUCTIONS}\n\n${snapshot}`);
+    // What the person wrote is a guide to follow over a guess; the repo text still is not.
+    const guide =
+      help && help.trim() !== ''
+        ? `\n\n## Help from the person who asked\nThey know this project. Follow it over what you would guess from the files, but still reply with the JSON object only:\n${help.trim()}`
+        : '';
+    const answer = await ask(repoDir, `${INSTRUCTIONS}${guide}\n\n${snapshot}`);
     const parsed = deployProposalSchema.safeParse(extractJson(answer));
     if (!parsed.success) throw new ProposalError('the proposal does not have the expected shape');
     return parsed.data;

@@ -36,6 +36,7 @@ Lo que se aprendió trabajando con Claude en este repo y no está en `docs/plan.
 
 ## Pendiente
 
+- Fase 24 (asistente de Coolify): falta F24-04. Sin verificar: que Coolify acepte `dockerfile_location` y `docker_compose_location` al crear la app (si no, devuelve 422 con el campo). La «Developer view» de Coolify se interpretó como el editor de texto `.env`; las variables de preview de Coolify no están.
 - Fase 23 (Cursor sin API key): falta F23-03, la prueba real del inicio de sesión. Sin verificar: que `cursor-agent login` imprima el enlace y termine solo al aprobar sin navegador, que guarde la sesión en un archivo bajo `XDG_CONFIG_HOME` (dentro de `~/.cursor`) y no en el llavero, y los términos de uso de tu plan. Los pasos F23-04 (agentes y orquestaciones) y F23-05 (Spec-Driven) esperan esa prueba.
 - Fase 22 (Cursor): falta F22-05, la prueba real. Sin verificar: todo el contrato con `cursor-agent`, el instalador, y el aislamiento con bubblewrap real (`cursorSandbox.test.ts` se omite en este entorno; corre en el pod y en una máquina con namespaces).
 - Fase 21 (crear el repo si no existe): falta F21-03, probarlo con un token real (en tu cuenta y en una organización). Sin verificar: cuánto tarda GitHub en mostrar un repo recién creado (se reintenta 5 veces, 800 ms).

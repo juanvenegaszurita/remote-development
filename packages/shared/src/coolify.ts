@@ -59,7 +59,7 @@ export const coolifyOptionsSchema = z.object({
 });
 export type CoolifyOptions = z.infer<typeof coolifyOptionsSchema>;
 
-const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
+export const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /** What an invalid variable name is told, in the PWA and in the API. */
 export const ENV_KEY_MESSAGE =
   'El nombre solo lleva letras, números y guion bajo (_), sin espacios ni guiones, y no empieza con un número. Por ejemplo: DATABASE_URL';
@@ -69,6 +69,17 @@ const envKey = () =>
     .min(1, 'Falta el nombre de la variable')
     .regex(ENV_KEY, ENV_KEY_MESSAGE)
     .max(128, 'Máximo 128 caracteres');
+
+/** Where Coolify looks for the file when the repo does not use the usual name (F24). */
+export const DEFAULT_DOCKERFILE = '/Dockerfile';
+export const DEFAULT_DOCKER_COMPOSE = '/docker-compose.yaml';
+export const FILE_LOCATION_MESSAGE =
+  'La ruta empieza con / y solo lleva letras, números, punto, guion y barras (sin ..). Por ejemplo: /Dockerfile.prod';
+const fileLocation = () =>
+  z
+    .string()
+    .trim()
+    .regex(/^\/(?!.*\.\.)[A-Za-z0-9._/-]{1,198}$/, FILE_LOCATION_MESSAGE);
 
 const PORT_MESSAGE = 'El puerto son solo números, de 2 a 5 cifras. Por ejemplo: 3000';
 
@@ -87,6 +98,10 @@ export const deployProposalSchema = z.object({
   /** Port the app listens on inside its container. */
   port: z.string().regex(/^\d{2,5}$/, PORT_MESSAGE),
   baseDirectory: z.string().max(200).default('/'),
+  /** The Dockerfile to build, when it is not /Dockerfile (build pack `dockerfile`). */
+  dockerfileLocation: fileLocation().optional(),
+  /** The compose file to run, when it is not /docker-compose.yaml (build pack `dockercompose`). */
+  dockerComposeLocation: fileLocation().optional(),
   env: z
     .array(
       z.object({
@@ -104,6 +119,20 @@ export const deployProposalSchema = z.object({
   notes: z.string().max(1000).default(''),
 });
 export type DeployProposal = z.infer<typeof deployProposalSchema>;
+
+/**
+ * POST /api/projects/:id/coolify/proposal: which repo, and what the person knows about it
+ * (F24), so Claude does not have to guess it: the language, the Docker file to use, the database.
+ */
+export const proposalRequestSchema = z.object({
+  repoId: z.string().min(1),
+  help: z
+    .string()
+    .trim()
+    .max(2000, 'El texto de ayuda es demasiado largo (máximo 2000 caracteres)')
+    .optional(),
+});
+export type ProposalRequest = z.infer<typeof proposalRequestSchema>;
 
 /** The admin's confirmed settings for one repo. */
 export const deployPlanSchema = z.object({
@@ -125,6 +154,10 @@ export const deployPlanSchema = z.object({
   buildPack: buildPackSchema,
   port: z.string().regex(/^\d{2,5}$/, PORT_MESSAGE),
   baseDirectory: z.string().max(200).default('/'),
+  /** The Dockerfile, when the build pack is `dockerfile` and it is not /Dockerfile (F24). */
+  dockerfileLocation: fileLocation().optional(),
+  /** The compose file, when the build pack is `dockercompose` and it is not /docker-compose.yaml. */
+  dockerComposeLocation: fileLocation().optional(),
   /** https://app.example.com; empty: Coolify chooses one. */
   domain: z
     .url({

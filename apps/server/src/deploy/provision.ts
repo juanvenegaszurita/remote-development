@@ -1,4 +1,10 @@
-import { deployPlanSchema, type DeployPlanInput, type ProvisionResult } from '@devpod/shared';
+import {
+  DEFAULT_DOCKER_COMPOSE,
+  DEFAULT_DOCKERFILE,
+  deployPlanSchema,
+  type DeployPlanInput,
+  type ProvisionResult,
+} from '@devpod/shared';
 import { parseGitHubRepoUrl, type GitHubDeployKeyClient } from '../credentials/github.js';
 import type { RepoStore } from '../projects/repos.js';
 import { firstHttpUrl } from './coolify.js';
@@ -172,6 +178,17 @@ export function createProvisioner(deps: ProvisionDeps) {
           buildPack: plan.buildPack,
           port: plan.port,
           baseDirectory: plan.baseDirectory,
+          // Only for the build pack that uses it, and only when it is not Coolify's default.
+          ...(plan.buildPack === 'dockerfile' &&
+          plan.dockerfileLocation &&
+          plan.dockerfileLocation !== DEFAULT_DOCKERFILE
+            ? { dockerfileLocation: plan.dockerfileLocation }
+            : {}),
+          ...(plan.buildPack === 'dockercompose' &&
+          plan.dockerComposeLocation &&
+          plan.dockerComposeLocation !== DEFAULT_DOCKER_COMPOSE
+            ? { dockerComposeLocation: plan.dockerComposeLocation }
+            : {}),
           name: plan.name,
           domain: plan.domain,
         });

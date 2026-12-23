@@ -342,3 +342,14 @@ Objetivo: que Cursor se autentique con la cuenta, como Claude con su suscripció
   - *Sin verificar:* que `cursor-agent login` funcione sin navegador (que imprima el enlace y termine solo al aprobar), dónde guarda la sesión (se supone un archivo bajo `XDG_CONFIG_HOME`; si usara el llavero del sistema no se conservaría), si caduca, y que los términos de tu plan de Cursor permitan usar la sesión desde un servidor.
 - [ ] **F23-04 Agentes y orquestaciones sobre Cursor.** Pendiente de F23-03.
 - [ ] **F23-05 Spec-Driven sobre Cursor.** Pendiente de F23-04.
+
+## Fase 24: más control al crear la app en Coolify
+
+Objetivo: afinar el asistente «Crear app en Coolify» de F20 con tres cosas que pidió el usuario: indicar el archivo Docker, editar las variables como texto y guiar a Claude con un texto de ayuda.
+
+- [x] **F24-01 Archivos Docker.** Con el build `dockerfile` se pide la ruta del Dockerfile y con `dockercompose` la del compose, cuando no son los de siempre. *Listo:* un repo con `Dockerfile.prod` o `docker-compose.prod.yml` se despliega sin editarlo en Coolify.
+  - *Notas:* se mandan a Coolify como `dockerfile_location` y `docker_compose_location` solo para el build que las usa y si no son las de siempre. **Sin verificar** que la API de Coolify las acepte al crear la app (de memoria, como el resto de F20): si no, Coolify responde 422 con el campo y la pantalla lo muestra. Claude ve los Docker con otro nombre y puede proponer su ruta.
+- [x] **F24-02 Variables como texto (modo desarrollador).** Un interruptor abre todas las variables como `.env`, como la Developer view de Coolify. *Listo:* se pega un `.env` entero y se crean las variables; una línea mal sale con su número y no se envía.
+  - *Notas:* interpreté «modo develop como lo hace Coolify» como esa Developer view, no como las variables de preview de Coolify (no incluidas). `envText.ts` es puro y tiene sus pruebas (ida y vuelta con comillas, escapes y comentarios).
+- [x] **F24-03 Texto de ayuda para Claude.** Un cuadro opcional antes de «Proponer con Claude» (hasta 2000 caracteres) que se suma al texto que lee Claude. *Listo:* se le dice «usa Dockerfile.prod, puerto 8080» y la propuesta lo respeta; se puede ajustar el texto y proponer de nuevo.
+- [ ] **F24-04 Prueba real** de las tres cosas con tu Coolify (junto con F20-04).

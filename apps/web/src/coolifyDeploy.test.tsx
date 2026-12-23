@@ -308,6 +308,7 @@ describe('DeployAppModal (F20)', () => {
       buildPack: 'dockerfile',
       port: '8080',
       baseDirectory: '/api',
+      dockerfileLocation: '/Dockerfile',
       domain: 'https://tienda.example.com',
       env: [{ key: 'STRIPE_KEY', value: 'sk_live_x', buildTime: false }],
       databases: [{ type: 'postgresql', name: 'tienda-api-postgresql', envKey: 'DATABASE_URL' }],
@@ -388,6 +389,176 @@ describe('DeployAppModal (F20)', () => {
     expect(
       (calls.find((c) => c.key.endsWith('/provision'))?.body as { databases: object[] }).databases,
     ).toEqual([{ type: 'postgresql', name: 'tienda-api-postgresql' }]);
+  });
+
+  describe('Docker files, help for Claude and the developer view (F24)', () => {
+    const ok = { ok: true, appUuid: 'a', url: null, deployStarted: false, steps: [] };
+    const provisionBody = (calls: { key: string; body: unknown }[]) =>
+      calls.find((c) => c.key.endsWith('/provision'))?.body as Record<string, unknown>;
+
+    it('asks for the Docker file only with the build pack that uses it, and sends it', async () => {
+      const { calls } = open({
+        'POST /api/projects/p1/coolify/proposal': () =>
+          json({ ...proposal, dockerfileLocation: '/Dockerfile.prod' }),
+        'POST /api/projects/p1/coolify/provision': () => json(ok),
+      });
+      await screen.findByLabelText('Tipo de build');
+      // Nixpacks: neither file.
+      expect(screen.queryByLabelText('Archivo Dockerfile')).toBeNull();
+      expect(screen.queryByLabelText('Archivo de Docker Compose')).toBeNull();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Proponer con Claude' }));
+      await screen.findByText('Revisa el puerto.');
+      // Claude saw Dockerfile.prod: the form has it.
+      expect((screen.getByLabelText('Archivo Dockerfile') as HTMLInputElement).value).toBe(
+        '/Dockerfile.prod',
+      );
+      fireEvent.change(screen.getByLabelText('Tipo de build'), {
+        target: { value: 'dockercompose' },
+      });
+      expect(screen.queryByLabelText('Archivo Dockerfile')).toBeNull();
+      const compose = screen.getByLabelText('Archivo de Docker Compose') as HTMLInputElement;
+      expect(compose.value).toBe('/docker-compose.yaml');
+      fireEvent.change(compose, { target: { value: ' /docker-compose.prod.yml ' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Crear en Coolify' }));
+      await screen.findByLabelText('Pasos');
+      const body = provisionBody(calls);
+      expect(body).toMatchObject({
+        buildPack: 'dockercompose',
+        dockerComposeLocation: '/docker-compose.prod.yml',
+      });
+      // The Dockerfile of another build pack is not sent.
+      expect(body).not.toHaveProperty('dockerfileLocation');
+    });
+
+    it('says what is wrong with the path of a Docker file before sending', async () => {
+      const { calls } = open({ 'POST /api/projects/p1/coolify/provision': () => json(ok) });
+      await screen.findByLabelText('Tipo de build');
+      fireEvent.change(screen.getByLabelText('Tipo de build'), { target: { value: 'dockerfile' } });
+      const box = screen.getByLabelText('Archivo Dockerfile') as HTMLInputElement;
+      fireEvent.change(box, { target: { value: 'Dockerfile.prod' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Crear en Coolify' }));
+      await waitFor(() => expect(box.getAttribute('aria-invalid')).toBe('true'));
+      expect(screen.getByText(/La ruta empieza con \//)).toBeTruthy();
+      expect(calls.some((c) => c.key.endsWith('/provision'))).toBe(false);
+      fireEvent.change(box, { target: { value: '/../secreto' } });
+      expect(box.getAttribute('aria-invalid')).toBe('true');
+      fireEvent.change(box, { target: { value: '/docker/Dockerfile.prod' } });
+      expect(box.getAttribute('aria-invalid')).toBeNull();
+    });
+
+    it('sends the help text with the request for a proposal, and only when there is one', async () => {
+      const { calls } = open({
+        'POST /api/projects/p1/coolify/proposal': () => json(proposal),
+      });
+      const button = await screen.findByRole('button', { name: 'Proponer con Claude' });
+      fireEvent.click(button);
+      await screen.findByText('Revisa el puerto.');
+      const proposalBodies = () =>
+        calls.filter((c) => c.key.endsWith('/proposal')).map((c) => c.body);
+      expect(proposalBodies()).toEqual([{ repoId: 'main' }]);
+
+      const help = screen.getByLabelText('Texto de ayuda para Claude') as HTMLTextAreaElement;
+      fireEvent.change(help, {
+        target: { value: '  Es Next.js con Postgres. Usa Dockerfile.prod.  ' },
+      });
+      expect(screen.getByText(new RegExp(`${help.value.length}/2000`))).toBeTruthy();
+      fireEvent.click(button);
+      await waitFor(() => expect(proposalBodies()).toHaveLength(2));
+      expect(proposalBodies()[1]).toEqual({
+        repoId: 'main',
+        help: 'Es Next.js con Postgres. Usa Dockerfile.prod.',
+      });
+      // The text stays, to refine it and ask again.
+      expect(help.value).toContain('Next.js');
+      expect(help.maxLength).toBe(2000);
+    });
+
+    it('opens the variables as .env text, edits them there and sends what the text says', async () => {
+      const { calls } = open({
+        'POST /api/projects/p1/coolify/proposal': () => json(proposal),
+        'POST /api/projects/p1/coolify/provision': () => json(ok),
+      });
+      fireEvent.click(await screen.findByRole('button', { name: 'Proponer con Claude' }));
+      await screen.findByText('Revisa el puerto.');
+      fireEvent.change(screen.getByLabelText('Valor de STRIPE_KEY'), {
+        target: { value: 'sk live' },
+      });
+      // "Al construir" is a flag of the rows: the text view must not lose it.
+      fireEvent.click(screen.getByLabelText('Al construir'));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Modo desarrollador' }));
+      const text = screen.getByLabelText('Variables en formato .env') as HTMLTextAreaElement;
+      expect(text.value).toBe('STRIPE_KEY="sk live"');
+      // The rows are gone while the text is open.
+      expect(screen.queryByLabelText('Nombre de la variable')).toBeNull();
+      expect(
+        screen.getByRole('button', { name: 'Vista normal' }).getAttribute('aria-pressed'),
+      ).toBe('true');
+
+      fireEvent.change(text, {
+        target: { value: '# claves\nSTRIPE_KEY="sk live"\nAPI_URL=https://api.test\nEMPTY=\n' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Vista normal' }));
+      // Back to the rows: the new ones are there and the flag of STRIPE_KEY was kept.
+      const names = screen.getAllByLabelText('Nombre de la variable') as HTMLInputElement[];
+      expect(names.map((n) => n.value)).toEqual(['STRIPE_KEY', 'API_URL', 'EMPTY']);
+      expect((screen.getAllByLabelText('Al construir')[0] as HTMLInputElement).checked).toBe(true);
+      expect((screen.getByLabelText('Valor de API_URL') as HTMLInputElement).value).toBe(
+        'https://api.test',
+      );
+
+      // And the same sent straight from the text view.
+      fireEvent.click(screen.getByRole('button', { name: 'Modo desarrollador' }));
+      fireEvent.change(screen.getByLabelText('Variables en formato .env'), {
+        target: { value: 'STRIPE_KEY=otra\nNUEVA=1' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Crear en Coolify' }));
+      await screen.findByLabelText('Pasos');
+      expect(provisionBody(calls)['env']).toEqual([
+        { key: 'STRIPE_KEY', value: 'otra', buildTime: true },
+        { key: 'NUEVA', value: '1', buildTime: false },
+      ]);
+    });
+
+    it('a line that is not NAME=value is shown with its number and blocks sending until fixed', async () => {
+      const { calls } = open({ 'POST /api/projects/p1/coolify/provision': () => json(ok) });
+      await screen.findByLabelText('Tipo de build');
+      fireEvent.click(screen.getByRole('button', { name: 'Modo desarrollador' }));
+      const text = screen.getByLabelText('Variables en formato .env');
+      fireEvent.change(text, { target: { value: 'BIEN=1\nsin igual\ncon-guion=2' } });
+      // Said as the text is typed, with the line.
+      expect(screen.getByText(/Línea 2: Debe ser NOMBRE=valor/)).toBeTruthy();
+      expect(screen.getByText(/Línea 3: «con-guion» no es un nombre válido/)).toBeTruthy();
+      // The rows are not replaced by half a text.
+      expect(
+        (screen.getByRole('button', { name: 'Vista normal' }) as HTMLButtonElement).disabled,
+      ).toBe(true);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Crear en Coolify' }));
+      await waitFor(() => expect(text.getAttribute('aria-invalid')).toBe('true'));
+      expect(calls.some((c) => c.key.endsWith('/provision'))).toBe(false);
+      expect(screen.getByText(/Hay 1 dato por corregir|Hay un dato por corregir/)).toBeTruthy();
+
+      fireEvent.change(text, { target: { value: 'BIEN=1\nTAMBIEN=2' } });
+      expect(screen.queryByText(/Línea 2/)).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Crear en Coolify' }));
+      await screen.findByLabelText('Pasos');
+      expect(provisionBody(calls)['env']).toEqual([
+        { key: 'BIEN', value: '1', buildTime: false },
+        { key: 'TAMBIEN', value: '2', buildTime: false },
+      ]);
+    });
+
+    it('warns about a name that is written twice', async () => {
+      open({});
+      await screen.findByLabelText('Tipo de build');
+      fireEvent.click(screen.getByRole('button', { name: 'Modo desarrollador' }));
+      fireEvent.change(screen.getByLabelText('Variables en formato .env'), {
+        target: { value: 'A=1\nA=2' },
+      });
+      expect(screen.getByText(/Repetidas \(vale la última\): A/)).toBeTruthy();
+    });
   });
 
   it('uses an existing Coolify project and the GitHub App when that is chosen', async () => {
