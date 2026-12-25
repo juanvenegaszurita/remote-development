@@ -31,6 +31,10 @@ export const fileContentSchema = z.discriminatedUnion('kind', [
     size: z.number().int(),
     text: z.string(),
     truncated: z.boolean(),
+    /** The file can be edited here (F26): read whole, valid UTF-8, no binary content. */
+    editable: z.boolean().default(false),
+    /** Identifies this state of the file; the save sends it back to detect a change. */
+    version: z.string().default(''),
   }),
   z.object({
     kind: z.literal('image'),
@@ -58,3 +62,24 @@ export const fileContentSchema = z.discriminatedUnion('kind', [
 ]);
 export type FileContent = z.infer<typeof fileContentSchema>;
 export type ImageMediaType = Extract<FileContent, { kind: 'image' }>['mediaType'];
+
+/** Largest text the editor saves (F26). */
+export const FILE_EDIT_LIMIT = FILE_TEXT_LIMIT;
+
+/** PUT /api/projects/:id/files/content: the new text of a file that was opened for editing. */
+export const writeFileInputSchema = z.object({
+  path: z.string().min(1).max(4096),
+  text: z.string(),
+  /** The `version` the file had when it was opened. */
+  version: z.string().max(200),
+  /** Save even if the file changed since (the user saw the conflict and chose to). */
+  force: z.boolean().optional(),
+});
+export type WriteFileInput = z.infer<typeof writeFileInputSchema>;
+
+export const writeFileResultSchema = z.object({
+  path: z.string(),
+  size: z.number().int(),
+  version: z.string(),
+});
+export type WriteFileResult = z.infer<typeof writeFileResultSchema>;

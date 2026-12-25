@@ -6,7 +6,7 @@ Un proyecto abierto tiene cinco pestañas en el celular, y tres columnas en el e
 | --- | --- |
 | **Chat** | La conversación con Claude |
 | **Cambios** | Lo que cambió en los repos, y los botones para publicar, descartar y traer |
-| **Archivos** | El explorador de archivos del proyecto (solo lectura) |
+| **Archivos** | El explorador de archivos del proyecto; se pueden leer, descargar y editar |
 | **Specs** | Las fases del flujo Spec-Driven ([tema 7](07-spec-driven.md)) |
 | **Preview** | El estado del deploy y el link de la app ([tema 8](08-preview-y-coolify.md)) |
 
@@ -56,6 +56,15 @@ Si alguien subió commits a la rama de preview fuera de DevPod, **Publicar** se 
 
 ## Explorador de archivos
 
-La pestaña **Archivos** muestra el árbol del proyecto y deja leer cualquier archivo (también ve lo que Claude acaba de crear). Es de solo lectura, no sigue enlaces fuera del proyecto y nunca muestra la carpeta `.git`.
+La pestaña **Archivos** muestra el árbol del proyecto y deja leer cualquier archivo (también ve lo que Claude acaba de crear). No sigue enlaces fuera del proyecto y nunca muestra la carpeta `.git`.
 
 **Descargar un archivo:** cada archivo de la lista tiene, al final de su fila y a la derecha, un botón con una flecha hacia abajo (**Descargar**). Baja el archivo **tal cual está en el servidor**, con su nombre, sin importar su tamaño ni su tipo (también imágenes, binarios y archivos que la vista previa recorta o no puede mostrar). El archivo abierto tiene el mismo botón en su cabecera. Por ahora solo se descargan archivos, no carpetas; las carpetas no tienen el botón. El navegador lo guarda como cualquier descarga (en el celular, en Descargas o en la app Archivos).
+
+**Editar un archivo:** abre un archivo de texto y pulsa **Editar** (arriba a la derecha). Se abre un editor al estilo Visual Studio Code, con números de línea, colores según el lenguaje, buscar (**Ctrl+F**) y reemplazar (**Ctrl+H**), comentar una línea (**Ctrl+/**), deshacer y rehacer, y cierre automático de paréntesis y comillas. Abajo ves la línea y la columna, la codificación y el tipo de salto de línea.
+
+- **Guardar:** el botón **Guardar** o **Ctrl+S** (**Cmd+S** en Mac). Un punto ámbar junto al nombre indica que hay cambios sin guardar. **Cancelar** pregunta antes de descartarlos; **Cerrar** (sin cambios) vuelve a la vista normal.
+- **Mientras Claude trabaja no se puede guardar** en ese proyecto: el aviso dice «Claude está trabajando…». Lo que escribiste no se pierde; guarda cuando termine.
+- **Si el archivo cambió** en el proyecto desde que lo abriste (por ejemplo, Claude lo editó), no se pisa: puedes **Guardar de todos modos** o **Descartar lo mío**.
+- Lo que escribes y no guardas **se conserva si cambias de archivo o de pestaña** y vuelves. Si cierras la página, el navegador avisa.
+- Un archivo editado aparece en **Cambios** como cualquier otro cambio, y se publica igual.
+- Solo se editan **archivos de texto que ya existen**, completos y de hasta 512 KB. No hay botón Editar en imágenes, binarios, archivos recortados ni archivos que no estén en UTF-8. No se crean, renombran ni borran archivos desde aquí. El editor conserva los permisos del archivo y sus saltos de línea (LF o CRLF).

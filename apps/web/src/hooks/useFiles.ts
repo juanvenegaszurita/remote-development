@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react';
 import {
   fileContentSchema,
   folderListingSchema,
+  writeFileResultSchema,
   type FileContent,
   type FolderListing,
+  type WriteFileResult,
 } from '@devpod/shared';
 import type { z } from 'zod';
 import { api, ApiError } from '../api.js';
@@ -40,6 +42,19 @@ const filesUrl = (projectId: string) => `/api/projects/${encodeURIComponent(proj
  */
 export const downloadUrl = (projectId: string, path: string): string =>
   `${filesUrl(projectId)}/download?path=${encodeURIComponent(path)}`;
+
+/** Saves the text of an existing file (F26). `base` is the version the edits started from. */
+export const saveFile = (
+  projectId: string,
+  path: string,
+  text: string,
+  base: string,
+  force: boolean,
+): Promise<WriteFileResult> =>
+  api(`${filesUrl(projectId)}/content`, writeFileResultSchema, {
+    method: 'PUT',
+    body: { path, text, version: base, ...(force ? { force: true } : {}) },
+  });
 
 export const useFolder = (
   projectId: string,

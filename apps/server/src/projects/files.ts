@@ -1,9 +1,11 @@
-import type { Dirent } from 'node:fs';
-import { readdir, stat } from 'node:fs/promises';
+import { constants, type Dirent } from 'node:fs';
+import { open, readdir, readFile, rename, stat, unlink } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
-import { basename, extname, join } from 'node:path';
+import { basename, dirname, extname, join } from 'node:path';
 import type { Database } from 'better-sqlite3';
 import {
+  FILE_EDIT_LIMIT,
   FILE_IMAGE_LIMIT,
   FILE_TEXT_LIMIT,
   FOLDER_ENTRY_LIMIT,
@@ -11,11 +13,24 @@ import {
   type FileEntry,
   type FolderListing,
   type ImageMediaType,
+  type WriteFileInput,
+  type WriteFileResult,
 } from '@devpod/shared';
+import type { TurnQueue } from '../agent/queue.js';
 import type { ProjectPaths } from './paths.js';
 
 export type FilesErrorCode =
-  'project_not_found' | 'project_not_ready' | 'file_not_found' | 'not_a_folder' | 'not_a_file';
+  | 'project_not_found'
+  | 'project_not_ready'
+  | 'file_not_found'
+  | 'not_a_folder'
+  | 'not_a_file'
+  // Saving (F26)
+  | 'project_busy'
+  | 'file_changed'
+  | 'too_large'
+  | 'not_editable'
+  | 'invalid_content';
 
 export class FilesError extends Error {
   override name = 'FilesError';
@@ -31,8 +46,17 @@ export interface FileDownload {
   stream: Readable;
 }
 
-/** Reads the project's files for the explorer (F14). It never writes and never runs git. */
+/**
+ * The project's files for the explorer (F14): it lists and reads, and since F26 it also saves
+ * the text of a file that already exists. It never creates, renames or deletes, and never runs git.
+ */
 export interface ProjectFiles {
+  /**
+   * Replaces the text of an existing text file (F26). Same path checks as `read`; refused while
+   * a turn runs in the project, and if the file changed since `input.version` (unless `force`).
+   * Atomic, and keeps the file's permissions and its UTF-8 BOM.
+   */
+  write(projectId: string, path: string, input: WriteFileInput): Promise<WriteFileResult>;
   list(projectId: string, path: string): Promise<FolderListing>;
   read(projectId: string, path: string): Promise<FileContent>;
   /**
@@ -83,8 +107,31 @@ const normalize = (path: string): string =>
 
 const order = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
 
-export function createProjectFiles(deps: { db: Database; paths: ProjectPaths }): ProjectFiles {
-  const { paths } = deps;
+/** Identifies one state of a file: if its size or time change, so does this. */
+const versionOf = (info: { size: number; mtimeMs: number }): string =>
+  `${info.size}-${info.mtimeMs}`;
+
+const strictDecoder = new TextDecoder('utf-8', { fatal: true });
+function isUtf8(bytes: Uint8Array): boolean {
+  try {
+    strictDecoder.decode(bytes);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const UTF8_BOM = Buffer.from([0xef, 0xbb, 0xbf]);
+
+export function createProjectFiles(deps: {
+  db: Database;
+  paths: ProjectPaths;
+  /** With it, a save waits for the project's slot and never runs during a turn (F26). */
+  queue?: TurnQueue;
+  /** Called after a file was saved, to refresh the changes of the project. */
+  onWritten?: (projectId: string) => void;
+}): ProjectFiles {
+  const { paths, queue } = deps;
   const find = deps.db.prepare<[string], { slug: string; status: string }>(
     'SELECT slug, status FROM projects WHERE id = ?',
   );
@@ -110,7 +157,79 @@ export function createProjectFiles(deps: { db: Database; paths: ProjectPaths }):
     }
   }
 
+  /** The save itself, already inside the project's slot. */
+  async function save(slug: string, path: string, input: WriteFileInput): Promise<WriteFileResult> {
+    const body = Buffer.from(input.text, 'utf8');
+    if (body.length > FILE_EDIT_LIMIT) throw new FilesError('too_large');
+    if (input.text.includes('\0')) throw new FilesError('invalid_content');
+    let real: string;
+    try {
+      real = await paths.realPathInProject(slug, path);
+    } catch (error) {
+      throw translate(error);
+    }
+    const current = await stat(real).catch((error: unknown) => {
+      throw translate(error);
+    });
+    if (!current.isFile()) throw new FilesError('not_a_file');
+    if (current.size > FILE_EDIT_LIMIT) throw new FilesError('not_editable');
+
+    // What is there now must be text this editor can write back without losing anything.
+    const before = await readFile(real).catch((error: unknown) => {
+      throw translate(error);
+    });
+    if (before.length > FILE_EDIT_LIMIT || before.includes(0) || !isUtf8(before)) {
+      throw new FilesError('not_editable');
+    }
+    if (!input.force && versionOf(current) !== input.version) {
+      throw new FilesError('file_changed');
+    }
+    const bom = before.subarray(0, 3).equals(UTF8_BOM);
+
+    // Written next to the file and renamed over it: nobody ever sees half a file.
+    const temp = join(dirname(real), `.${basename(real)}.devpod-${randomUUID()}.tmp`);
+    try {
+      const out = await open(
+        temp,
+        constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+        0o600,
+      );
+      try {
+        await out.chmod(current.mode & 0o7777);
+        if (bom) await out.write(UTF8_BOM);
+        await out.write(body);
+        await out.sync();
+      } finally {
+        await out.close();
+      }
+      // Once more right before replacing it, in case it changed while the temp file was written.
+      const last = await stat(real);
+      if (!input.force && versionOf(last) !== input.version) {
+        throw new FilesError('file_changed');
+      }
+      await rename(temp, real);
+    } catch (error) {
+      await unlink(temp).catch(() => undefined);
+      throw translate(error);
+    }
+    const saved = await stat(real);
+    return { path, size: saved.size, version: versionOf(saved) };
+  }
+
   return {
+    async write(projectId, requested, input) {
+      const slug = slugOf(projectId);
+      const path = normalize(requested);
+      if (queue && (queue.isBusy(projectId) || queue.waiting(projectId).length > 0)) {
+        throw new FilesError('project_busy');
+      }
+      const result = await (queue
+        ? queue.enqueue(projectId, () => save(slug, path, input)).promise
+        : save(slug, path, input));
+      deps.onWritten?.(projectId);
+      return result;
+    },
+
     async list(projectId, requested) {
       const slug = slugOf(projectId);
       const path = normalize(requested);
@@ -200,7 +319,8 @@ export function createProjectFiles(deps: { db: Database; paths: ProjectPaths }):
           const truncated = size > length;
           // In stream mode a character cut in half at the limit is dropped, not garbled.
           const text = new TextDecoder().decode(bytes, { stream: truncated });
-          return { kind: 'text', path, size, text, truncated };
+          const editable = !truncated && isUtf8(bytes);
+          return { kind: 'text', path, size, text, truncated, editable, version: versionOf(info) };
         } finally {
           await file.close();
         }

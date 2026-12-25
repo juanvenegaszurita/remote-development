@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
+import { FILE_EDIT_LIMIT, writeFileInputSchema } from '@devpod/shared';
 import { FilesError, type FilesErrorCode, type ProjectFiles } from '../projects/files.js';
 import { PathError } from '../projects/paths.js';
 
@@ -9,6 +10,11 @@ const messages: Record<FilesErrorCode, [number, string]> = {
   file_not_found: [404, 'Ese archivo o carpeta ya no está en el proyecto.'],
   not_a_folder: [400, 'Esa ruta no es una carpeta.'],
   not_a_file: [400, 'Esa ruta no es un archivo.'],
+  project_busy: [409, 'Claude está trabajando en este proyecto. Guarda cuando termine.'],
+  file_changed: [409, 'El archivo cambió en el proyecto desde que lo abriste.'],
+  too_large: [413, 'El archivo es demasiado grande para editarlo aquí (máximo 512 KB).'],
+  not_editable: [400, 'Este archivo no se puede editar aquí (no es texto UTF-8 completo).'],
+  invalid_content: [400, 'El texto tiene caracteres que no se pueden guardar (NUL).'],
 };
 
 function sendFilesError(reply: FastifyReply, error: unknown): FastifyReply {
@@ -74,6 +80,25 @@ export function registerFileRoutes(app: FastifyInstance, files: ProjectFiles): v
           .header('content-disposition', attachment(file.name))
           .header('cache-control', 'private, no-store')
           .send(file.stream);
+      } catch (error) {
+        return sendFilesError(reply, error);
+      }
+    },
+  );
+
+  /** Saves the text of an existing file (F26). The body may be as large as the file limit. */
+  app.put<{ Params: { id: string } }>(
+    '/api/projects/:id/files/content',
+    { bodyLimit: 2 * FILE_EDIT_LIMIT + 4096 },
+    async (request, reply) => {
+      const body = writeFileInputSchema.safeParse(request.body);
+      if (!body.success) {
+        return reply
+          .code(400)
+          .send({ error: 'invalid_body', message: 'Faltan datos para guardar el archivo.' });
+      }
+      try {
+        return await files.write(request.params.id, body.data.path, body.data);
       } catch (error) {
         return sendFilesError(reply, error);
       }

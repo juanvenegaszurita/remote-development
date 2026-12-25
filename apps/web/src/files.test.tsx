@@ -34,6 +34,8 @@ const text = (path: string, value: string): FileContent => ({
   size: value.length,
   text: value,
   truncated: false,
+  editable: true,
+  version: `v-${value.length}`,
 });
 
 beforeEach(() => {

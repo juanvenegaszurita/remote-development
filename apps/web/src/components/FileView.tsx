@@ -1,6 +1,8 @@
-import { lazy, Suspense, useCallback, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import type { FileContent } from '@devpod/shared';
+import { ApiError } from '../api.js';
 import { LazyMarkdown } from '../chat/LazyMarkdown.js';
+import { dropDraft, getDraft, setDraft } from '../files/drafts.js';
 import {
   fileName,
   formatSize,
@@ -11,10 +13,14 @@ import {
   separatorOf,
   type Preview,
 } from '../files/kinds.js';
-import { downloadUrl, useFile } from '../hooks/useFiles.js';
+import { downloadUrl, saveFile, useFile } from '../hooks/useFiles.js';
 import { routeHash } from '../route.js';
+import { ConfirmDialog } from './ConfirmDialog.js';
 import { EmptyState } from './EmptyState.js';
 import { Icon } from './Icon.js';
+
+// CodeMirror and its languages are only downloaded when someone edits a file.
+const CodeEditor = lazy(() => import('../files/CodeEditor.js'));
 
 const MAX_TABLE_ROWS = 1000;
 
@@ -179,9 +185,11 @@ export function FileView({
   /** Back to the tree, where they do not fit side by side. */
   onClose: () => void;
 }) {
-  const state = useFile(projectId, path, version);
+  const [saved, setSaved] = useState(0);
+  const state = useFile(projectId, path, version + saved);
   const [asCode, setAsCode] = useState(false);
   const file = state.status === 'ready' ? state.data : null;
+  const edit = useEditing(projectId, path, file, () => setSaved((n) => n + 1));
   // Half an SVG cannot be drawn.
   const preview =
     file?.kind === 'text' && !(file.truncated && previewOf(path) === 'svg')
@@ -202,6 +210,11 @@ export function FileView({
         <p className="min-w-0 flex-1 truncate font-mono text-xs @2xl:pl-3" title={path}>
           <span className="text-zinc-500">{folder}</span>
           <span className="text-zinc-100">{fileName(path)}</span>
+          {edit.dirty && (
+            <span role="img" aria-label="Cambios sin guardar" className="pl-1.5 text-amber-300">
+              ●
+            </span>
+          )}
         </p>
         {file && (
           <span className="shrink-0 text-xs text-zinc-500 tabular-nums">
@@ -220,7 +233,37 @@ export function FileView({
             <Icon name="download" className="size-4" />
           </a>
         )}
-        {preview && (
+        {file?.kind === 'text' && file.editable && !edit.editing && (
+          <button
+            type="button"
+            onClick={() => edit.start(file)}
+            className="flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-xs text-zinc-300 ring-1 ring-zinc-700 hover:text-zinc-100"
+          >
+            <Icon name="edit" className="size-3.5" />
+            Editar
+          </button>
+        )}
+        {edit.editing && (
+          <>
+            <button
+              type="button"
+              onClick={() => void edit.save(false)}
+              disabled={!edit.dirty || edit.saving}
+              title="Guardar (Ctrl+S)"
+              className="h-8 shrink-0 rounded-lg bg-sky-600 px-3 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-40"
+            >
+              {edit.saving ? 'Guardando…' : 'Guardar'}
+            </button>
+            <button
+              type="button"
+              onClick={edit.cancel}
+              className="h-8 shrink-0 rounded-lg px-2 text-xs text-zinc-400 ring-1 ring-zinc-800 hover:text-zinc-100"
+            >
+              {edit.dirty ? 'Cancelar' : 'Cerrar'}
+            </button>
+          </>
+        )}
+        {preview && !edit.editing && (
           <button
             type="button"
             onClick={() => setAsCode((on) => !on)}
@@ -231,8 +274,19 @@ export function FileView({
           </button>
         )}
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {state.status === 'loading' ? (
+      {edit.editing && <EditNotices edit={edit} />}
+      <div className={`min-h-0 flex-1 ${edit.editing ? 'overflow-hidden' : 'overflow-y-auto'}`}>
+        {edit.session ? (
+          <Suspense fallback={<div className="h-full" aria-busy="true" />}>
+            <CodeEditor
+              key={edit.session.id}
+              path={path}
+              initialText={edit.session.initial}
+              onChange={edit.change}
+              onSave={() => void edit.save(false)}
+            />
+          </Suspense>
+        ) : state.status === 'loading' ? (
           <div className="h-full" aria-busy="true" />
         ) : state.status === 'error' ? (
           <EmptyState icon="file" title="No se pudo abrir el archivo">
@@ -249,6 +303,178 @@ export function FileView({
           </>
         )}
       </div>
+      {edit.confirmDiscard && (
+        <ConfirmDialog
+          title="¿Descartar los cambios?"
+          confirmLabel="Descartar"
+          busyLabel="Descartando…"
+          busy={false}
+          error={null}
+          onConfirm={edit.discard}
+          onCancel={edit.keepEditing}
+        >
+          Lo que escribiste en este archivo y no guardaste se pierde.
+        </ConfirmDialog>
+      )}
     </section>
   );
+}
+
+/** What the editor has to say: the file changed, Claude is working, a save failed. */
+function EditNotices({ edit }: { edit: Editing }) {
+  const note = 'flex flex-wrap items-center gap-2 border-b px-4 py-2 text-xs';
+  const action =
+    'rounded-md px-2 py-1 font-medium ring-1 ring-current/40 hover:bg-white/10 disabled:opacity-50';
+  return (
+    <>
+      {edit.changedOutside && edit.error?.code !== 'file_changed' && (
+        <p role="status" className={`${note} border-amber-500/30 bg-amber-500/10 text-amber-200`}>
+          El archivo cambió en el proyecto mientras lo editabas. Si guardas, se te pedirá confirmar.
+        </p>
+      )}
+      {edit.error && (
+        <div role="alert" className={`${note} border-red-500/30 bg-red-500/10 text-red-200`}>
+          <span className="min-w-0 flex-1">{edit.error.message}</span>
+          {edit.error.code === 'file_changed' && (
+            <>
+              <button type="button" className={action} onClick={() => void edit.save(true)}>
+                Guardar de todos modos
+              </button>
+              <button type="button" className={action} onClick={edit.discard}>
+                Descartar lo mío
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      {edit.justSaved && !edit.dirty && !edit.error && (
+        <p
+          role="status"
+          className={`${note} border-emerald-500/30 bg-emerald-500/10 text-emerald-200`}
+        >
+          Guardado. El cambio aparece en la pestaña Cambios.
+        </p>
+      )}
+    </>
+  );
+}
+
+type TextFile = Extract<FileContent, { kind: 'text' }>;
+
+interface Editing {
+  /** The editor is open (a draft that was left unsaved reopens it). */
+  editing: boolean;
+  session: { id: number; initial: string } | null;
+  dirty: boolean;
+  saving: boolean;
+  justSaved: boolean;
+  error: { code: string; message: string } | null;
+  /** The file in the project is no longer the one these edits started from. */
+  changedOutside: boolean;
+  confirmDiscard: boolean;
+  start: (file: TextFile) => void;
+  change: (text: string) => void;
+  save: (force: boolean) => Promise<void>;
+  cancel: () => void;
+  discard: () => void;
+  keepEditing: () => void;
+}
+
+/** The edit state of one file (F26): its draft, saving, and leaving without losing work. */
+function useEditing(
+  projectId: string,
+  path: string,
+  file: FileContent | null,
+  onSaved: () => void,
+): Editing {
+  const [session, setSession] = useState<{ id: number; initial: string } | null>(null);
+  const [base, setBase] = useState('');
+  const [clean, setClean] = useState('');
+  const [text, setText] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
+  const [error, setError] = useState<Editing['error']>(null);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [restored, setRestored] = useState(false);
+
+  const open = (initial: string, from: string, current: string) => {
+    setSession((previous) => ({ id: (previous?.id ?? 0) + 1, initial }));
+    setBase(from);
+    setClean(current);
+    setText(initial);
+    setError(null);
+    setJustSaved(false);
+  };
+
+  // Unsaved edits of an earlier visit to this file come back as they were, once, when the file
+  // has loaded.
+  if (!restored && file) {
+    setRestored(true);
+    const draft = getDraft(projectId, path);
+    if (draft && file.kind === 'text') open(draft.text, draft.base, file.text);
+  }
+
+  const dirty = session !== null && text !== clean;
+
+  // Closing the page with unsaved edits asks first.
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+
+  const close = () => {
+    dropDraft(projectId, path);
+    setSession(null);
+    setConfirmDiscard(false);
+    setError(null);
+    setJustSaved(false);
+  };
+
+  return {
+    editing: session !== null,
+    session,
+    dirty,
+    saving,
+    justSaved,
+    error,
+    changedOutside: session !== null && file?.kind === 'text' && file.version !== base,
+    confirmDiscard,
+    start: (opened) => open(opened.text, opened.version, opened.text),
+    change: (next) => {
+      setText(next);
+      setJustSaved(false);
+      if (next === clean) dropDraft(projectId, path);
+      else setDraft(projectId, path, { text: next, base });
+    },
+    save: async (force) => {
+      if (saving || (!dirty && !force)) return;
+      const sent = text;
+      setSaving(true);
+      setError(null);
+      try {
+        const result = await saveFile(projectId, path, sent, base, force);
+        setBase(result.version);
+        setClean(sent);
+        setJustSaved(true);
+        if (text === sent) dropDraft(projectId, path);
+        onSaved();
+      } catch (failure) {
+        setError(
+          failure instanceof ApiError
+            ? { code: failure.code, message: failure.message }
+            : {
+                code: 'network',
+                message: 'No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.',
+              },
+        );
+      } finally {
+        setSaving(false);
+      }
+    },
+    cancel: () => (dirty ? setConfirmDiscard(true) : close()),
+    discard: close,
+    keepEditing: () => setConfirmDiscard(false),
+  };
 }

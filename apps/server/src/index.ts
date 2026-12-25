@@ -308,7 +308,18 @@ const app = buildApp({
   webDist: config.webDist,
   sessions,
   changes,
-  files: createProjectFiles({ db, paths }),
+  files: createProjectFiles({
+    db,
+    paths,
+    queue,
+    // A saved file is a change like any other: every open chat of the project gets the new diff.
+    onWritten: (projectId) => {
+      void changes
+        .refreshInSlot(projectId)
+        .then((diff) => sessions.broadcast(projectId, { type: 'diff_updated', diff }))
+        .catch((error: unknown) => app.log.warn({ err: error }, 'diff not refreshed after save'));
+    },
+  }),
   agents,
   orchestrations,
   connectors: {

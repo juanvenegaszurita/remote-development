@@ -113,18 +113,20 @@ describe('GET /api/projects/:id/files', () => {
 
 describe('GET /api/projects/:id/files/content', () => {
   it('sends text, and cuts a long one without breaking a character', async () => {
-    expect(fileContentSchema.parse((await read('README.md')).json())).toEqual({
+    expect(fileContentSchema.parse((await read('README.md')).json())).toMatchObject({
       kind: 'text',
       path: 'README.md',
       size: Buffer.byteLength('# Hola ñandú\n'),
       text: '# Hola ñandú\n',
       truncated: false,
+      editable: true,
     });
     // One byte first, so the limit falls in the middle of a two-byte character.
     writeFileSync(join(demo, 'big.txt'), 'a' + 'ñ'.repeat(FILE_TEXT_LIMIT));
     const big = fileContentSchema.parse((await read('big.txt')).json());
     if (big.kind !== 'text') throw new Error(big.kind);
     expect(big.truncated).toBe(true);
+    expect(big.editable).toBe(false);
     expect(big.text).toMatch(/^añ+$/);
     expect((await read('a10.ts')).json()).toMatchObject({ kind: 'text', text: '', size: 0 });
   });

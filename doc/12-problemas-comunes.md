@@ -20,6 +20,17 @@ Los mensajes están como los ves en la app. Si no encuentras el tuyo, mira el te
 | La descarga falla o se baja un archivo con el mensaje de error | El archivo ya no está en el proyecto (lo borró o movió Claude), o el proyecto no está listo. Actualiza la lista de archivos |
 | No aparece el botón de descarga en una fila | Es una carpeta o un enlace que sale del proyecto: solo se descargan archivos del proyecto |
 
+## Editar archivos
+
+| Qué ves | Qué hacer |
+| --- | --- |
+| No aparece el botón **Editar** | El archivo es una imagen, es binario, no está en UTF-8, pesa más de 512 KB, o el proyecto no está listo. Solo se editan archivos de texto completos |
+| «Claude está trabajando en este proyecto. Guarda cuando termine.» | Hay un turno en curso. Tu texto sigue en el editor: pulsa **Guardar** cuando termine, o **Detener** el turno |
+| «El archivo cambió en el proyecto desde que lo abriste.» | Claude u otra persona lo modificó. **Guardar de todos modos** pisa esa versión con la tuya; **Descartar lo mío** vuelve a la versión del proyecto |
+| «El archivo es demasiado grande para editarlo aquí (máximo 512 KB).» | Reduce el texto, o edítalo con Claude en el chat |
+| «El texto tiene caracteres que no se pueden guardar (NUL).» | Quita el carácter nulo; en un archivo de texto no debería haber ninguno |
+| Escribí algo, cambié de archivo y volví | El borrador sigue ahí y se reabre solo. Si cerraste o recargaste la página, se perdió |
+
 ## Cursor
 
 Los mensajes de Cursor (sesión o API key rechazada, no aparece «Nueva conversación con Cursor», chat que empezó de nuevo) están en el [tema 13](13-cursor.md).

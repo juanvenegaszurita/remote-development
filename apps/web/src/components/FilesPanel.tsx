@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { FileEntry, ProjectDto } from '@devpod/shared';
+import { resetDrafts } from '../files/drafts.js';
 import { downloadUrl, useFolder } from '../hooks/useFiles.js';
 import { onDiff } from '../projectEvents.js';
 import type { Route } from '../route.js';
@@ -21,6 +22,7 @@ export function filesRoute(projectId: string): Route {
 export function resetFiles(): void {
   openFolders.clear();
   lastFile.clear();
+  resetDrafts();
 }
 
 /** "a/b/c.ts" -> ["a", "a/b"] */
@@ -30,7 +32,7 @@ const parentsOf = (path: string): string[] =>
     .slice(0, -1)
     .map((_, i, parts) => parts.slice(0, i + 1).join('/'));
 
-/** Read-only explorer of the project's files (F14): the tree, and the open file. */
+/** Explorer of the project's files (F14): the tree, and the open file, which can be edited (F26). */
 export function FilesPanel({
   project,
   file,
