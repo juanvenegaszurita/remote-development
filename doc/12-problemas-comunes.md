@@ -33,6 +33,18 @@ Los mensajes están como los ves en la app. Si no encuentras el tuyo, mira el te
 | La barra de símbolos queda tapada por el teclado | Avísalo con el modelo de tu celular y su navegador: la posición sobre el teclado depende de cómo cada uno lo maneja |
 | Escribí algo, cambié de archivo y volví | El borrador sigue ahí y se reabre solo. Si cerraste o recargaste la página, se perdió |
 
+## Crear, renombrar y eliminar archivos
+
+| Qué ves | Qué hacer |
+| --- | --- |
+| «Ya existe un archivo o carpeta con ese nombre.» | Nada se reemplaza. Elige otro nombre, o elimina primero lo que existe |
+| «Esa carpeta es parte del proyecto (la de un repo, specs o graphify-out)…» | Esas carpetas no se crean, mueven ni borran desde aquí. Para quitar un repo usa **Editar proyecto → Repos** |
+| «Ese nombre no sirve…» | El nombre no puede estar vacío, ser `.git`, ni llevar `..`, `\` o caracteres de control |
+| «No se puede mover algo a sí mismo ni dentro de sí mismo.» | Una carpeta no puede ir dentro de sí misma |
+| «Ese archivo o carpeta ya no está en el proyecto.» al mover | La carpeta de destino no existe: créala primero |
+| «Claude está trabajando en este proyecto…» al crear, mover o borrar | Espera a que termine el turno, o pulsa **Detener** |
+| Borré un archivo por error | Mira **Cambios**: sale como borrado. **Descartar** lo recupera solo si estaba publicado (Descartar vuelve todo el repo al último commit publicado, así que también quita tus otros cambios) |
+
 ## Cursor
 
 Los mensajes de Cursor (sesión o API key rechazada, no aparece «Nueva conversación con Cursor», chat que empezó de nuevo) están en el [tema 13](13-cursor.md).

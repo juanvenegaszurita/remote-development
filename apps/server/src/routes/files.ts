@@ -1,6 +1,11 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import { FILE_EDIT_LIMIT, writeFileInputSchema } from '@devpod/shared';
+import {
+  createEntryInputSchema,
+  FILE_EDIT_LIMIT,
+  renameEntryInputSchema,
+  writeFileInputSchema,
+} from '@devpod/shared';
 import { FilesError, type FilesErrorCode, type ProjectFiles } from '../projects/files.js';
 import { PathError } from '../projects/paths.js';
 
@@ -15,6 +20,16 @@ const messages: Record<FilesErrorCode, [number, string]> = {
   too_large: [413, 'El archivo es demasiado grande para editarlo aquí (máximo 512 KB).'],
   not_editable: [400, 'Este archivo no se puede editar aquí (no es texto UTF-8 completo).'],
   invalid_content: [400, 'El texto tiene caracteres que no se pueden guardar (NUL).'],
+  already_exists: [409, 'Ya existe un archivo o carpeta con ese nombre.'],
+  protected: [
+    400,
+    'Esa carpeta es parte del proyecto (la de un repo, specs o graphify-out) y no se puede crear, mover ni borrar aquí.',
+  ],
+  invalid_name: [
+    400,
+    'Ese nombre no sirve: no puede estar vacío, ser .git ni llevar «..», «\\» o caracteres de control.',
+  ],
+  invalid_move: [400, 'No se puede mover algo a sí mismo ni dentro de sí mismo.'],
 };
 
 function sendFilesError(reply: FastifyReply, error: unknown): FastifyReply {
@@ -85,6 +100,47 @@ export function registerFileRoutes(app: FastifyInstance, files: ProjectFiles): v
       }
     },
   );
+
+  /** Creates an empty file or a folder (F28). */
+  app.post<{ Params: { id: string } }>('/api/projects/:id/files', async (request, reply) => {
+    const body = createEntryInputSchema.safeParse(request.body);
+    if (!body.success) {
+      return reply.code(400).send({ error: 'invalid_body', message: 'Faltan datos para crear.' });
+    }
+    try {
+      const path = await files.create(request.params.id, body.data.path, body.data.type);
+      return reply.code(201).send({ path, type: body.data.type });
+    } catch (error) {
+      return sendFilesError(reply, error);
+    }
+  });
+
+  /** Renames or moves a file or folder (F28). */
+  app.patch<{ Params: { id: string } }>('/api/projects/:id/files', async (request, reply) => {
+    const body = renameEntryInputSchema.safeParse(request.body);
+    if (!body.success) {
+      return reply.code(400).send({ error: 'invalid_body', message: 'Faltan datos para mover.' });
+    }
+    try {
+      return { path: await files.rename(request.params.id, body.data.path, body.data.to) };
+    } catch (error) {
+      return sendFilesError(reply, error);
+    }
+  });
+
+  /** Deletes a file, a link or a folder with what is inside (F28). */
+  app.delete<{ Params: { id: string } }>('/api/projects/:id/files', async (request, reply) => {
+    const query = fileQuery.safeParse(request.query);
+    if (!query.success) {
+      return reply.code(400).send({ error: 'invalid_path', message: 'Falta la ruta del archivo.' });
+    }
+    try {
+      await files.remove(request.params.id, query.data.path);
+      return { path: query.data.path };
+    } catch (error) {
+      return sendFilesError(reply, error);
+    }
+  });
 
   /** Saves the text of an existing file (F26). The body may be as large as the file limit. */
   app.put<{ Params: { id: string } }>(

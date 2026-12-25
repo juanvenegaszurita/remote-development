@@ -1,10 +1,17 @@
 import { useEffect, useState } from 'react';
 import type { FileEntry, ProjectDto } from '@devpod/shared';
-import { resetDrafts } from '../files/drafts.js';
-import { downloadUrl, useFolder } from '../hooks/useFiles.js';
+import { dropDraftsUnder, hasDraftsUnder, resetDrafts } from '../files/drafts.js';
+import {
+  createEntry,
+  deleteEntry,
+  downloadUrl,
+  renameEntry,
+  useFolder,
+} from '../hooks/useFiles.js';
 import { onDiff } from '../projectEvents.js';
 import type { Route } from '../route.js';
 import { EmptyState } from './EmptyState.js';
+import { DeleteDialog, EntryMenu, NameDialog, type FileDialog } from './FileActions.js';
 import { FileView } from './FileView.js';
 import { Icon } from './Icon.js';
 
@@ -67,6 +74,8 @@ function Explorer({
     () => new Set([...(openFolders.get(projectId) ?? []), ...(file ? parentsOf(file) : [])]),
   );
 
+  const [dialog, setDialog] = useState<FileDialog | null>(null);
+
   useEffect(() => {
     openFolders.set(projectId, open);
   }, [projectId, open]);
@@ -91,6 +100,45 @@ function Explorer({
       ...(path === undefined ? {} : { file: path }),
     });
 
+  const refresh = () => setVersion((n) => n + 1);
+  const underMoved = (path: string, from: string) => path === from || path.startsWith(`${from}/`);
+  /** The folder where a new file goes by default: the one of the open file. */
+  const folderOfOpenFile = file === undefined ? '' : file.split('/').slice(0, -1).join('/');
+
+  const created = async (type: 'file' | 'dir', path: string) => {
+    const made = await createEntry(projectId, path, type);
+    setOpen(
+      (current) => new Set([...current, ...parentsOf(made), ...(type === 'dir' ? [made] : [])]),
+    );
+    refresh();
+    setDialog(null);
+    if (type === 'file') show(made);
+  };
+  const renamed = async (from: string, to: string) => {
+    const moved = await renameEntry(projectId, from, to);
+    dropDraftsUnder(projectId, from);
+    setOpen(
+      (current) =>
+        new Set(
+          [...current].map((folder) =>
+            underMoved(folder, from) ? moved + folder.slice(from.length) : folder,
+          ),
+        ),
+    );
+    refresh();
+    setDialog(null);
+    if (file !== undefined && underMoved(file, from)) show(moved + file.slice(from.length));
+  };
+  const deleted = async (path: string) => {
+    await deleteEntry(projectId, path);
+    dropDraftsUnder(projectId, path);
+    setOpen((current) => new Set([...current].filter((folder) => !underMoved(folder, path))));
+    refresh();
+    setDialog(null);
+    if (file !== undefined && underMoved(file, path)) show(undefined);
+  };
+  const prefix = (folder: string) => (folder === '' ? '' : `${folder}/`);
+
   return (
     // Side by side when the panel is wide enough; if not, the file covers the tree.
     <div className="@container h-full">
@@ -103,15 +151,37 @@ function Explorer({
         >
           <header className="flex min-h-11 items-center justify-between border-b border-zinc-800 pr-1 pl-4">
             <h2 className="text-sm font-medium">Archivos</h2>
-            <button
-              type="button"
-              onClick={() => setVersion((n) => n + 1)}
-              aria-label="Actualizar archivos"
-              title="Actualizar"
-              className="grid size-10 place-items-center rounded-lg text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
-            >
-              <Icon name="refresh" className="size-4" />
-            </button>
+            <div className="flex">
+              <button
+                type="button"
+                onClick={() =>
+                  setDialog({ kind: 'create', type: 'file', folder: folderOfOpenFile })
+                }
+                aria-label="Nuevo archivo"
+                title="Nuevo archivo"
+                className="grid size-10 place-items-center rounded-lg text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
+              >
+                <Icon name="plus" className="size-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setDialog({ kind: 'create', type: 'dir', folder: folderOfOpenFile })}
+                aria-label="Nueva carpeta"
+                title="Nueva carpeta"
+                className="grid size-10 place-items-center rounded-lg text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
+              >
+                <Icon name="folder" className="size-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setVersion((n) => n + 1)}
+                aria-label="Actualizar archivos"
+                title="Actualizar"
+                className="grid size-10 place-items-center rounded-lg text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
+              >
+                <Icon name="refresh" className="size-4" />
+              </button>
+            </div>
           </header>
           <div className="min-h-0 flex-1 overflow-y-auto py-1">
             <Folder
@@ -123,6 +193,7 @@ function Explorer({
               selected={file}
               onToggle={toggle}
               onSelect={show}
+              onMenu={(path, type) => setDialog({ kind: 'menu', path, type })}
             />
           </div>
         </section>
@@ -144,6 +215,53 @@ function Explorer({
           </div>
         )}
       </div>
+      {dialog?.kind === 'menu' && (
+        <EntryMenu
+          path={dialog.path}
+          type={dialog.type}
+          onPick={setDialog}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog?.kind === 'create' && (
+        <NameDialog
+          title={dialog.type === 'file' ? 'Nuevo archivo' : 'Nueva carpeta'}
+          label="Ruta dentro del proyecto"
+          hint="Si las carpetas no existen, se crean. El archivo nuevo queda vacío."
+          initial={prefix(dialog.folder)}
+          submit="Crear"
+          onSubmit={(path) => created(dialog.type, path)}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog?.kind === 'rename' && (
+        <NameDialog
+          title={
+            dialog.type === 'dir' ? 'Renombrar o mover la carpeta' : 'Renombrar o mover el archivo'
+          }
+          label="Nueva ruta"
+          hint={
+            <>
+              Cambia el nombre, o la carpeta para moverlo. La carpeta de destino tiene que existir.
+              {hasDraftsUnder(projectId, dialog.path) &&
+                ' Tiene cambios sin guardar en el editor: se pierden.'}
+            </>
+          }
+          initial={dialog.path}
+          submit="Mover"
+          onSubmit={(to) => renamed(dialog.path, to)}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog?.kind === 'delete' && (
+        <DeleteDialog
+          path={dialog.path}
+          type={dialog.type}
+          unsaved={hasDraftsUnder(projectId, dialog.path)}
+          onDelete={() => deleted(dialog.path)}
+          onClose={() => setDialog(null)}
+        />
+      )}
     </div>
   );
 }
@@ -157,6 +275,7 @@ interface TreeProps {
   selected: string | undefined;
   onToggle: (path: string) => void;
   onSelect: (path: string) => void;
+  onMenu: (path: string, type: 'file' | 'dir') => void;
 }
 
 const indent = (depth: number) => ({ paddingLeft: `${0.75 + depth * 0.875}rem` });
@@ -233,6 +352,17 @@ function Entry({ entry, ...props }: TreeProps & { entry: FileEntry }) {
           />
           <span className="truncate">{entry.name}</span>
         </button>
+        {entry.type !== 'blocked' && (
+          <button
+            type="button"
+            onClick={() => props.onMenu(path, entry.type === 'dir' ? 'dir' : 'file')}
+            aria-label={`Más acciones de ${entry.name}`}
+            title="Más acciones"
+            className="grid size-9 shrink-0 place-items-center rounded-lg text-zinc-500 hover:bg-zinc-800 hover:text-zinc-100 lg:size-7"
+          >
+            <Icon name="more" className="size-4" />
+          </button>
+        )}
         {/* Only a file: a folder is not downloaded (yet). */}
         {entry.type === 'file' && (
           <a

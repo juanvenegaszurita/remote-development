@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react';
 import {
   fileContentSchema,
   folderListingSchema,
+  entryResultSchema,
   writeFileResultSchema,
   type FileContent,
   type FolderListing,
   type WriteFileResult,
 } from '@devpod/shared';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { api, ApiError } from '../api.js';
 
 export type Loaded<T> =
@@ -55,6 +56,29 @@ export const saveFile = (
     method: 'PUT',
     body: { path, text, version: base, ...(force ? { force: true } : {}) },
   });
+
+/** New empty file or folder (F28). Resolves with its path. */
+export const createEntry = (
+  projectId: string,
+  path: string,
+  type: 'file' | 'dir',
+): Promise<string> =>
+  api(filesUrl(projectId), entryResultSchema.extend({ type: z.enum(['file', 'dir']) }), {
+    method: 'POST',
+    body: { path, type },
+  }).then((result) => result.path);
+
+/** Rename or move a file or folder (F28). Resolves with the new path. */
+export const renameEntry = (projectId: string, path: string, to: string): Promise<string> =>
+  api(filesUrl(projectId), entryResultSchema, { method: 'PATCH', body: { path, to } }).then(
+    (result) => result.path,
+  );
+
+/** Delete a file, a link or a folder with what is inside (F28). */
+export const deleteEntry = (projectId: string, path: string): Promise<void> =>
+  api(`${filesUrl(projectId)}?path=${encodeURIComponent(path)}`, entryResultSchema, {
+    method: 'DELETE',
+  }).then(() => undefined);
 
 export const useFolder = (
   projectId: string,

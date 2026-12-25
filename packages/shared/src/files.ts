@@ -77,6 +77,23 @@ export const writeFileInputSchema = z.object({
 });
 export type WriteFileInput = z.infer<typeof writeFileInputSchema>;
 
+/** POST /api/projects/:id/files: a new empty file or folder (F28). */
+export const createEntryInputSchema = z.object({
+  path: z.string().min(1).max(4096),
+  type: z.enum(['file', 'dir']),
+});
+export type CreateEntryInput = z.infer<typeof createEntryInputSchema>;
+
+/** PATCH /api/projects/:id/files: rename or move (F28). */
+export const renameEntryInputSchema = z.object({
+  path: z.string().min(1).max(4096),
+  to: z.string().min(1).max(4096),
+});
+export type RenameEntryInput = z.infer<typeof renameEntryInputSchema>;
+
+/** What the three changes answer: the path that now exists (or was deleted). */
+export const entryResultSchema = z.object({ path: z.string() });
+
 export const writeFileResultSchema = z.object({
   path: z.string(),
   size: z.number().int(),

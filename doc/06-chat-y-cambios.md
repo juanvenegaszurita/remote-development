@@ -68,4 +68,13 @@ La pestaña **Archivos** muestra el árbol del proyecto y deja leer cualquier ar
 - Lo que escribes y no guardas **se conserva si cambias de archivo o de pestaña** y vuelves. Si cierras la página, el navegador avisa.
 - **Barra de símbolos (celular):** sobre el teclado hay una fila con scroll lateral con los símbolos que ese teclado esconde: `Tab`, `( ) { } [ ] < > " ' ` ; : = => / \ _ $ # & | ! * + - ? % @ ~ ^`, y los botones Deshacer, Rehacer y Buscar. Tocar una tecla escribe el símbolo donde está el cursor (o reemplaza lo seleccionado) sin cerrar el teclado. En el escritorio con ratón no aparece.
 - Un archivo editado aparece en **Cambios** como cualquier otro cambio, y se publica igual.
-- Solo se editan **archivos de texto que ya existen**, completos y de hasta 512 KB. No hay botón Editar en imágenes, binarios, archivos recortados ni archivos que no estén en UTF-8. No se crean, renombran ni borran archivos desde aquí. El editor conserva los permisos del archivo y sus saltos de línea (LF o CRLF).
+- Solo se editan **archivos de texto que ya existen**, completos y de hasta 512 KB. No hay botón Editar en imágenes, binarios, archivos recortados ni archivos que no estén en UTF-8. El editor conserva los permisos del archivo y sus saltos de línea (LF o CRLF).
+
+**Crear, renombrar y eliminar:**
+
+- **Nuevo archivo** y **Nueva carpeta** (los botones `+` y carpeta de la cabecera de la lista). Se escribe la ruta dentro del proyecto, por ejemplo `src/utils/fechas.ts`; las carpetas que falten se crean. Empieza en la carpeta del archivo abierto. El archivo nuevo queda vacío y se abre en el editor.
+- El botón **⋯** al final de cada fila abre las acciones de ese archivo o carpeta: **Renombrar o mover** (el campo trae la ruta completa: cambia el nombre, o la carpeta para moverlo; la carpeta de destino tiene que existir) y **Eliminar**. En una carpeta también están **Nuevo archivo aquí** y **Nueva carpeta aquí**.
+- **Eliminar** pide confirmar. Una carpeta se borra **con todo lo que tiene dentro**. No hay papelera: el borrado aparece en **Cambios** y, si el archivo ya estaba publicado, **Descartar** lo recupera.
+- Nada se reemplaza: si ya existe algo con ese nombre, avisa. Tampoco se pueden tocar **la carpeta de un repo** (en proyectos de varios repos), `specs`, `graphify-out` ni `node_modules`, ni `.git`; dentro de un repo se puede todo.
+- Igual que al guardar, **no funciona mientras Claude trabaja** en el proyecto.
+- Lo que tenías sin guardar en el editor de un archivo que mueves o borras se pierde (el diálogo lo avisa).

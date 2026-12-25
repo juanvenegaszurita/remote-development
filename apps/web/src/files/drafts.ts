@@ -22,3 +22,16 @@ export const dropDraft = (projectId: string, path: string): void => {
 };
 export const hasDrafts = (): boolean => drafts.size > 0;
 export const resetDrafts = (): void => drafts.clear();
+
+/** Whether something at `path`, or inside it when it is a folder, has unsaved text. */
+export const hasDraftsUnder = (projectId: string, path: string): boolean =>
+  [...drafts.keys()].some((key) => isUnder(key, projectId, path));
+/** Forgets the unsaved text of what is at `path` or inside it (it was moved or deleted). */
+export const dropDraftsUnder = (projectId: string, path: string): void => {
+  for (const key of [...drafts.keys()]) if (isUnder(key, projectId, path)) drafts.delete(key);
+};
+
+function isUnder(key: string, projectId: string, path: string): boolean {
+  const [project = '', file = ''] = key.split('\0');
+  return project === projectId && (file === path || file.startsWith(`${path}/`));
+}

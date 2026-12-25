@@ -1,5 +1,5 @@
 import { constants, type Dirent } from 'node:fs';
-import { open, readdir, readFile, rename, stat, unlink } from 'node:fs/promises';
+import { lstat, mkdir, open, readdir, readFile, rename, rm, stat, unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { basename, dirname, extname, join } from 'node:path';
@@ -9,6 +9,7 @@ import {
   FILE_IMAGE_LIMIT,
   FILE_TEXT_LIMIT,
   FOLDER_ENTRY_LIMIT,
+  RESERVED_REPO_FOLDERS,
   type FileContent,
   type FileEntry,
   type FolderListing,
@@ -30,7 +31,12 @@ export type FilesErrorCode =
   | 'file_changed'
   | 'too_large'
   | 'not_editable'
-  | 'invalid_content';
+  | 'invalid_content'
+  // Creating, renaming and deleting (F28)
+  | 'already_exists'
+  | 'protected'
+  | 'invalid_name'
+  | 'invalid_move';
 
 export class FilesError extends Error {
   override name = 'FilesError';
@@ -57,6 +63,21 @@ export interface ProjectFiles {
    * Atomic, and keeps the file's permissions and its UTF-8 BOM.
    */
   write(projectId: string, path: string, input: WriteFileInput): Promise<WriteFileResult>;
+  /**
+   * Creates an empty file or a folder (F28), with the folders it needs on the way. It never
+   * replaces something that exists. Same slot and path rules as `write`.
+   */
+  create(projectId: string, path: string, type: 'file' | 'dir'): Promise<string>;
+  /**
+   * Renames or moves a file or folder inside the project (F28). The destination must not exist.
+   * The folders of the repos, `specs` and `graphify-out` stay where they are.
+   */
+  rename(projectId: string, from: string, to: string): Promise<string>;
+  /**
+   * Deletes a file, a link (not what it points at) or a folder with everything in it (F28).
+   * Same protected folders as `rename`.
+   */
+  remove(projectId: string, path: string): Promise<void>;
   list(projectId: string, path: string): Promise<FolderListing>;
   read(projectId: string, path: string): Promise<FileContent>;
   /**
@@ -143,6 +164,91 @@ export function createProjectFiles(deps: {
     return row.slug;
   }
 
+  /** Folders of the project that the system depends on: nobody renames or deletes them here. */
+  const principalOf = deps.db.prepare<[string], { principal_folder: string | null }>(
+    'SELECT principal_folder FROM projects WHERE id = ?',
+  );
+  const reposOf = deps.db.prepare<[string], { slug: string }>(
+    "SELECT slug FROM project_repos WHERE project_id = ? AND status != 'removed'",
+  );
+  function protectedFolders(projectId: string): Set<string> {
+    const folders = new Set<string>(RESERVED_REPO_FOLDERS);
+    const principal = principalOf.get(projectId)?.principal_folder;
+    if (principal) folders.add(principal);
+    for (const { slug } of reposOf.all(projectId)) folders.add(slug);
+    return folders;
+  }
+
+  /** Runs a change in the project's queue slot, never during a turn, and tells the changes. */
+  async function inSlot<T>(projectId: string, job: () => Promise<T>): Promise<T> {
+    if (queue && (queue.isBusy(projectId) || queue.waiting(projectId).length > 0)) {
+      throw new FilesError('project_busy');
+    }
+    const result = await (queue ? queue.enqueue(projectId, job).promise : job());
+    deps.onWritten?.(projectId);
+    return result;
+  }
+
+  /** A path of something to create, rename to or delete: inside the project, without `.git`. */
+  function entryPath(requested: string): string {
+    const path = normalize(requested);
+    if (path === '' || path.startsWith('/')) throw new FilesError('invalid_name');
+    for (const segment of path.split('/')) {
+      // eslint-disable-next-line no-control-regex
+      if (segment.length > 255 || /[\u0000-\u001f\u007f\\]/.test(segment)) {
+        throw new FilesError('invalid_name');
+      }
+      if (segment === '..' || segment.toLowerCase() === '.git')
+        throw new FilesError('invalid_name');
+    }
+    return path;
+  }
+
+  /**
+   * The real folder where `path` goes, and the names still missing under it. The closest folder
+   * that exists is checked like a read (inside the project, never `.git`, through links too).
+   */
+  async function placeOf(slug: string, path: string): Promise<{ real: string; missing: string[] }> {
+    const parts = path.split('/');
+    const missing: string[] = [];
+    for (;;) {
+      const here = parts.join('/');
+      try {
+        const real = await paths.realPathInProject(slug, here);
+        if (!(await stat(real)).isDirectory()) {
+          // The whole path is already a file; a file in the middle of it is not a folder.
+          throw new FilesError(missing.length === 0 ? 'already_exists' : 'not_a_folder');
+        }
+        return { real, missing: missing.reverse() };
+      } catch (error) {
+        if (errnoOf(error) === 'ENOTDIR') throw new FilesError('not_a_folder');
+        if (errnoOf(error) !== 'ENOENT' || parts.length === 0) throw translate(error);
+        missing.push(parts.pop() as string);
+      }
+    }
+  }
+
+  /** An existing entry itself (a link is the link, not its target), and where it lives. */
+  async function entryOf(slug: string, path: string) {
+    try {
+      const parent = await paths.realPathInProject(
+        slug,
+        dirname(path) === '.' ? '' : dirname(path),
+      );
+      const real = join(parent, basename(path));
+      return { real, info: await lstat(real) };
+    } catch (error) {
+      if (errnoOf(error) === 'ENOTDIR') throw new FilesError('file_not_found');
+      throw translate(error);
+    }
+  }
+
+  const exists = (real: string) =>
+    lstat(real).then(
+      () => true,
+      () => false,
+    );
+
   async function typeOf(slug: string, folder: string, entry: Dirent): Promise<FileEntry['type']> {
     if (entry.isDirectory()) return 'dir';
     if (entry.isFile()) return 'file';
@@ -220,14 +326,70 @@ export function createProjectFiles(deps: {
     async write(projectId, requested, input) {
       const slug = slugOf(projectId);
       const path = normalize(requested);
-      if (queue && (queue.isBusy(projectId) || queue.waiting(projectId).length > 0)) {
-        throw new FilesError('project_busy');
-      }
-      const result = await (queue
-        ? queue.enqueue(projectId, () => save(slug, path, input)).promise
-        : save(slug, path, input));
-      deps.onWritten?.(projectId);
-      return result;
+      return inSlot(projectId, () => save(slug, path, input));
+    },
+
+    async create(projectId, requested, type) {
+      const slug = slugOf(projectId);
+      const path = entryPath(requested);
+      if (protectedFolders(projectId).has(path)) throw new FilesError('protected');
+      return inSlot(projectId, async () => {
+        const { real, missing } = await placeOf(slug, path);
+        const target = join(real, ...missing);
+        try {
+          await mkdir(dirname(target), { recursive: true });
+          if (type === 'dir') {
+            await mkdir(target);
+          } else {
+            const created = await open(
+              target,
+              constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+              0o644,
+            );
+            await created.close();
+          }
+        } catch (error) {
+          if (errnoOf(error) === 'EEXIST') throw new FilesError('already_exists');
+          if (errnoOf(error) === 'ENOTDIR') throw new FilesError('not_a_folder');
+          throw error;
+        }
+        return path;
+      });
+    },
+
+    async rename(projectId, fromRequested, toRequested) {
+      const slug = slugOf(projectId);
+      const from = entryPath(fromRequested);
+      const to = entryPath(toRequested);
+      const keep = protectedFolders(projectId);
+      if (keep.has(from) || keep.has(to)) throw new FilesError('protected');
+      if (to === from || to.startsWith(`${from}/`)) throw new FilesError('invalid_move');
+      return inSlot(projectId, async () => {
+        const source = await entryOf(slug, from);
+        const { real, missing } = await placeOf(slug, to);
+        // The destination folder has to exist: moving does not create folders.
+        if (missing.length > 1) throw new FilesError('file_not_found');
+        const target = join(real, ...missing);
+        if (missing.length === 0 || (await exists(target))) throw new FilesError('already_exists');
+        // A folder cannot go inside itself, also through the real location.
+        if (target === source.real || target.startsWith(`${source.real}/`)) {
+          throw new FilesError('invalid_move');
+        }
+        await rename(source.real, target);
+        return to;
+      });
+    },
+
+    async remove(projectId, requested) {
+      const slug = slugOf(projectId);
+      const path = entryPath(requested);
+      if (protectedFolders(projectId).has(path)) throw new FilesError('protected');
+      await inSlot(projectId, async () => {
+        const { real, info } = await entryOf(slug, path);
+        // A link goes by itself: what it points at stays.
+        if (info.isDirectory()) await rm(real, { recursive: true });
+        else await unlink(real);
+      });
     },
 
     async list(projectId, requested) {
