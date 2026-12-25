@@ -10,7 +10,10 @@ import {
   history,
   historyKeymap,
   indentWithTab,
+  insertTab,
+  redo,
   toggleComment,
+  undo,
 } from '@codemirror/commands';
 import {
   bracketMatching,
@@ -21,7 +24,12 @@ import {
   indentOnInput,
   syntaxHighlighting,
 } from '@codemirror/language';
-import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
+import {
+  highlightSelectionMatches,
+  openSearchPanel,
+  search,
+  searchKeymap,
+} from '@codemirror/search';
 import { Compartment, EditorState, type Extension } from '@codemirror/state';
 import {
   drawSelection,
@@ -35,6 +43,7 @@ import {
 import { tags } from '@lezer/highlight';
 import { languageExtension } from './cmLanguages.js';
 import { languageOf } from './kinds.js';
+import { SymbolBar, type SymbolKey } from './SymbolBar.js';
 
 /** Colors of VS Code's "Dark+" theme. */
 const darkPlus = HighlightStyle.define([
@@ -208,9 +217,50 @@ export default function CodeEditor({
     };
   }, [path]);
 
+  const press = (key: SymbolKey) => {
+    const editor = view.current;
+    if (!editor) return;
+    if (key.kind === 'text') {
+      editor.dispatch({
+        ...editor.state.replaceSelection(key.text),
+        scrollIntoView: true,
+        userEvent: 'input.type',
+      });
+    } else if (key.command === 'tab') insertTab(editor);
+    else if (key.command === 'undo') undo(editor);
+    else if (key.command === 'redo') redo(editor);
+    else openSearchPanel(editor);
+    editor.focus();
+  };
+
+  // The phone keyboard covers the bottom of the page: the keys go up to sit right above it.
+  const root = useRef<HTMLDivElement>(null);
+  const [lift, setLift] = useState(0);
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const update = () => {
+      const bottom = root.current?.getBoundingClientRect().bottom ?? 0;
+      setLift(Math.max(0, Math.round(bottom - (viewport.offsetTop + viewport.height))));
+    };
+    update();
+    viewport.addEventListener('resize', update);
+    viewport.addEventListener('scroll', update);
+    return () => {
+      viewport.removeEventListener('resize', update);
+      viewport.removeEventListener('scroll', update);
+    };
+  }, []);
+
   return (
-    <div className="flex h-full min-h-0 flex-col bg-[#1e1e1e]">
+    <div
+      ref={root}
+      style={{ paddingBottom: lift }}
+      className="flex h-full min-h-0 flex-col bg-[#1e1e1e]"
+    >
       <div ref={host} className="min-h-0 flex-1 overflow-hidden" />
+      {/* For the touch screen, where the keyboard hides these symbols. */}
+      <SymbolBar onKey={press} className="flex shrink-0 lg:hidden pointer-coarse:flex" />
       <div className="flex shrink-0 gap-4 bg-[#007acc] px-3 py-0.5 text-[11px] text-white">
         <span>
           Ln {cursor.line}, Col {cursor.column}

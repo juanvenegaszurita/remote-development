@@ -29,6 +29,8 @@ Los mensajes están como los ves en la app. Si no encuentras el tuyo, mira el te
 | «El archivo cambió en el proyecto desde que lo abriste.» | Claude u otra persona lo modificó. **Guardar de todos modos** pisa esa versión con la tuya; **Descartar lo mío** vuelve a la versión del proyecto |
 | «El archivo es demasiado grande para editarlo aquí (máximo 512 KB).» | Reduce el texto, o edítalo con Claude en el chat |
 | «El texto tiene caracteres que no se pueden guardar (NUL).» | Quita el carácter nulo; en un archivo de texto no debería haber ninguno |
+| No veo la barra de símbolos | Solo aparece en pantallas táctiles o angostas, mientras editas. En un escritorio ancho con ratón no se muestra |
+| La barra de símbolos queda tapada por el teclado | Avísalo con el modelo de tu celular y su navegador: la posición sobre el teclado depende de cómo cada uno lo maneja |
 | Escribí algo, cambié de archivo y volví | El borrador sigue ahí y se reabre solo. Si cerraste o recargaste la página, se perdió |
 
 ## Cursor

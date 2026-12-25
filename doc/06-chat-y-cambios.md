@@ -66,5 +66,6 @@ La pestaña **Archivos** muestra el árbol del proyecto y deja leer cualquier ar
 - **Mientras Claude trabaja no se puede guardar** en ese proyecto: el aviso dice «Claude está trabajando…». Lo que escribiste no se pierde; guarda cuando termine.
 - **Si el archivo cambió** en el proyecto desde que lo abriste (por ejemplo, Claude lo editó), no se pisa: puedes **Guardar de todos modos** o **Descartar lo mío**.
 - Lo que escribes y no guardas **se conserva si cambias de archivo o de pestaña** y vuelves. Si cierras la página, el navegador avisa.
+- **Barra de símbolos (celular):** sobre el teclado hay una fila con scroll lateral con los símbolos que ese teclado esconde: `Tab`, `( ) { } [ ] < > " ' ` ; : = => / \ _ $ # & | ! * + - ? % @ ~ ^`, y los botones Deshacer, Rehacer y Buscar. Tocar una tecla escribe el símbolo donde está el cursor (o reemplaza lo seleccionado) sin cerrar el teclado. En el escritorio con ratón no aparece.
 - Un archivo editado aparece en **Cambios** como cualquier otro cambio, y se publica igual.
 - Solo se editan **archivos de texto que ya existen**, completos y de hasta 512 KB. No hay botón Editar en imágenes, binarios, archivos recortados ni archivos que no estén en UTF-8. No se crean, renombran ni borran archivos desde aquí. El editor conserva los permisos del archivo y sus saltos de línea (LF o CRLF).
