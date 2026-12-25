@@ -353,3 +353,12 @@ Objetivo: afinar el asistente «Crear app en Coolify» de F20 con tres cosas que
   - *Notas:* interpreté «modo develop como lo hace Coolify» como esa Developer view, no como las variables de preview de Coolify (no incluidas). `envText.ts` es puro y tiene sus pruebas (ida y vuelta con comillas, escapes y comentarios).
 - [x] **F24-03 Texto de ayuda para Claude.** Un cuadro opcional antes de «Proponer con Claude» (hasta 2000 caracteres) que se suma al texto que lee Claude. *Listo:* se le dice «usa Dockerfile.prod, puerto 8080» y la propuesta lo respeta; se puede ajustar el texto y proponer de nuevo.
 - [ ] **F24-04 Prueba real** de las tres cosas con tu Coolify (junto con F20-04).
+
+## Fase 25: descargar archivos del proyecto
+
+Objetivo: desde la pestaña Archivos, bajar un archivo tal cual está en el servidor. Pedido por el usuario; por ahora solo archivos, no carpetas.
+
+- [x] **F25-01 Servidor.** `GET /api/projects/:id/files/download?path=` entrega el archivo en flujo, como adjunto. *Listo:* un binario de varios megabytes llega byte por byte igual; `.git`, `..`, enlaces que salen del proyecto y otros proyectos siguen rechazados.
+  - *Notas:* reusa `openInProject` (las comprobaciones de la lectura) y acota el flujo al tamaño anunciado, aunque el archivo crezca mientras se envía. Siempre `application/octet-stream` + `attachment` (nunca se sirve un archivo del proyecto como página de la app). El nombre va en ASCII y codificado (RFC 6266), y no puede inyectar encabezados. Sin tope de tamaño. El service worker no toca `/api/`, así que no interfiere.
+- [x] **F25-02 PWA.** Un botón con una flecha al final de la fila de cada archivo, y otro en la cabecera del archivo abierto. *Listo:* se baja el archivo desde la lista sin abrirlo.
+  - *Notas:* es un enlace `<a download>`, no un `fetch`: el navegador guarda el archivo a medida que llega, sin cargarlo entero en memoria, con la sesión que ya tiene. No se vio en el navegador. Las carpetas (descargarlas en `.zip`) quedan para después.

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { FileEntry, ProjectDto } from '@devpod/shared';
-import { useFolder } from '../hooks/useFiles.js';
+import { downloadUrl, useFolder } from '../hooks/useFiles.js';
 import { onDiff } from '../projectEvents.js';
 import type { Route } from '../route.js';
 import { EmptyState } from './EmptyState.js';
@@ -204,32 +204,46 @@ function Entry({ entry, ...props }: TreeProps & { entry: FileEntry }) {
   const isOpen = entry.type === 'dir' && props.open.has(path);
   return (
     <li>
-      <button
-        type="button"
-        disabled={entry.type === 'blocked'}
-        onClick={() => (entry.type === 'dir' ? props.onToggle(path) : props.onSelect(path))}
-        {...(entry.type === 'dir' ? { 'aria-expanded': isOpen } : {})}
-        aria-current={selected === path ? 'true' : undefined}
-        title={
-          entry.type === 'blocked' ? 'Es un enlace fuera del proyecto o no se puede leer' : path
-        }
-        style={indent(depth)}
-        className="flex min-h-10 w-full items-center gap-1.5 pr-3 text-left text-sm text-zinc-300 hover:bg-zinc-900 disabled:text-zinc-600 aria-[current=true]:bg-zinc-800 aria-[current=true]:text-zinc-100 lg:min-h-7 lg:text-[0.8125rem]"
-      >
-        {entry.type === 'dir' ? (
+      <div className="flex items-center">
+        <button
+          type="button"
+          disabled={entry.type === 'blocked'}
+          onClick={() => (entry.type === 'dir' ? props.onToggle(path) : props.onSelect(path))}
+          {...(entry.type === 'dir' ? { 'aria-expanded': isOpen } : {})}
+          aria-current={selected === path ? 'true' : undefined}
+          title={
+            entry.type === 'blocked' ? 'Es un enlace fuera del proyecto o no se puede leer' : path
+          }
+          style={indent(depth)}
+          className="flex min-h-10 min-w-0 flex-1 items-center gap-1.5 pr-3 text-left text-sm text-zinc-300 hover:bg-zinc-900 disabled:text-zinc-600 aria-[current=true]:bg-zinc-800 aria-[current=true]:text-zinc-100 lg:min-h-7 lg:text-[0.8125rem]"
+        >
+          {entry.type === 'dir' ? (
+            <Icon
+              name="chevron"
+              className={`size-3.5 shrink-0 text-zinc-500 ${isOpen ? '' : '-rotate-90'}`}
+            />
+          ) : (
+            <span className="w-3.5 shrink-0" />
+          )}
           <Icon
-            name="chevron"
-            className={`size-3.5 shrink-0 text-zinc-500 ${isOpen ? '' : '-rotate-90'}`}
+            name={entry.type === 'dir' ? 'folder' : 'file'}
+            className={`size-4 shrink-0 ${entry.type === 'dir' ? 'text-sky-400/80' : 'text-zinc-500'}`}
           />
-        ) : (
-          <span className="w-3.5 shrink-0" />
+          <span className="truncate">{entry.name}</span>
+        </button>
+        {/* Only a file: a folder is not downloaded (yet). */}
+        {entry.type === 'file' && (
+          <a
+            href={downloadUrl(props.projectId, path)}
+            download={entry.name}
+            aria-label={`Descargar ${entry.name}`}
+            title="Descargar"
+            className="mr-1 grid size-9 shrink-0 place-items-center rounded-lg text-zinc-500 hover:bg-zinc-800 hover:text-zinc-100 lg:size-7"
+          >
+            <Icon name="download" className="size-4" />
+          </a>
         )}
-        <Icon
-          name={entry.type === 'dir' ? 'folder' : 'file'}
-          className={`size-4 shrink-0 ${entry.type === 'dir' ? 'text-sky-400/80' : 'text-zinc-500'}`}
-        />
-        <span className="truncate">{entry.name}</span>
-      </button>
+      </div>
       {isOpen && <Folder {...props} depth={depth + 1} />}
     </li>
   );

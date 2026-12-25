@@ -11,7 +11,7 @@ import {
   separatorOf,
   type Preview,
 } from '../files/kinds.js';
-import { useFile } from '../hooks/useFiles.js';
+import { downloadUrl, useFile } from '../hooks/useFiles.js';
 import { routeHash } from '../route.js';
 import { EmptyState } from './EmptyState.js';
 import { Icon } from './Icon.js';
@@ -207,6 +207,18 @@ export function FileView({
           <span className="shrink-0 text-xs text-zinc-500 tabular-nums">
             {formatSize(file.size)}
           </span>
+        )}
+        {/* The file as it is: also when only part of it is shown, or it has no preview. */}
+        {file && (
+          <a
+            href={downloadUrl(projectId, path)}
+            download={fileName(path)}
+            aria-label={`Descargar ${fileName(path)}`}
+            title="Descargar"
+            className="grid size-8 shrink-0 place-items-center rounded-lg text-zinc-400 ring-1 ring-zinc-800 hover:text-zinc-100"
+          >
+            <Icon name="download" className="size-4" />
+          </a>
         )}
         {preview && (
           <button

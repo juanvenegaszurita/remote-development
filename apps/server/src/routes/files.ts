@@ -22,10 +22,24 @@ function sendFilesError(reply: FastifyReply, error: unknown): FastifyReply {
   throw error;
 }
 
+/**
+ * Content-Disposition of a download: the name as an attachment, with an ASCII fallback and the
+ * real name encoded (RFC 6266), so a name with quotes, accents or line breaks cannot change the
+ * header.
+ */
+export function attachment(name: string): string {
+  const ascii = name.replace(/[^\x20-\x7e]|["\\%;]/g, '_');
+  const encoded = encodeURIComponent(name).replace(
+    /['()*]/g,
+    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`;
+}
+
 const folderQuery = z.object({ path: z.string().max(4096).default('') });
 const fileQuery = z.object({ path: z.string().min(1).max(4096) });
 
-/** The project's files, read only (F14). */
+/** The project's files, read only (F14), and the download of one file (F25). */
 export function registerFileRoutes(app: FastifyInstance, files: ProjectFiles): void {
   app.get<{ Params: { id: string } }>('/api/projects/:id/files', async (request, reply) => {
     const query = folderQuery.safeParse(request.query);
@@ -38,6 +52,33 @@ export function registerFileRoutes(app: FastifyInstance, files: ProjectFiles): v
       return sendFilesError(reply, error);
     }
   });
+
+  /**
+   * One file, as it is, to save it (F25). Always `application/octet-stream` as an attachment: a
+   * file of the project is never served as a page of this app, whatever its extension says.
+   */
+  app.get<{ Params: { id: string } }>(
+    '/api/projects/:id/files/download',
+    async (request, reply) => {
+      const query = fileQuery.safeParse(request.query);
+      if (!query.success) {
+        return reply
+          .code(400)
+          .send({ error: 'invalid_path', message: 'Falta la ruta del archivo.' });
+      }
+      try {
+        const file = await files.download(request.params.id, query.data.path);
+        return reply
+          .header('content-type', 'application/octet-stream')
+          .header('content-length', file.size)
+          .header('content-disposition', attachment(file.name))
+          .header('cache-control', 'private, no-store')
+          .send(file.stream);
+      } catch (error) {
+        return sendFilesError(reply, error);
+      }
+    },
+  );
 
   app.get<{ Params: { id: string } }>('/api/projects/:id/files/content', async (request, reply) => {
     const query = fileQuery.safeParse(request.query);

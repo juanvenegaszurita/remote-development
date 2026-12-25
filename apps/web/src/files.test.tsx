@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { FileContent, FileEntry, ProjectDto } from '@devpod/shared';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FilesPanel, filesRoute, resetFiles } from './components/FilesPanel.js';
 import { highlightLines } from './files/highlight.js';
+import { downloadUrl } from './hooks/useFiles.js';
 import { languageOf, parseTable, resolveLink, separatorOf } from './files/kinds.js';
 import { notifyDiff } from './projectEvents.js';
 import type { Route } from './route.js';
@@ -192,5 +193,57 @@ describe('file kinds', () => {
     for (const href of ['#x', 'https://x.dev', 'mailto:a@b.c', '//x.dev/a', '../../fuera', '%E0']) {
       expect(resolveLink('docs/b.md', href), href).toBeNull();
     }
+  });
+});
+
+describe('downloading a file (F25)', () => {
+  it('builds the address with the path encoded', () => {
+    expect(downloadUrl('p 1', 'docs/guía y más.md')).toBe(
+      '/api/projects/p%201/files/download?path=docs%2Fgu%C3%ADa%20y%20m%C3%A1s.md',
+    );
+  });
+
+  it('every file of the tree has a download link at the end of its row, and folders do not', async () => {
+    render(<Panel />);
+    await screen.findByRole('button', { name: 'a.ts' });
+    const link = screen.getByRole('link', { name: 'Descargar a.ts' }) as HTMLAnchorElement;
+    expect(link.getAttribute('href')).toBe('/api/projects/p1/files/download?path=a.ts');
+    expect(link.getAttribute('download')).toBe('a.ts');
+    // The link sits in the same row as the file, after its button.
+    const row = screen.getByRole('button', { name: 'a.ts' }).parentElement;
+    expect(row?.lastElementChild).toBe(link);
+    // A folder and a blocked link have none.
+    expect(screen.queryByRole('link', { name: /Descargar docs/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Descargar fuera/ })).toBeNull();
+    expect(screen.getAllByRole('link', { name: /Descargar/ })).toHaveLength(1);
+  });
+
+  it('a file inside a folder is downloaded by its full path, and the link does not open it', async () => {
+    render(<Panel />);
+    fireEvent.click(await screen.findByRole('button', { name: 'docs' }));
+    await screen.findByRole('button', { name: 'guia.md' });
+    const link = screen.getByRole('link', { name: 'Descargar guia.md' }) as HTMLAnchorElement;
+    expect(link.getAttribute('href')).toBe('/api/projects/p1/files/download?path=docs%2Fguia.md');
+    expect(link.getAttribute('download')).toBe('guia.md');
+    // Pressing it reads nothing: the file is not opened in the viewer.
+    const before = asked.length;
+    fireEvent.click(link);
+    expect(asked.length).toBe(before);
+    expect(screen.queryByRole('region', { name: 'Archivo docs/guia.md' })).toBeNull();
+  });
+
+  it('the open file has its own download button, with its name', async () => {
+    render(<Panel file="a.ts" />);
+    const view = await screen.findByRole('region', { name: 'Archivo a.ts' });
+    const link = await within(view).findByRole('link', { name: 'Descargar a.ts' });
+    // The tree has its own link for the same file: two ways to the same download.
+    expect(screen.getAllByRole('link', { name: 'Descargar a.ts' })).toHaveLength(2);
+    expect(link.getAttribute('href')).toBe('/api/projects/p1/files/download?path=a.ts');
+  });
+
+  it('there is no download button for a file that could not be opened', async () => {
+    render(<Panel file="nada.ts" />);
+    await screen.findByText('No se pudo abrir el archivo');
+    expect(screen.queryByRole('link', { name: 'Descargar nada.ts' })).toBeNull();
   });
 });

@@ -57,3 +57,5 @@ Si alguien subió commits a la rama de preview fuera de DevPod, **Publicar** se 
 ## Explorador de archivos
 
 La pestaña **Archivos** muestra el árbol del proyecto y deja leer cualquier archivo (también ve lo que Claude acaba de crear). Es de solo lectura, no sigue enlaces fuera del proyecto y nunca muestra la carpeta `.git`.
+
+**Descargar un archivo:** cada archivo de la lista tiene, al final de su fila y a la derecha, un botón con una flecha hacia abajo (**Descargar**). Baja el archivo **tal cual está en el servidor**, con su nombre, sin importar su tamaño ni su tipo (también imágenes, binarios y archivos que la vista previa recorta o no puede mostrar). El archivo abierto tiene el mismo botón en su cabecera. Por ahora solo se descargan archivos, no carpetas; las carpetas no tienen el botón. El navegador lo guarda como cualquier descarga (en el celular, en Descargas o en la app Archivos).

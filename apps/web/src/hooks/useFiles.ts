@@ -34,6 +34,13 @@ function useLoaded<T>(url: string, schema: z.ZodType<T>, version: number): Loade
 
 const filesUrl = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/files`;
 
+/**
+ * Where a file of the project is downloaded from (F25). It is a link, not a fetch: the browser
+ * saves the file as it arrives, however big it is, with the session it already has.
+ */
+export const downloadUrl = (projectId: string, path: string): string =>
+  `${filesUrl(projectId)}/download?path=${encodeURIComponent(path)}`;
+
 export const useFolder = (
   projectId: string,
   path: string,

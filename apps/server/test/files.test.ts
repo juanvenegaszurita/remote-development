@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,6 +9,7 @@ import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { openDatabase } from '../src/db/index.js';
+import { attachment } from '../src/routes/files.js';
 import { createProjectFiles } from '../src/projects/files.js';
 import { createProjectPaths } from '../src/projects/paths.js';
 import { openAccess } from './helpers/auth.js';
@@ -172,5 +174,119 @@ describe('GET /api/projects/:id/files/content', () => {
     expect((await read('nope.ts')).statusCode).toBe(404);
     expect((await read('README.md/x')).statusCode).toBe(404);
     expect((await read('')).statusCode).toBe(400);
+  });
+});
+
+describe('GET /api/projects/:id/files/download (F25)', () => {
+  const download = (path: string | undefined, id = 'p1') =>
+    app.inject({
+      method: 'GET',
+      url: `/api/projects/${id}/files/download`,
+      ...(path === undefined ? {} : { query: { path } }),
+    });
+
+  it('hands over the file as it is, as an attachment that is never shown as a page', async () => {
+    const res = await download('README.md');
+    expect(res.statusCode).toBe(200);
+    expect(res.rawPayload.toString('utf8')).toBe('# Hola ñandú\n');
+    expect(res.headers['content-type']).toBe('application/octet-stream');
+    expect(res.headers['content-length']).toBe(String(Buffer.byteLength('# Hola ñandú\n')));
+    expect(res.headers['content-disposition']).toBe(
+      `attachment; filename="README.md"; filename*=UTF-8''README.md`,
+    );
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+    expect(res.headers['cache-control']).toBe('private, no-store');
+    // A file in a folder is named by its own name, not its path.
+    const nested = await download('src/index.ts');
+    expect(nested.rawPayload.toString()).toBe('x');
+    expect(nested.headers['content-disposition']).toContain('filename="index.ts"');
+  });
+
+  it('gives back every byte of a binary file, and of one far bigger than the explorer shows', async () => {
+    const everyByte = Buffer.from(Array.from({ length: 256 }, (_, i) => i));
+    writeFileSync(join(demo, 'bytes.bin'), everyByte);
+    const small = await download('bytes.bin');
+    expect(Buffer.compare(small.rawPayload, everyByte)).toBe(0);
+
+    // Several megabytes: past the limits of the viewer (512 KB of text, 5 MB of image).
+    const big = randomBytes(6 * 1024 * 1024 + 123);
+    writeFileSync(join(demo, 'big.bin'), big);
+    const res = await download('big.bin');
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-length']).toBe(String(big.length));
+    expect(res.rawPayload.length).toBe(big.length);
+    expect(createHash('sha256').update(res.rawPayload).digest('hex')).toBe(
+      createHash('sha256').update(big).digest('hex'),
+    );
+  });
+
+  it('an empty file is an empty download', async () => {
+    const res = await download('a10.ts');
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-length']).toBe('0');
+    expect(res.rawPayload.length).toBe(0);
+  });
+
+  it('keeps a name with quotes, accents or semicolons from changing the header', async () => {
+    const name = 'a "b";%é.txt';
+    writeFileSync(join(demo, name), 'ok');
+    const res = await download(name);
+    expect(res.statusCode).toBe(200);
+    expect(res.rawPayload.toString()).toBe('ok');
+    const header = String(res.headers['content-disposition']);
+    expect(header).toBe(
+      `attachment; filename="a _b____.txt"; filename*=UTF-8''a%20%22b%22%3B%25%C3%A9.txt`,
+    );
+    // The same function, with what a header must never carry.
+    expect(attachment('x\r\nSet-Cookie: a=b.txt')).not.toMatch(/[\r\n]/);
+    expect(attachment("it's (1) *.txt")).toContain("filename*=UTF-8''it%27s%20%281%29%20%2A.txt");
+  });
+
+  it('says the file is gone or is not a file, and has nothing to say about a bad path', async () => {
+    expect((await download('nope.ts')).statusCode).toBe(404);
+    expect((await download('nope.ts')).json()).toMatchObject({ error: 'file_not_found' });
+    expect((await download('src')).json()).toMatchObject({ error: 'not_a_file' });
+    expect((await download('README.md/x')).statusCode).toBe(404);
+    expect((await download(undefined)).statusCode).toBe(400);
+    expect((await download('')).statusCode).toBe(400);
+  });
+
+  it('never goes out of the project, into .git, or through a link that leaves it', async () => {
+    symlinkSync(join(base, 'secret.txt'), join(demo, 'out'));
+    symlinkSync('.git', join(demo, 'repo'));
+    symlinkSync('/proc/self', join(demo, 'proc'));
+    execFileSync('mkfifo', [join(demo, 'pipe')]);
+    for (const path of [
+      '../other/a.txt',
+      '/etc/passwd',
+      'src/../../other/a.txt',
+      '../secret.txt',
+      '.git/config',
+      './.git/config',
+      'out',
+      'repo/config',
+      'proc/environ',
+      'a\0b',
+    ]) {
+      const res = await download(path);
+      expect(res.statusCode, path).toBe(400);
+      expect(res.body, path).not.toContain('TOP-SECRET');
+      expect(res.headers['content-disposition'], path).toBeUndefined();
+    }
+    // A pipe is not a file: it is refused, and does not hang.
+    expect((await download('pipe')).json()).toMatchObject({ error: 'not_a_file' });
+  });
+
+  it('is only for a project that is ready', async () => {
+    expect((await download('a.txt', 'p2')).statusCode).toBe(409);
+    expect((await download('a.txt', 'p3')).statusCode).toBe(404);
+    expect((await download('a.txt', 'nope')).statusCode).toBe(404);
+  });
+
+  it('leaves the file free to be deleted once it was sent', async () => {
+    writeFileSync(join(demo, 'temp.bin'), randomBytes(1024));
+    expect((await download('temp.bin')).statusCode).toBe(200);
+    rmSync(join(demo, 'temp.bin'));
+    expect((await download('temp.bin')).statusCode).toBe(404);
   });
 });

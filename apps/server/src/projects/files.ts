@@ -1,6 +1,7 @@
 import type { Dirent } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
-import { extname, join } from 'node:path';
+import { Readable } from 'node:stream';
+import { basename, extname, join } from 'node:path';
 import type { Database } from 'better-sqlite3';
 import {
   FILE_IMAGE_LIMIT,
@@ -23,10 +24,23 @@ export class FilesError extends Error {
   }
 }
 
+/** A file to hand over whole (F25): its name, its size and its bytes as a stream. */
+export interface FileDownload {
+  name: string;
+  size: number;
+  stream: Readable;
+}
+
 /** Reads the project's files for the explorer (F14). It never writes and never runs git. */
 export interface ProjectFiles {
   list(projectId: string, path: string): Promise<FolderListing>;
   read(projectId: string, path: string): Promise<FileContent>;
+  /**
+   * Opens one file to download it, as it is (F25). It goes through the same checks as `read`:
+   * only inside the project, never `.git`, no link that leaves the folder. The stream closes the
+   * file when it ends or is cut.
+   */
+  download(projectId: string, path: string): Promise<FileDownload>;
 }
 
 const IMAGES: Readonly<Record<string, ImageMediaType>> = {
@@ -119,6 +133,36 @@ export function createProjectFiles(deps: { db: Database; paths: ProjectPaths }):
         return { path, entries, truncated: found.length > kept.length };
       } catch (error) {
         if (errnoOf(error) === 'ENOTDIR') throw new FilesError('not_a_folder');
+        throw translate(error);
+      }
+    },
+
+    async download(projectId, requested) {
+      const slug = slugOf(projectId);
+      const path = normalize(requested);
+      try {
+        const file = await paths.openInProject(slug, path);
+        try {
+          const info = await file.stat();
+          if (!info.isFile()) throw new FilesError('not_a_file');
+          const { size } = info;
+          if (size === 0) {
+            await file.close();
+            return { name: basename(path), size, stream: Readable.from([]) };
+          }
+          // Bounded to the size that was announced, even if the file grows meanwhile; the
+          // stream owns the file from here and closes it when it ends or is destroyed.
+          return {
+            name: basename(path),
+            size,
+            stream: file.createReadStream({ start: 0, end: size - 1, autoClose: true }),
+          };
+        } catch (error) {
+          await file.close().catch(() => undefined);
+          throw error;
+        }
+      } catch (error) {
+        if (errnoOf(error) === 'ENOTDIR') throw new FilesError('file_not_found');
         throw translate(error);
       }
     },
