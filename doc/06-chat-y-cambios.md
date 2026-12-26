@@ -16,6 +16,7 @@ En el escritorio puedes minimizar, maximizar y cambiar el ancho de las columnas;
 
 Escribe lo que necesitas y envía. Claude lee el código, edita archivos y corre comandos **dentro de la carpeta del proyecto**. Verás en el chat lo que va haciendo: sus respuestas, las herramientas que usa (con su resultado) y, si probó tu app en el navegador, las capturas.
 
+- **Dictado por voz:** el botón del **micrófono**, junto a Enviar, escucha lo que dices en español. Las palabras aparecen en el cuadro mientras hablas y, **cuando dejas de hablar, el mensaje se envía solo**. Toca el micrófono otra vez mientras escucha para **cancelar**: no se envía y el texto queda en el cuadro para que lo corrijas. Si ya tenías algo escrito, lo dicho se agrega después. La primera vez el navegador pide permiso para usar el micrófono. El audio lo procesa el servicio de voz de tu navegador (Google en Chrome, Apple en Safari); DevPod solo recibe el texto. En navegadores sin reconocimiento de voz (como Firefox) el botón no aparece.
 - **Detener** corta el turno que está en curso.
 - **Un turno a la vez por proyecto.** Si mandas otro mensaje mientras Claude trabaja (o desde otro chat del mismo proyecto), espera su turno. Proyectos distintos trabajan en paralelo.
 - **Varias conversaciones por proyecto:** el selector de la cabecera del chat cambia de conversación, crea una nueva, la renombra o la borra. Cada una tiene su propia memoria de Claude; todas trabajan sobre los mismos archivos.

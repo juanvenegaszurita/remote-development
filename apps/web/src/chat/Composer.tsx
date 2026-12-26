@@ -1,6 +1,7 @@
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { MAX_USER_MESSAGE_LENGTH } from '@devpod/shared';
 import { Icon } from '../components/Icon.js';
+import { useDictation } from '../hooks/useDictation.js';
 import { useMediaQuery } from '../hooks/useMediaQuery.js';
 
 export function Composer(props: {
@@ -14,6 +15,34 @@ export function Composer(props: {
   // On touch screens Enter is a new line; with a keyboard, Enter sends and Shift+Enter breaks.
   const touch = useMediaQuery('(pointer: coarse)');
   const empty = text.trim() === '';
+  // What was in the box before dictating: the spoken words go after it.
+  const before = useRef('');
+  const withSpoken = (spoken: string) =>
+    `${before.current}${before.current === '' || spoken === '' ? '' : ' '}${spoken}`.slice(
+      0,
+      MAX_USER_MESSAGE_LENGTH,
+    );
+  const dictation = useDictation({
+    onText: (spoken) => {
+      setText(withSpoken(spoken));
+      requestAnimationFrame(grow);
+    },
+    // Stopped talking: it goes out by itself. If the chat cannot take it now, it stays in the box.
+    onDone: (spoken) => {
+      if (props.disabled) return;
+      props.onSend(withSpoken(spoken));
+      setText('');
+      requestAnimationFrame(grow);
+    },
+  });
+  const toggleDictation = () => {
+    if (dictation.listening) {
+      dictation.stop(true);
+      return;
+    }
+    before.current = text.trim();
+    dictation.start();
+  };
 
   const grow = () => {
     const el = area.current;
@@ -58,10 +87,41 @@ export function Composer(props: {
           }}
           onKeyDown={onKeyDown}
           enterKeyHint={touch ? 'enter' : 'send'}
-          placeholder={props.running ? 'Escribe otro mensaje…' : 'Escribe un mensaje…'}
+          placeholder={
+            dictation.listening
+              ? 'Escuchando…'
+              : props.running
+                ? 'Escribe otro mensaje…'
+                : 'Escribe un mensaje…'
+          }
           aria-label="Mensaje para Claude"
           className="max-h-[200px] min-h-10 flex-1 resize-none bg-transparent px-2 py-2 text-base text-zinc-100 placeholder:text-zinc-500 focus:outline-none lg:text-sm"
         />
+        {dictation.supported && (
+          <button
+            type="button"
+            onClick={toggleDictation}
+            disabled={props.disabled && !dictation.listening}
+            aria-pressed={dictation.listening}
+            aria-label={
+              dictation.listening
+                ? 'Escuchando: toca para cancelar el dictado'
+                : 'Dictar por voz (se envía al dejar de hablar)'
+            }
+            title={
+              dictation.listening
+                ? 'Toca para cancelar'
+                : 'Dictar por voz. El audio lo procesa el servicio de voz de tu navegador.'
+            }
+            className={`grid size-10 shrink-0 place-items-center rounded-xl ring-1 disabled:opacity-40 ${
+              dictation.listening
+                ? 'animate-pulse bg-red-500/20 text-red-200 ring-red-500/50'
+                : 'text-zinc-300 ring-zinc-700 hover:text-zinc-100'
+            }`}
+          >
+            <Icon name="mic" className="size-5" />
+          </button>
+        )}
         {showStop ? (
           <button
             type="button"
@@ -83,6 +143,17 @@ export function Composer(props: {
           </button>
         )}
       </div>
+      <p
+        aria-live="polite"
+        role={dictation.error ? 'alert' : 'status'}
+        className="px-2 pt-1 text-xs"
+      >
+        {dictation.listening ? (
+          <span className="text-red-300">Escuchando… se envía al dejar de hablar.</span>
+        ) : (
+          dictation.error && <span className="text-amber-300">{dictation.error}</span>
+        )}
+      </p>
     </form>
   );
 }

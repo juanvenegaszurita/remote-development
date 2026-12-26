@@ -20,6 +20,17 @@ Los mensajes están como los ves en la app. Si no encuentras el tuyo, mira el te
 | La descarga falla o se baja un archivo con el mensaje de error | El archivo ya no está en el proyecto (lo borró o movió Claude), o el proyecto no está listo. Actualiza la lista de archivos |
 | No aparece el botón de descarga en una fila | Es una carpeta o un enlace que sale del proyecto: solo se descargan archivos del proyecto |
 
+## Dictado por voz
+
+| Qué ves | Qué hacer |
+| --- | --- |
+| No aparece el botón del micrófono | Tu navegador no tiene reconocimiento de voz (Firefox no lo tiene). Usa Chrome o Safari. En un iPhone, si instalaste la app en la pantalla de inicio y no sale, ábrela desde Safari |
+| «El navegador no dejó usar el micrófono. Permítelo en los ajustes del sitio.» | Entra a los ajustes del sitio en tu navegador, permite el micrófono y recarga la página |
+| «No se oyó nada. Inténtalo de nuevo.» | No se detectó voz. Acerca el micrófono, habla un poco más fuerte y toca el micrófono otra vez |
+| «No hay conexión con el servicio de voz del navegador.» | El dictado necesita internet, porque el navegador manda el audio a su servicio de voz |
+| Se envió antes de terminar mi frase | El navegador cierra la frase cuando haces una pausa larga (cerca de 2 segundos). Habla sin pausas largas, o toca el micrófono para cancelar y corrige antes de enviar |
+| Entendió mal lo que dije | Toca el micrófono mientras habla para cancelar: el texto queda en el cuadro y puedes corregirlo antes de enviar |
+
 ## Editar archivos
 
 | Qué ves | Qué hacer |
