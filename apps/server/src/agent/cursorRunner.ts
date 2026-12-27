@@ -157,7 +157,21 @@ export interface CursorRunnerOptions {
   stopGraceMs?: number;
   killGraceMs?: number;
   maxTurnMs?: number;
+  /** No output at all for this long: the CLI is stuck, and the turn is cut. */
+  idleMs?: number;
+  /**
+   * A to-do list tool (`updateTodos`) that has not finished after this long, with nothing else
+   * said: it is bookkeeping and answers at once, so the CLI is stuck on it.
+   */
+  todoStallMs?: number;
+  /** After the result the process has this long to exit by itself before it is closed. */
+  afterResultMs?: number;
+  /** How often the watchdog looks. */
+  checkMs?: number;
 }
+
+/** Bookkeeping tools of the CLI: they never take long, so a pending one is a stuck CLI. */
+const TODO_TOOL = /todo/i;
 
 const failedHandle = (error: string): TurnHandle => ({
   done: Promise.resolve({
@@ -180,6 +194,10 @@ export function createCursorRunner(options: CursorRunnerOptions = {}): Runner {
     stopGraceMs = 10_000,
     killGraceMs = 5_000,
     maxTurnMs = 30 * 60_000,
+    idleMs = 10 * 60_000,
+    todoStallMs = 45_000,
+    afterResultMs = 5_000,
+    checkMs = 5_000,
   } = options;
   const [file, ...prefix] = command;
   if (!file) throw new Error('cursor command is empty');
@@ -238,6 +256,12 @@ export function createCursorRunner(options: CursorRunnerOptions = {}): Runner {
       const lines = new LineBuffer();
       let stderr = '';
       let stopRequested = false;
+      // Why the turn was cut, if it was: the person, the result already in, or a stuck CLI.
+      let cutBy: 'user' | 'result' | 'stalled' | 'max' | null = null;
+      let stalledBecause: string | undefined;
+      let lastOutputAt = Date.now();
+      /** Tools that started and have not finished: by id, with their name and when. */
+      const pending = new Map<string, { name: string; since: number }>();
       let claudeSessionId: string | null = null;
       let result: TurnOutcome['result'] = null;
       const timers: NodeJS.Timeout[] = [];
@@ -250,9 +274,10 @@ export function createCursorRunner(options: CursorRunnerOptions = {}): Runner {
           child.kill(signal);
         }
       };
-      const stop = (): void => {
+      const stop = (reason: NonNullable<typeof cutBy> = 'user'): void => {
         if (stopRequested) return;
         stopRequested = true;
+        cutBy = reason;
         signalGroup('SIGINT');
         timers.push(
           setTimeout(() => signalGroup('SIGTERM'), stopGraceMs),
@@ -270,15 +295,45 @@ export function createCursorRunner(options: CursorRunnerOptions = {}): Runner {
             if (isClaudeSessionId(event.claudeSessionId)) claudeSessionId = event.claudeSessionId;
             result = event;
           }
+          if (event.type === 'tool_use') {
+            pending.set(event.toolUseId, { name: event.name, since: Date.now() });
+          }
+          if (event.type === 'tool_result') pending.delete(event.toolUseId);
+          if (event.type === 'turn_result') {
+            // The answer is in. If the CLI does not exit by itself it is closed, or the chat
+            // (and the whole project) would wait for a process that has nothing left to do.
+            timers.push(setTimeout(() => stop('result'), afterResultMs));
+          }
           onEvent(event as StreamEvent);
         }
       };
 
-      child.stdout?.on('data', (chunk: Buffer) => lines.push(chunk).forEach(emit));
+      child.stdout?.on('data', (chunk: Buffer) => {
+        lastOutputAt = Date.now();
+        lines.push(chunk).forEach(emit);
+      });
       child.stderr?.on('data', (chunk: Buffer) => {
         stderr = (stderr + chunk.toString('utf8')).slice(-STDERR_LIMIT);
       });
-      timers.push(setTimeout(stop, maxTurnMs));
+      timers.push(setTimeout(() => stop('max'), maxTurnMs));
+      // A CLI that says nothing, or that stops on a to-do list, would hold the turn (and with
+      // it the project's queue) until `maxTurnMs`.
+      const watchdog = setInterval(() => {
+        if (stopRequested) return;
+        const now = Date.now();
+        const quiet = now - lastOutputAt;
+        const todo = [...pending.values()].find(
+          (tool) => TODO_TOOL.test(tool.name) && now - tool.since > todoStallMs,
+        );
+        if (todo && quiet > todoStallMs) {
+          stalledBecause = `Cursor se quedó esperando en la herramienta ${todo.name} (su lista de tareas) y no siguió. Escribe «continúa» para retomar la conversación.`;
+          stop('stalled');
+        } else if (quiet > idleMs) {
+          stalledBecause = `Cursor dejó de responder (${Math.round(idleMs / 60_000)} minutos sin actividad). Escribe «continúa» para retomar la conversación.`;
+          stop('stalled');
+        }
+      }, checkMs);
+      watchdog.unref();
 
       const done = new Promise<TurnOutcome>((resolve) => {
         let spawnError: string | undefined;
@@ -287,16 +342,22 @@ export function createCursorRunner(options: CursorRunnerOptions = {}): Runner {
         });
         child.on('exit', () => reapGroup(child.pid, killGraceMs));
         child.on('close', (exitCode, signal) => {
+          clearInterval(watchdog);
           for (const timer of timers) clearTimeout(timer);
           lines.flush().forEach(emit);
           const sandboxBroken = sandboxed && result === null && SANDBOX_BROKEN.test(stderr);
           const status: TurnOutcome['status'] = sandboxBroken
             ? 'sandbox_unavailable'
-            : stopRequested
-              ? 'stopped'
-              : exitCode === 0 && result !== null && !spawnError
+            : cutBy === 'stalled'
+              ? 'failed'
+              : // The answer arrived and we only closed the process that did not leave.
+                cutBy === 'result' && result !== null
                 ? 'completed'
-                : 'failed';
+                : stopRequested
+                  ? 'stopped'
+                  : exitCode === 0 && result !== null && !spawnError
+                    ? 'completed'
+                    : 'failed';
           resolve({
             status,
             exitCode,
@@ -306,11 +367,12 @@ export function createCursorRunner(options: CursorRunnerOptions = {}): Runner {
             stderr: redact(stderr, apiKey ? [apiKey] : []),
             warnings: parser.warnings,
             ...(spawnError ? { error: spawnError } : {}),
+            ...(cutBy === 'stalled' && stalledBecause ? { error: stalledBecause } : {}),
           });
         });
       });
 
-      return { done, stop };
+      return { done, stop: () => stop('user') };
     },
   };
 }

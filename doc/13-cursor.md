@@ -58,4 +58,7 @@ Claude trae su propio aislamiento; Cursor no, así que DevPod lo ejecuta **dentr
 | «Cursor no está disponible en este pod» | El servidor no lo tiene configurado; revisa los logs y el volumen |
 | «Esa conversación empezó una nueva» | Cursor no encontró el chat anterior (por ejemplo, se perdió el volumen). Es lo esperado: sigue en uno nuevo |
 | El turno termina con «Sandbox no disponible» | El pod no deja a bubblewrap crear su aislamiento ([tema 1](01-instalacion.md)) |
+| El chat se queda «en curso» con la herramienta `UpdateTodos` (su lista de tareas) | La CLI de Cursor se atascó en esa herramienta y no siguió. Desde F31 DevPod lo detecta a los 45 segundos, corta el turno y avisa «Cursor se quedó esperando en la herramienta UpdateTodos…»: escribe **continúa** y sigue la misma conversación. Si se repite siempre, avisa con el mensaje que mostró el turno |
+| El chat se queda «trabajando» aunque Cursor ya respondió | La CLI no se cerró sola. Desde F31 DevPod la cierra 5 segundos después de la respuesta y el turno queda como completado |
+| «Cursor dejó de responder (10 minutos sin actividad)» | La CLI no escribió nada en 10 minutos (red caída, sesión vencida, algo esperando). Escribe **continúa** para retomar; si no, revisa la sesión en la pantalla **Cursor** |
 | Una respuesta se ve rara o incompleta | El formato de Cursor pudo cambiar. Avisa con el mensaje exacto: el servidor ignora lo que no entiende en vez de romper el chat |

@@ -4,6 +4,8 @@
 //   AUTH     exits 1 saying the API key is not valid
 //   NOCHAT   exits 1 saying the chat does not exist
 //   SLEEP    waits until it is stopped
+//   TODOSTALL starts the updateTodos tool and then says nothing more (the CLI is stuck)
+//   HANGEND  plays the normal turn, result included, and then does not exit
 //   BROKEN   prints a line that is not JSON and another of an unknown type, then a result
 //   (else)   plays test/fixtures/cursor-explain-repo.jsonl
 // `fake-cursor-agent.mjs status` says whether CURSOR_API_KEY is "good-key-0123456789".
@@ -40,7 +42,31 @@ if (prompt.includes('NOCHAT')) {
   console.error('Error: chat not found');
   process.exit(1);
 }
-if (prompt.includes('SLEEP')) {
+const init = JSON.stringify({
+  type: 'system',
+  subtype: 'init',
+  session_id: SESSION,
+  model: 'auto',
+  cwd: '/x',
+});
+if (prompt.includes('TODOSTALL')) {
+  console.log(init);
+  console.log(
+    JSON.stringify({
+      type: 'tool_call',
+      subtype: 'started',
+      call_id: 'todo-1',
+      tool_call: {
+        updateTodosToolCall: { args: { todos: [{ id: '1', content: 'x', status: 'pending' }] } },
+      },
+    }),
+  );
+  setInterval(() => undefined, 1000);
+} else if (prompt.includes('HANGEND')) {
+  const normal = new URL('../fixtures/cursor-explain-repo.jsonl', import.meta.url);
+  for (const line of readFileSync(normal, 'utf8').split('\n')) if (line) console.log(line);
+  setInterval(() => undefined, 1000);
+} else if (prompt.includes('SLEEP')) {
   console.log(
     JSON.stringify({
       type: 'system',
