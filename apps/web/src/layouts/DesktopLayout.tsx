@@ -359,6 +359,7 @@ export function DesktopLayout(props: LayoutProps) {
                 <RightColumn
                   key={project.id}
                   project={project}
+                  isAdmin={props.user.role === 'admin'}
                   route={props.route}
                   navigate={props.navigate}
                   actions={
@@ -391,11 +392,13 @@ function ColumnBody({ hidden, children }: { hidden: boolean; children: ReactNode
 /** Right column: the diff, the files, the Spec-Driven panel or the preview (its tab lives in the URL). */
 function RightColumn({
   project,
+  isAdmin,
   route,
   navigate,
   actions,
 }: {
   project: ProjectDto;
+  isAdmin: boolean;
   route: Route;
   navigate: (route: Route) => void;
   /** Buttons of the column, after the tabs. */
@@ -452,7 +455,7 @@ function RightColumn({
         ) : tab === 'specs' ? (
           <SpecPanel project={project} />
         ) : tab === 'preview' ? (
-          <PreviewPanel project={project} />
+          <PreviewPanel project={project} isAdmin={isAdmin} />
         ) : (
           <ChangesPanel project={project} layout="split" />
         )}

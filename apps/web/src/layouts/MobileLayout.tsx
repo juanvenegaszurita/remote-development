@@ -451,7 +451,7 @@ export function MobileLayout(props: LayoutProps) {
             }
           />
         ) : (
-          <PreviewPanel key={project.id} project={project} />
+          <PreviewPanel key={project.id} project={project} isAdmin={props.user.role === 'admin'} />
         )}
       </main>
 

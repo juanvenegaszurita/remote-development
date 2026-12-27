@@ -4,6 +4,7 @@ export * from './claude.js';
 export * from './coolify.js';
 export * from './deploy.js';
 export * from './events.js';
+export * from './database.js';
 export * from './files.js';
 export * from './github.js';
 export * from './projects.js';

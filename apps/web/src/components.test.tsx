@@ -477,20 +477,31 @@ describe('Preview', () => {
   it('asks again while building and follows deploy_status', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const answers = [deploy('building'), deploy('building')];
-    const fetch = vi.fn(() =>
-      Promise.resolve(new Response(JSON.stringify(answers.shift() ?? deploy('running')))),
+    const fetch = vi.fn((url: string) =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify(
+            url.includes('/deploy')
+              ? (answers.shift() ?? deploy('running'))
+              : { configured: false, config: null },
+          ),
+        ),
+      ),
     );
     vi.stubGlobal('fetch', fetch);
+    // The card also asks for the database and the list of publishes: only the deploy counts here.
+    const deployCalls = () =>
+      fetch.mock.calls.filter(([url]) => String(url).includes('/deploy')).length;
     render(<PreviewPanel project={project} />);
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Construyendo'));
     await vi.advanceTimersByTimeAsync(5_000);
-    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(deployCalls()).toBe(2));
     notifyDeploy('p1', deploy('failed') as never);
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Falló'));
     // Failed is final: no more polling.
-    const calls = fetch.mock.calls.length;
+    const calls = deployCalls();
     await vi.advanceTimersByTimeAsync(15_000);
-    expect(fetch.mock.calls.length).toBe(calls);
+    expect(deployCalls()).toBe(calls);
   });
 
   it('explains a project without Coolify, and the desktop chip links when there is a URL', async () => {

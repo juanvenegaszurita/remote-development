@@ -14,6 +14,8 @@ export function Modal(props: {
   busy?: boolean;
   /** Wider for reading. */
   wide?: boolean;
+  /** Most of the screen: for something to browse. */
+  large?: boolean;
 }) {
   const titleId = useId();
   const panel = useRef<HTMLDivElement>(null);
@@ -51,7 +53,7 @@ export function Modal(props: {
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={`pb-safe flex max-h-full w-full flex-col rounded-2xl bg-zinc-900 ring-1 ring-zinc-700 outline-none ${props.wide ? 'max-w-lg' : 'max-w-md'}`}
+        className={`pb-safe flex max-h-full w-full flex-col rounded-2xl bg-zinc-900 ring-1 ring-zinc-700 outline-none ${props.large ? 'h-[88vh] max-w-5xl' : props.wide ? 'max-w-lg' : 'max-w-md'}`}
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3 px-5 pt-5">
@@ -67,7 +69,9 @@ export function Modal(props: {
             Cerrar
           </button>
         </div>
-        <div className="overflow-y-auto overscroll-contain px-5 pt-3 pb-5">{props.children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-3 pb-5">
+          {props.children}
+        </div>
       </div>
     </div>,
     document.body,

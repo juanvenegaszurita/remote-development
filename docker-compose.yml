@@ -20,6 +20,12 @@ services:
       - claude-home:/home/dev/.claude
       # What Cursor keeps: its chats and settings (F22). Unused without Cursor.
       - cursor-home:/home/dev/.cursor
+    # To browse a project's PostgreSQL from the app (F32), this pod has to be in the Docker
+    # network of that database (see doc/14-base-de-datos.md): either turn on "Connect to
+    # Predefined Network" in Coolify, or add the network of the database here:
+    #   networks: [default, coolify]
+    # together with, at the end of the file:
+    #   networks: { coolify: { external: true } }
     # bubblewrap (Claude Code sandbox) needs user namespaces (blocked by Docker's default seccomp)
     # and mount operations (blocked by the docker-default AppArmor profile on hosts that use it).
     # The app and browser sandboxes (F7) mount their own /proc, which Docker's masked /proc

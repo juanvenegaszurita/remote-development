@@ -208,6 +208,14 @@ export const ROUTE_POLICIES: Readonly<Record<string, RoutePolicy>> = {
   'POST /api/projects/:id/publishes/:publishId/rollback': use('project'),
   'POST /api/projects/:id/publish/suggestion': use('project'),
   'GET /api/projects/:id/deploy': use('project'),
+  // The PostgreSQL of a project (F32). Pointing the server at an address is for admins only.
+  'GET /api/projects/:id/database': use('project'),
+  'PUT /api/projects/:id/database': 'admin',
+  'DELETE /api/projects/:id/database': 'admin',
+  'POST /api/projects/:id/database/test': use('project'),
+  'GET /api/projects/:id/database/tables': use('project'),
+  'GET /api/projects/:id/database/table': use('project'),
+  'POST /api/projects/:id/database/query': use('project'),
 
   'GET /api/projects/:id/sessions': use('project'),
   'POST /api/projects/:id/sessions': use('project'),

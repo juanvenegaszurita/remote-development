@@ -2,6 +2,7 @@ import type { ProjectDto } from '@devpod/shared';
 import { useDeploy } from '../hooks/useDeploy.js';
 import { deployStyles } from './DeployStatus.js';
 import { EmptyState } from './EmptyState.js';
+import { DatabaseCard } from './DatabaseCard.js';
 import { Icon } from './Icon.js';
 import { PublishHistory } from './PublishHistory.js';
 
@@ -21,7 +22,14 @@ function when(iso: string | null): string | null {
 }
 
 /** Deploy status and link of the project's preview app; in a workspace, of each repo's. */
-export function PreviewPanel({ project }: { project: ProjectDto }) {
+export function PreviewPanel({
+  project,
+  isAdmin = false,
+}: {
+  project: ProjectDto;
+  /** Admins connect the project's database (F32). */
+  isAdmin?: boolean;
+}) {
   const several = project.repos.length > 1;
   return (
     <section aria-label="Preview" className="flex h-full min-h-0 flex-col">
@@ -57,7 +65,8 @@ export function PreviewPanel({ project }: { project: ProjectDto }) {
         ) : (
           <DeployCard projectId={project.id} />
         )}
-        <div className="p-4 pt-0">
+        <div className="flex flex-col gap-4 p-4 pt-0">
+          <DatabaseCard projectId={project.id} isAdmin={isAdmin} />
           <PublishHistory projectId={project.id} />
         </div>
       </div>

@@ -21,6 +21,7 @@ Esta guía es para quien **usa** DevPod. Si quieres saber cómo está hecho o qu
 | 11 | [Seguridad](11-seguridad.md) | Qué se guarda, dónde, y qué puede y no puede hacer Claude |
 | 12 | [Problemas comunes](12-problemas-comunes.md) | Mensajes que verás y cómo resolverlos |
 | 13 | [Cursor como segundo proveedor](13-cursor.md) | Usar Cursor además de Claude en una conversación |
+| 14 | [Base de datos del proyecto](14-base-de-datos.md) | Ver las tablas de tu PostgreSQL de Coolify desde la app (solo lectura) |
 
 ## Para empezar rápido
 

@@ -281,6 +281,7 @@ describe('route policies', () => {
       githubTokens: stub,
       deploy: stub,
       rollback: stub,
+      database: stub,
       workflows: stub,
       push: stub,
       claude: stub,

@@ -434,4 +434,25 @@ export const migrations: readonly Migration[] = [
       );
     `,
   },
+  {
+    id: 20,
+    name: 'project_databases',
+    // The PostgreSQL a project can browse from the PWA (F32). One per project. The password is
+    // encrypted with the vault (AAD `database:<project id>`); the rest is not secret.
+    sql: `
+      CREATE TABLE project_databases (
+        project_id        TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+        host              TEXT NOT NULL,
+        port              INTEGER NOT NULL DEFAULT 5432,
+        database          TEXT NOT NULL,
+        username          TEXT NOT NULL,
+        ssl               TEXT NOT NULL DEFAULT 'disable' CHECK (ssl IN ('disable', 'require')),
+        password_ciphertext BLOB,
+        password_iv       BLOB,
+        password_auth_tag BLOB,
+        password_key_version INTEGER,
+        updated_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+    `,
+  },
 ];

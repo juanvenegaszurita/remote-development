@@ -122,6 +122,21 @@ Los mensajes de Cursor (sesión o API key rechazada, no aparece «Nueva conversa
 | «Este repo ya tiene una app de Coolify» | Un repo solo crea su app una vez desde aquí; edita la existente en Coolify |
 | La app creada con clave de despliegue no se despliega al publicar | Falta la conexión guardada (se quitó o el token perdió el permiso `deploy`). Reconéctala, o lanza el deploy desde Coolify |
 
+## Base de datos
+
+| Qué ves | Qué hacer |
+| --- | --- |
+| «No se pudo llegar a la base de datos…» (con `ECONNREFUSED`, `ENOTFOUND` o `EHOSTUNREACH`) | Casi siempre es la red: el pod de DevPod no está en la misma red de Docker que la base de datos, o el host no es el nombre interno. Mira [el tema 14](14-base-de-datos.md) |
+| «La base de datos rechazó el usuario o la contraseña.» | Revisa el usuario y la contraseña; al editar, la contraseña vacía conserva la guardada |
+| «Esa base de datos no existe en el servidor.» | El nombre de la base está mal (no es el nombre del recurso en Coolify, sino el de la base dentro de Postgres) |
+| «Hay un problema con la conexión segura.» | Cambia la opción de TLS: desactivada o requerida |
+| «Ese host no se puede usar: es este mismo pod…» | `localhost`, `127.x` y las direcciones reservadas están prohibidas. Usa el nombre interno de la base de datos |
+| «Este panel solo lee: usa SELECT, WITH, SHOW, EXPLAIN, TABLE o VALUES.» | La consulta empieza con otra palabra. Para cambiar datos usa otra herramienta; DevPod no escribe en la base |
+| «La consulta tardó demasiado (límite de 10 segundos)…» | Acótala (`WHERE`, `LIMIT`) o usa `EXPLAIN` para ver por qué es lenta |
+| «Hay varias consultas en curso en este proyecto.» | Espera un momento: hay un máximo de 3 a la vez |
+| No veo el botón para conectar | Solo los admins conectan, editan o desconectan |
+| Probar conexión avisa de superusuario o de escritura | Crea un usuario de solo lectura y úsalo aquí |
+
 ## Rollback
 
 | Qué ves | Qué hacer |

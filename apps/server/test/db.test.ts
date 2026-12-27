@@ -19,6 +19,7 @@ const TABLES = [
   'messages',
   'orchestration_runs',
   'orchestrations',
+  'project_databases',
   'project_members',
   'project_repos',
   'projects',
