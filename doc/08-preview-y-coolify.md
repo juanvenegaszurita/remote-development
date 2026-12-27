@@ -78,6 +78,16 @@ Un repo que ya tiene app no puede crear otra desde aquí.
 
 Esto último solo funciona mientras la conexión guardada (con permiso `deploy`) siga existiendo.
 
+## Volver a una versión anterior (rollback)
+
+En la pestaña **Preview**, cada publicación del historial tiene el botón **Desplegar esta versión**. DevPod le pide a Coolify que construya ese commit y lo sigue como cualquier deploy. Hace falta **la conexión guardada con token de escritura** (con permiso `deploy`) y que el repo tenga su app de Coolify.
+
+- **No cambia tu código ni tu rama:** solo cambia lo que Coolify construye. La app queda «fijada» a ese commit y la publicación aparece marcada como la versión que sirve Coolify.
+- **Cómo volver:** pulsa **Volver a la más nueva** en la publicación más reciente, o **Publica** de nuevo: Publicar quita la fijación y despliega lo nuevo.
+- Solo se pueden elegir publicaciones de este proyecto que subieron bien; la más nueva no tiene botón mientras no haya un rollback activo.
+
+> **Estado de esta función:** se construyó sin poder probarla contra una instancia real de Coolify. Supone que la API acepta `git_commit_sha` al actualizar la app y que un deploy posterior construye ese commit. Si tu versión no lo respeta, el deploy saldría igual que el último: avisa para ajustarlo.
+
 ## Quitar la conexión
 
 En la pantalla **Coolify**, **Quitar el token guardado**. DevPod ya no podrá crear apps ni pedir deploys; las apps existentes siguen como están. Si el pod tiene `COOLIFY_API_*`, se usan para seguir los deploys. Las apps creadas con clave de despliegue **dejarán de desplegarse solas** al publicar: tendrás que lanzar el deploy desde Coolify, o crear de nuevo la conexión.

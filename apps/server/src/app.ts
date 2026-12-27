@@ -7,6 +7,8 @@ import type { ProjectChanges } from './projects/changes.js';
 import type { ProjectFiles } from './projects/files.js';
 import type { DeployService } from './deploy/status.js';
 import { registerDeployRoutes } from './routes/deploy.js';
+import { registerRollbackRoutes } from './routes/rollback.js';
+import type { Rollback } from './deploy/rollback.js';
 import { registerChangesRoutes } from './routes/changes.js';
 import { registerFileRoutes } from './routes/files.js';
 import { registerAgentRoutes } from './routes/agents.js';
@@ -58,6 +60,7 @@ export interface AppDeps {
   /** Each person's saved GitHub tokens (F16). */
   githubTokens?: GithubTokens;
   deploy?: DeployService;
+  rollback?: Rollback;
   workflows?: WorkflowEngine;
   push?: PushService;
   /** Claude token expiry for GET /api/status. */
@@ -117,6 +120,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   if (deps.githubTokens) registerGithubRoutes(app, deps.githubTokens);
   if (deps.orchestrations) registerOrchestrationRoutes(app, deps.orchestrations);
   if (deps.deploy) registerDeployRoutes(app, deps.deploy);
+  if (deps.rollback) registerRollbackRoutes(app, deps.rollback);
   if (deps.workflows) registerWorkflowRoutes(app, deps.workflows);
   if (deps.push) registerPushRoutes(app, deps.push);
   if (deps.sessions) {

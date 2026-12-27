@@ -205,6 +205,7 @@ export const ROUTE_POLICIES: Readonly<Record<string, RoutePolicy>> = {
   'POST /api/projects/:id/publish': use('project'),
   'POST /api/projects/:id/sync': use('project'),
   'GET /api/projects/:id/publishes': use('project'),
+  'POST /api/projects/:id/publishes/:publishId/rollback': use('project'),
   'POST /api/projects/:id/publish/suggestion': use('project'),
   'GET /api/projects/:id/deploy': use('project'),
 

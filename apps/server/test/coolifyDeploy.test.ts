@@ -363,6 +363,7 @@ describe('creating the app of a repo', () => {
       databaseUrl: step('databaseUrl', 'postgres://u:p@db:5432/app') as CoolifyAdmin['databaseUrl'],
       startDatabase: step('startDatabase', undefined) as CoolifyAdmin['startDatabase'],
       deploy: step('deploy', undefined) as CoolifyAdmin['deploy'],
+      pinCommit: step('pinCommit', undefined) as CoolifyAdmin['pinCommit'],
       appFqdn: step('appFqdn', 'https://tienda.example.com') as CoolifyAdmin['appFqdn'],
     };
     return { log, coolify };

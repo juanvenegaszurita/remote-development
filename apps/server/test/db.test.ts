@@ -14,6 +14,7 @@ const TABLES = [
   'github_tokens',
   'auth_sessions',
   'credentials',
+  'deploy_pins',
   'login_codes',
   'messages',
   'orchestration_runs',

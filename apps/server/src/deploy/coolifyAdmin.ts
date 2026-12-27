@@ -63,6 +63,11 @@ export interface CoolifyAdmin {
   startDatabase(uuid: string): Promise<void>;
   /** Asks Coolify to build and deploy the app now. */
   deploy(appUuid: string): Promise<void>;
+  /**
+   * Makes the app build a given commit of its branch (`git_commit_sha`), or the newest again
+   * with "HEAD" (F30). It only changes the setting: `deploy` builds it.
+   */
+  pinCommit(appUuid: string, commit: string): Promise<void>;
   /** The app's first URL, or null. */
   appFqdn(appUuid: string): Promise<string | null>;
 }
@@ -283,6 +288,12 @@ export function createCoolifyAdmin(options: CoolifyAdminOptions): CoolifyAdmin {
 
     async deploy(appUuid) {
       await call('GET', `/deploy?uuid=${id(appUuid)}&force=false`);
+    },
+
+    async pinCommit(appUuid, commit) {
+      if (!/^(HEAD|[0-9a-f]{7,64})$/i.test(commit))
+        throw new CoolifyApiError(null, 'Commit inválido.');
+      await call('PATCH', `/applications/${id(appUuid)}`, { git_commit_sha: commit });
     },
 
     async appFqdn(appUuid) {

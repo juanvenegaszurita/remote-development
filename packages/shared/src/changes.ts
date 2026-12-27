@@ -118,8 +118,21 @@ export const publishRecordSchema = z.object({
   repo: z.string().optional(),
   /** Its folder in the project: '' for the principal. */
   repoPath: z.string().optional(),
+  /** This version can be deployed again in Coolify (F30): pushed, and the repo has an app. */
+  canRollback: z.boolean().optional(),
+  /** Coolify is serving this version because of a rollback (F30), not the newest. */
+  rolledBack: z.boolean().optional(),
 });
 export type PublishRecord = z.infer<typeof publishRecordSchema>;
+
+/** POST /api/projects/:id/publishes/:publishId/rollback (F30). */
+export const rollbackResultSchema = z.object({
+  repo: z.string(),
+  commit: z.string(),
+  /** `latest`: the newest publish was chosen, so the app follows its branch again. */
+  mode: z.enum(['rollback', 'latest']),
+});
+export type RollbackResult = z.infer<typeof rollbackResultSchema>;
 
 export const commitSuggestionSchema = z.object({ message: z.string() });
 

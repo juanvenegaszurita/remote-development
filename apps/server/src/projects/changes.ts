@@ -263,11 +263,13 @@ export function createProjectChanges(deps: ProjectChangesDeps): ProjectChanges {
       created_at: string;
       repo_id: string | null;
       repo_slug: string | null;
+      pinned_sha: string | null;
     }
   >(
     `SELECT p.id, p.branch, p.commit_sha, p.message, p.status, p.error, p.deploy_status,
-            p.created_at, p.repo_id, r.slug AS repo_slug
+            p.created_at, p.repo_id, r.slug AS repo_slug, d.commit_sha AS pinned_sha
      FROM publishes p LEFT JOIN project_repos r ON r.id = p.repo_id
+     LEFT JOIN deploy_pins d ON d.project_id = p.project_id AND d.repo_id = COALESCE(p.repo_id, 'main')
      WHERE p.project_id = ? ORDER BY p.created_at DESC, p.rowid DESC LIMIT ?`,
   );
   const cache = new Map<string, Measured>();
@@ -634,18 +636,38 @@ export function createProjectChanges(deps: ProjectChangesDeps): ProjectChanges {
       }
       // The first repo has no row in project_repos: its folder comes from the project.
       const firstFolder = store.get(projectId, MAIN_REPO_ID)?.path ?? '';
-      return publishes.all(projectId, Math.min(Math.max(limit, 1), 200)).map((p) => ({
-        id: p.id,
-        branch: p.branch,
-        commit: p.commit_sha,
-        message: p.message,
-        status: p.status,
-        error: p.error,
-        deployStatus: p.deploy_status,
-        createdAt: p.created_at,
-        repo: p.repo_id ?? MAIN_REPO_ID,
-        repoPath: p.repo_slug ?? firstFolder,
-      }));
+      const rows = publishes.all(projectId, Math.min(Math.max(limit, 1), 200));
+      // Newest first: the first pushed publish of each repo is the newest one.
+      const newest = new Map<string, string>();
+      const pinnedRepos = new Set<string>();
+      for (const p of rows) {
+        const repo = p.repo_id ?? MAIN_REPO_ID;
+        if (p.status === 'pushed' && p.commit_sha && !newest.has(repo)) newest.set(repo, p.id);
+        if (p.pinned_sha !== null) pinnedRepos.add(repo);
+      }
+      return rows.map((p) => {
+        const repo = p.repo_id ?? MAIN_REPO_ID;
+        const pushed = p.status === 'pushed' && p.commit_sha !== null;
+        const hasApp = !!store.get(projectId, repo)?.coolifyAppUuid;
+        // The newest has nothing to roll back to, unless an older one is pinned: then it is
+        // the way back.
+        const canRollback =
+          pushed && hasApp && (newest.get(repo) !== p.id || pinnedRepos.has(repo));
+        return {
+          id: p.id,
+          branch: p.branch,
+          commit: p.commit_sha,
+          message: p.message,
+          status: p.status,
+          error: p.error,
+          deployStatus: p.deploy_status,
+          createdAt: p.created_at,
+          repo,
+          repoPath: p.repo_slug ?? firstFolder,
+          ...(canRollback ? { canRollback: true } : {}),
+          ...(pushed && p.pinned_sha === p.commit_sha ? { rolledBack: true } : {}),
+        };
+      });
     },
 
     async suggestMessage(projectId) {

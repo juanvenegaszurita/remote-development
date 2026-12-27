@@ -34,6 +34,7 @@ import { createCoolifyClient } from './deploy/coolify.js';
 import { createCoolifyAdmin } from './deploy/coolifyAdmin.js';
 import { createDeployProposer } from './deploy/proposal.js';
 import { createProvisioner, ProvisionError } from './deploy/provision.js';
+import { createRollback } from './deploy/rollback.js';
 import { createPublishDeployer } from './deploy/trigger.js';
 import { createDeployService, DeployError } from './deploy/status.js';
 import { resolveAskpass } from './git/askpass.js';
@@ -117,10 +118,17 @@ const deploy = createDeployService({
     sessions.broadcast(projectId, { type: 'deploy_status', deploy: status }),
   onError: (error, projectId) => app.log.error({ projectId, err: error }, 'deploy watch failed'),
 });
+const rollback = createRollback({
+  db,
+  store: repoStore,
+  admin: writeAdmin,
+  watch: (projectId, commit, repo) => deploy.watch(projectId, commit, repo),
+});
 const publishDeployer = createPublishDeployer({
   store: repoStore,
   admin: writeAdmin,
   watch: (projectId, commit, repo) => deploy.watch(projectId, commit, repo),
+  pins: rollback,
   onError: (error, projectId) => app.log.error({ projectId, err: error }, 'coolify deploy failed'),
 });
 const changes = createProjectChanges({
@@ -335,6 +343,7 @@ const app = buildApp({
   },
   githubTokens,
   deploy,
+  rollback,
   workflows,
   push,
   status: {

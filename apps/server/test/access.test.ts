@@ -280,6 +280,7 @@ describe('route policies', () => {
       connectors: { store: stub, probe: stub },
       githubTokens: stub,
       deploy: stub,
+      rollback: stub,
       workflows: stub,
       push: stub,
       claude: stub,

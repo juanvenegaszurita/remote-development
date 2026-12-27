@@ -419,4 +419,19 @@ export const migrations: readonly Migration[] = [
         CHECK (provider IN ('claude', 'cursor'));
     `,
   },
+  {
+    id: 19,
+    name: 'deploy_pins',
+    // Repos whose Coolify app is pinned to an earlier published commit (F30 rollback). One row
+    // per repo ('main' is the principal); a Publish or choosing the newest publish removes it.
+    sql: `
+      CREATE TABLE deploy_pins (
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        repo_id    TEXT NOT NULL,
+        commit_sha TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        PRIMARY KEY (project_id, repo_id)
+      );
+    `,
+  },
 ];

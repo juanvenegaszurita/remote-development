@@ -245,6 +245,50 @@ describe('POST /api/projects/:id/publish', () => {
     ).toBe(404);
   });
 
+  it('says which publishes can be deployed again in Coolify, and which one is serving (F30)', async () => {
+    const add = db.prepare(
+      `INSERT INTO publishes (id, project_id, repo_id, branch, commit_sha, message, status, created_at)
+       VALUES (?, 'p1', NULL, 'preview', ?, ?, ?, ?)`,
+    );
+    add.run('h1', 'a'.repeat(40), 'uno', 'pushed', '2026-01-01T10:00:00.000Z');
+    add.run('h2', 'b'.repeat(40), 'dos', 'pushed', '2026-01-02T10:00:00.000Z');
+    add.run('h3', null, 'tres', 'failed', '2026-01-03T10:00:00.000Z');
+    add.run('h4', 'c'.repeat(40), 'cuatro', 'pushed', '2026-01-04T10:00:00.000Z');
+    const flags = async () => {
+      const history = z
+        .array(publishRecordSchema)
+        .parse((await app.inject({ method: 'GET', url: '/api/projects/p1/publishes' })).json());
+      return Object.fromEntries(
+        history.map((p) => [p.message, [p.canRollback ?? false, p.rolledBack ?? false]]),
+      );
+    };
+    // The project has no Coolify app: nothing to deploy to.
+    expect(await flags()).toEqual({
+      cuatro: [false, false],
+      tres: [false, false],
+      dos: [false, false],
+      uno: [false, false],
+    });
+    db.prepare("UPDATE projects SET coolify_app_uuid = 'app-1' WHERE id = 'p1'").run();
+    // The newest one is what is deployed already; a failed push has nothing to deploy.
+    expect(await flags()).toEqual({
+      cuatro: [false, false],
+      tres: [false, false],
+      dos: [true, false],
+      uno: [true, false],
+    });
+    // After a rollback to "dos": it is the one serving, and the newest is the way back.
+    db.prepare(
+      "INSERT INTO deploy_pins (project_id, repo_id, commit_sha) VALUES ('p1', 'main', ?)",
+    ).run('b'.repeat(40));
+    expect(await flags()).toEqual({
+      cuatro: [true, false],
+      tres: [false, false],
+      dos: [true, true],
+      uno: [true, false],
+    });
+  });
+
   it('rebuilds the graph after a push, in the queue; a failure does not undo the publish', async () => {
     writeFileSync(join(dir, 'a.txt'), 'uno\ndos\n');
     failRebuild = true;

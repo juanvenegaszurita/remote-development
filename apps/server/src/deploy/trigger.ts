@@ -7,6 +7,11 @@ export interface PublishDeployerDeps {
   admin: () => CoolifyAdmin | null;
   /** Follows the deploy of `commit` and announces its changes. */
   watch: (projectId: string, commit: string, repo: string) => void;
+  /** Repos pinned to an older commit by a rollback (F30): a Publish puts them back. */
+  pins?: {
+    isPinned(projectId: string, repo: string): boolean;
+    clear(projectId: string, repo: string): void;
+  };
   onError: (error: unknown, projectId: string) => void;
 }
 
@@ -19,8 +24,19 @@ export function createPublishDeployer(deps: PublishDeployerDeps) {
   return (projectId: string, commit: string, repo: string): void => {
     const appUuid = deps.store.get(projectId, repo)?.coolifyAppUuid;
     const admin = deps.admin();
-    if (appUuid && admin && deps.store.deployTrigger(projectId, repo) === 'api') {
-      admin.deploy(appUuid).then(
+    // An app pinned by a rollback keeps building the old commit: it goes back to its branch
+    // first, and is then told to build whatever the push left there (the webhook alone could
+    // arrive before the pin is gone).
+    const pinned = deps.pins?.isPinned(projectId, repo) === true;
+    if (appUuid && admin && (pinned || deps.store.deployTrigger(projectId, repo) === 'api')) {
+      const release = async () => {
+        if (pinned) {
+          await admin.pinCommit(appUuid, 'HEAD');
+          deps.pins?.clear(projectId, repo);
+        }
+        await admin.deploy(appUuid);
+      };
+      release().then(
         () => deps.watch(projectId, commit, repo),
         (error: unknown) => deps.onError(error, projectId),
       );

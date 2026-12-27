@@ -42,7 +42,8 @@ Cosas que conviene saber:
 - Con la versión de los cambios que revisaste: si Claude los cambió mientras mirabas, Publicar te pide revisar de nuevo.
 - Si hay varios repos con cambios, se publican todos con el mismo mensaje; el panel muestra el resultado de cada uno ([tema 5](05-varios-repos.md)).
 - En proyectos Spec-Driven, Publicar sube también la rama de la feature (`001-nombre`).
-- El **historial de publicaciones** lista cada una con su commit, su mensaje, su repo, su estado y el estado del deploy.
+- El **historial de publicaciones** (en la pestaña **Preview**) lista cada una con su commit, su mensaje, su repo, su estado y el estado del deploy.
+- **Rollback:** cada publicación que subió bien tiene un botón **Desplegar esta versión**. Pide confirmación y le dice a Coolify que construya y despliegue ese commit. Es un rollback **solo en Coolify**: tu código, tu carpeta y la rama de preview no cambian. Mientras tanto la publicación queda marcada como «la versión que Coolify sirve ahora», con un aviso arriba. Para volver, usa **Volver a la más nueva** en la publicación más reciente, o simplemente **Publica** de nuevo (eso también quita el rollback). Hace falta la conexión de Coolify con token de escritura ([tema 8](08-preview-y-coolify.md)).
 
 ## Traer de GitHub
 

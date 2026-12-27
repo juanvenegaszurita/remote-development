@@ -122,6 +122,16 @@ Los mensajes de Cursor (sesión o API key rechazada, no aparece «Nueva conversa
 | «Este repo ya tiene una app de Coolify» | Un repo solo crea su app una vez desde aquí; edita la existente en Coolify |
 | La app creada con clave de despliegue no se despliega al publicar | Falta la conexión guardada (se quitó o el token perdió el permiso `deploy`). Reconéctala, o lanza el deploy desde Coolify |
 
+## Rollback
+
+| Qué ves | Qué hacer |
+| --- | --- |
+| No hay botón **Desplegar esta versión** en una publicación | La publicación falló al subir, el repo no tiene app de Coolify enlazada, o es la más nueva (esa solo tiene botón mientras haya un rollback activo) |
+| «Primero conecta Coolify con un token de escritura…» | El rollback usa la conexión guardada: un admin la crea en la pantalla **Coolify** |
+| «Coolify respondió 422: git_commit_sha…» | Tu versión de Coolify no acepta fijar el commit por la API. Avisa para ajustarlo; mientras, usa el **Rollback** de la propia app en Coolify |
+| El deploy salió igual que antes | Coolify ignoró el commit pedido. Es lo que falta verificar; avisa |
+| La app sigue sirviendo la versión vieja después de publicar | Mira que la publicación subió bien y que la conexión de Coolify sigue guardada: Publicar necesita quitar la fijación con ella. Si no, usa **Volver a la más nueva** |
+
 ## Eliminar y archivar
 
 | Qué ves | Qué hacer |
