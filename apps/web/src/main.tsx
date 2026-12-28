@@ -1,7 +1,11 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.js';
+import { restoreAfterUpdate } from './update.js';
 import './index.css';
+
+// What was being edited or written when the app updated itself comes back (F37).
+restoreAfterUpdate();
 
 const root = document.getElementById('root');
 if (!root) throw new Error('missing #root');

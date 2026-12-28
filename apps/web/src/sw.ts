@@ -7,7 +7,9 @@
 export {};
 declare const self: ServiceWorkerGlobalScope;
 
-const VERSION = 'v1';
+declare const __WEB_VERSION__: string | undefined;
+// Each version of the PWA has its own caches, and the previous ones are dropped (F37).
+const VERSION = typeof __WEB_VERSION__ === 'string' ? __WEB_VERSION__ : 'v1';
 const SHELL_CACHE = `devpod-shell-${VERSION}`;
 const ASSET_CACHE = `devpod-assets-${VERSION}`;
 const SHELL = ['/', '/manifest.webmanifest', '/favicon.svg', '/icons/icon-192.png'];

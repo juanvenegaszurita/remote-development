@@ -9,6 +9,7 @@ import {
 import { z } from 'zod';
 import { api, ApiError } from '../api.js';
 import { notifyUnauthorized } from '../authEvents.js';
+import { DEV_VERSION, WEB_VERSION } from '../version.js';
 import { chatReducer, initialChatState } from '../chat/state.js';
 import {
   notifyDeploy,
@@ -22,7 +23,10 @@ import {
 export type Connection = 'connecting' | 'open' | 'reconnecting';
 
 const socketUrl = (sessionId: string) =>
-  `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/sessions/${encodeURIComponent(sessionId)}/ws`;
+  `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/sessions/${encodeURIComponent(sessionId)}/ws${
+    // A browser cannot set headers on a WebSocket: it says its version in the address (F37).
+    WEB_VERSION === DEV_VERSION ? '' : `?v=${encodeURIComponent(WEB_VERSION)}`
+  }`;
 
 /** Backoff between reconnection attempts: 1 s, 2 s, 4 s... up to 15 s. */
 export const retryDelay = (attempt: number) => Math.min(15_000, 1000 * 2 ** attempt);

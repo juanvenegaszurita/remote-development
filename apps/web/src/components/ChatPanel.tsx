@@ -232,6 +232,7 @@ function Chat({
       )}
 
       <Composer
+        draftKey={`${project.id}:${sessionId ?? 'new'}`}
         disabled={creating || conversation.state.status !== 'ready'}
         running={running}
         onSend={(text) => void onSend(text)}

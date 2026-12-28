@@ -1,8 +1,10 @@
 import type { CurrentUser, ProjectDto } from '@devpod/shared';
 import { TokenBanner } from './components/TokenBanner.js';
+import { UpdateRequired } from './components/UpdateRequired.js';
 import { useAppStatus } from './hooks/useAppStatus.js';
 import { useAuth } from './hooks/useAuth.js';
 import { useKeyboardViewport } from './hooks/useKeyboardViewport.js';
+import { useUpdateRequired } from './hooks/useUpdateRequired.js';
 import { DESKTOP_QUERY, useMediaQuery } from './hooks/useMediaQuery.js';
 import { useProjects } from './hooks/useProjects.js';
 import { useRoute } from './hooks/useRoute.js';
@@ -11,6 +13,20 @@ import { MobileLayout } from './layouts/MobileLayout.js';
 import { LoginPage } from './pages/LoginPage.js';
 
 export function App() {
+  // A newer version is being served: the old one cannot be used any more (F37).
+  const outdated = useUpdateRequired();
+  return (
+    <>
+      {/* `inert`: nothing under the notice can be reached, with the mouse or the keyboard. */}
+      <div className="contents" inert={outdated || undefined}>
+        <Content />
+      </div>
+      {outdated && <UpdateRequired />}
+    </>
+  );
+}
+
+function Content() {
   const auth = useAuth();
   const { state } = auth;
   if (state.status === 'loading') {

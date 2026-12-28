@@ -1,6 +1,8 @@
 import { apiErrorSchema } from '@devpod/shared';
 import type { z } from 'zod';
 import { notifyUnauthorized } from './authEvents.js';
+import { notifyOutdated } from './updateEvents.js';
+import { DEV_VERSION, WEB_VERSION } from './version.js';
 
 export class ApiError extends Error {
   override name = 'ApiError';
@@ -25,7 +27,11 @@ export async function api<S extends z.ZodType>(
   const response = await fetch(path, {
     method: init.method ?? 'GET',
     credentials: 'same-origin',
-    headers: init.body === undefined ? {} : { 'content-type': 'application/json' },
+    headers: {
+      // The server refuses a PWA older than the one it serves (F37).
+      ...(WEB_VERSION === DEV_VERSION ? {} : { 'x-devpod-web': WEB_VERSION }),
+      ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
+    },
     ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
     ...(init.signal ? { signal: init.signal } : {}),
   });
@@ -40,6 +46,9 @@ export async function api<S extends z.ZodType>(
     // The login and the auth check handle their own 401.
     if (response.status === 401 && !path.startsWith('/api/auth/')) notifyUnauthorized();
     const parsed = apiErrorSchema.safeParse(body);
+    if (response.status === 426 && parsed.success && parsed.data.error === 'client_outdated') {
+      notifyOutdated();
+    }
     throw new ApiError(
       response.status,
       parsed.success ? parsed.data.error : 'http_error',

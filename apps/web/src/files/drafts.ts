@@ -21,6 +21,25 @@ export const dropDraft = (projectId: string, path: string): void => {
   drafts.delete(keyOf(projectId, path));
 };
 export const hasDrafts = (): boolean => drafts.size > 0;
+
+/** Every draft with its place, to keep them while the page reloads to update (F37). */
+export const exportDrafts = (): Array<{
+  projectId: string;
+  path: string;
+  text: string;
+  base: string;
+}> =>
+  [...drafts].map(([key, draft]) => {
+    const [projectId = '', path = ''] = key.split('\0');
+    return { projectId, path, ...draft };
+  });
+export const importDrafts = (
+  list: Array<{ projectId: string; path: string; text: string; base: string }>,
+): void => {
+  for (const { projectId, path, ...draft } of list) {
+    if (!drafts.has(keyOf(projectId, path))) setDraft(projectId, path, draft);
+  }
+};
 export const resetDrafts = (): void => drafts.clear();
 
 /** Whether something at `path`, or inside it when it is a folder, has unsaved text. */

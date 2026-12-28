@@ -1,16 +1,28 @@
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { MAX_USER_MESSAGE_LENGTH } from '@devpod/shared';
 import { Icon } from '../components/Icon.js';
 import { useDictation } from '../hooks/useDictation.js';
 import { useMediaQuery } from '../hooks/useMediaQuery.js';
+import { recallMessage, rememberMessage } from './messageDraft.js';
 
 export function Composer(props: {
   disabled: boolean;
   running: boolean;
   onSend: (text: string) => void;
   onStop: () => void;
+  /**
+   * Where the unsent message is kept (F37): what is written stays when the chat is left and
+   * comes back, and survives the page reloading to update.
+   */
+  draftKey?: string;
 }) {
-  const [text, setText] = useState('');
+  const [text, setTextState] = useState(() =>
+    props.draftKey ? recallMessage(props.draftKey) : '',
+  );
+  const setText = (value: string) => {
+    setTextState(value);
+    if (props.draftKey) rememberMessage(props.draftKey, value);
+  };
   const area = useRef<HTMLTextAreaElement>(null);
   // On touch screens Enter is a new line; with a keyboard, Enter sends and Shift+Enter breaks.
   const touch = useMediaQuery('(pointer: coarse)');
@@ -50,6 +62,14 @@ export function Composer(props: {
     el.style.height = 'auto';
     el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
   };
+  // A message that comes back is already tall.
+  useLayoutEffect(() => {
+    const el = area.current;
+    if (el && el.value !== '') {
+      el.style.height = 'auto';
+      el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+    }
+  }, []);
 
   const submit = () => {
     if (empty || props.disabled) return;
