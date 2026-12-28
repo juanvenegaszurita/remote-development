@@ -63,6 +63,14 @@ afterEach(() => {
 });
 
 describe('dictation by voice in the chat (F29)', () => {
+  it('takes no room under the message box unless it has something to say', () => {
+    open();
+    const note = screen.getByRole('status');
+    expect(note.className).toContain('sr-only');
+    fireEvent.click(mic());
+    expect(screen.getByRole('status').className).not.toContain('sr-only');
+  });
+
   it('has no microphone where the browser cannot recognize speech', () => {
     vi.stubGlobal('webkitSpeechRecognition', undefined);
     open();

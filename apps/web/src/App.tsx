@@ -2,6 +2,7 @@ import type { CurrentUser, ProjectDto } from '@devpod/shared';
 import { TokenBanner } from './components/TokenBanner.js';
 import { useAppStatus } from './hooks/useAppStatus.js';
 import { useAuth } from './hooks/useAuth.js';
+import { useKeyboardViewport } from './hooks/useKeyboardViewport.js';
 import { DESKTOP_QUERY, useMediaQuery } from './hooks/useMediaQuery.js';
 import { useProjects } from './hooks/useProjects.js';
 import { useRoute } from './hooks/useRoute.js';
@@ -46,6 +47,9 @@ function Shell({ onLogout, user }: { onLogout: (() => void) | undefined; user: C
   const { state, reload, upsert, remove, purge } = useProjects();
   const [route, navigate] = useRoute();
   const status = useAppStatus();
+  // While the phone keyboard is open the app is as tall as what can be seen, and the page does
+  // not scroll under it (F35).
+  const keyboard = useKeyboardViewport();
   const props = {
     projects: state,
     reloadProjects: reload,
@@ -76,7 +80,17 @@ function Shell({ onLogout, user }: { onLogout: (() => void) | undefined; user: C
     status,
   };
   return (
-    <div className="flex h-dvh flex-col">
+    <div
+      className="flex h-dvh flex-col overflow-hidden"
+      style={
+        keyboard
+          ? {
+              height: keyboard.height,
+              ...(keyboard.top > 0 ? { transform: `translateY(${keyboard.top}px)` } : {}),
+            }
+          : undefined
+      }
+    >
       <TokenBanner
         status={status}
         onRenew={user.role === 'admin' ? () => navigate({ name: 'claude' }) : undefined}

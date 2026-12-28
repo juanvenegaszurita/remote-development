@@ -146,7 +146,8 @@ export function Composer(props: {
       <p
         aria-live="polite"
         role={dictation.error ? 'alert' : 'status'}
-        className="px-2 pt-1 text-xs"
+        // Only takes room while it has something to say.
+        className={dictation.listening || dictation.error ? 'px-2 pt-1 text-xs' : 'sr-only'}
       >
         {dictation.listening ? (
           <span className="text-red-300">Escuchando… se envía al dejar de hablar.</span>

@@ -20,6 +20,12 @@ Los mensajes están como los ves en la app. Si no encuentras el tuyo, mira el te
 | La descarga falla o se baja un archivo con el mensaje de error | El archivo ya no está en el proyecto (lo borró o movió Claude), o el proyecto no está listo. Actualiza la lista de archivos |
 | No aparece el botón de descarga en una fila | Es una carpeta o un enlace que sale del proyecto: solo se descargan archivos del proyecto |
 
+## Pantalla del celular
+
+| Qué ves | Qué hacer |
+| --- | --- |
+| Al escribir varias líneas en el chat, el menú de abajo sube o la página se desplaza | Desde F35 la app se ajusta a la parte visible mientras el teclado está abierto. Si en tu celular sigue pasando, avisa con el modelo, el navegador (o si es la app instalada) y qué se mueve: es un ajuste que depende del teclado de cada sistema |
+
 ## Dictado por voz
 
 | Qué ves | Qué hacer |
