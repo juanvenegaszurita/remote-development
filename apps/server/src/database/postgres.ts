@@ -12,6 +12,8 @@ export interface PgConfig {
   user: string;
   password: string;
   tls: boolean;
+  /** `false` only for a statement that changes data (F33): the default transaction can write. */
+  readOnly: boolean;
 }
 
 export interface RawResult {
@@ -19,6 +21,9 @@ export interface RawResult {
   rows: unknown[][];
   /** There were more rows than `limit`. */
   more: boolean;
+  /** What Postgres ran (`INSERT`, `SELECT`...) and how many rows it touched, if it said. */
+  command?: string | null;
+  rowCount?: number | null;
 }
 
 export interface PgSession {
@@ -28,6 +33,11 @@ export interface PgSession {
    * text, so a `COMMIT; ...` cannot get out of the transaction.
    */
   read(sql: string, values: unknown[], limit: number): Promise<RawResult>;
+  /**
+   * A statement that changes data (F33), in a transaction that is saved with `commit` and
+   * undone without it. The same extended protocol: one statement per text.
+   */
+  write(sql: string, values: unknown[], limit: number, commit: boolean): Promise<RawResult>;
   close(): Promise<void>;
 }
 
@@ -52,43 +62,68 @@ export const connectPostgres: PgConnector = async (config) => {
     query_timeout: STATEMENT_TIMEOUT_MS + 5_000,
     idle_in_transaction_session_timeout: 15_000,
     application_name: 'devpod',
-    // Nothing the person types can start a read-write transaction by default.
-    options: '-c default_transaction_read_only=on',
+    // Nothing the person types can start a read-write transaction by default, unless the
+    // statement was accepted as one that changes data.
+    ...(config.readOnly ? { options: '-c default_transaction_read_only=on' } : {}),
   });
   // An error of the socket between queries must not take the server down.
   client.on('error', () => undefined);
   await client.connect();
 
+  /** One statement through a cursor: at most `limit` rows, and what Postgres said it ran. */
+  const run = async (sql: string, values: unknown[], limit: number): Promise<RawResult> => {
+    const cursor = client.query(new Cursor(sql, values, { rowMode: 'array' }));
+    try {
+      return await new Promise<RawResult>((resolve, reject) => {
+        cursor.read(limit + 1, (error, rows, result) => {
+          if (error) {
+            reject(error);
+            return;
+          }
+          const fields = (result?.fields ?? []).map((field) => field.name);
+          const all = rows as unknown[][];
+          resolve({
+            fields,
+            rows: all.slice(0, limit),
+            more: all.length > limit,
+            command: result?.command ?? null,
+            rowCount: typeof result?.rowCount === 'number' ? result.rowCount : null,
+          });
+        });
+      });
+    } finally {
+      await new Promise<void>((resolve) => {
+        // The connection is closed right after: do not wait for a cursor that cannot answer.
+        const timer = setTimeout(resolve, 1_000);
+        cursor.close(() => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+    }
+  };
+
   return {
     async read(sql, values, limit) {
       await client.query('BEGIN READ ONLY');
       try {
-        const cursor = client.query(new Cursor(sql, values, { rowMode: 'array' }));
-        try {
-          return await new Promise<RawResult>((resolve, reject) => {
-            cursor.read(limit + 1, (error, rows, result) => {
-              if (error) {
-                reject(error);
-                return;
-              }
-              const fields = (result?.fields ?? []).map((field) => field.name);
-              const all = rows as unknown[][];
-              resolve({ fields, rows: all.slice(0, limit), more: all.length > limit });
-            });
-          });
-        } finally {
-          await new Promise<void>((resolve) => {
-            // The connection is closed right after: do not wait for a cursor that cannot answer.
-            const timer = setTimeout(resolve, 1_000);
-            cursor.close(() => {
-              clearTimeout(timer);
-              resolve();
-            });
-          });
-        }
+        return await run(sql, values, limit);
       } finally {
         await client.query('ROLLBACK').catch(() => undefined);
       }
+    },
+    async write(sql, values, limit, commit) {
+      await client.query('BEGIN');
+      let result: RawResult;
+      try {
+        result = await run(sql, values, limit);
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        throw error;
+      }
+      // A failed COMMIT is a failure of the statement: nothing was saved.
+      await client.query(commit ? 'COMMIT' : 'ROLLBACK');
+      return result;
     },
     close: () => client.end().catch(() => undefined),
   };

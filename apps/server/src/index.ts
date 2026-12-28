@@ -119,7 +119,12 @@ const deploy = createDeployService({
     sessions.broadcast(projectId, { type: 'deploy_status', deploy: status }),
   onError: (error, projectId) => app.log.error({ projectId, err: error }, 'deploy watch failed'),
 });
-const database = createDatabaseService({ db, vault });
+const database = createDatabaseService({
+  db,
+  vault,
+  // Writes to a project's database are logged without their text, which can carry secrets.
+  onWrite: (event) => app.log.info(event, 'database statement that changes data'),
+});
 const rollback = createRollback({
   db,
   store: repoStore,

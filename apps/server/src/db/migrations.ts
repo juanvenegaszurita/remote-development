@@ -455,4 +455,13 @@ export const migrations: readonly Migration[] = [
       );
     `,
   },
+  {
+    id: 21,
+    name: 'project_databases_read_only',
+    // The panel reads only, unless an admin turns this off (F33).
+    sql: `
+      ALTER TABLE project_databases
+        ADD COLUMN read_only INTEGER NOT NULL DEFAULT 1 CHECK (read_only IN (0, 1));
+    `,
+  },
 ];

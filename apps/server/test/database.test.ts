@@ -8,6 +8,7 @@ import { migrate } from '../src/db/migrate.js';
 import {
   assertReadable,
   cellText,
+  classify,
   DatabaseError,
   isForbiddenAddress,
   quoteIdentifier,
@@ -15,8 +16,8 @@ import {
   scrub,
 } from '../src/database/guard.js';
 import type { PgConfig, PgSession, RawResult } from '../src/database/postgres.js';
-import { createDatabaseService } from '../src/database/service.js';
-import { openAccess } from './helpers/auth.js';
+import { createDatabaseService, type WriteEvent } from '../src/database/service.js';
+import { openAccess, testAdmin } from './helpers/auth.js';
 
 const PASSWORD = 'sup3r-secret-pw';
 
@@ -152,6 +153,10 @@ let closed: number;
 let connectError: unknown;
 let handler: Handler;
 let resolved: string[];
+let writes: Array<{ sql: string; commit: boolean }>;
+let writeHandler: () => RawResult | Promise<RawResult>;
+let events: WriteEvent[];
+let database: ReturnType<typeof createDatabaseService>;
 
 const result = (fields: string[], rows: unknown[][], more = false): RawResult => ({
   fields,
@@ -174,30 +179,36 @@ beforeEach(() => {
   closed = 0;
   connectError = null;
   resolved = ['172.18.0.5'];
+  writes = [];
+  events = [];
+  writeHandler = () => ({ fields: [], rows: [], more: false, command: 'INSERT', rowCount: 2 });
   handler = () => result(['?column?'], [[1]]);
   const session: PgSession = {
     read: async (sql, values, limit) => {
       sqls.push({ sql, values, limit });
       return handler(sql, values, limit);
     },
+    write: async (sql, _values, _limit, commit) => {
+      writes.push({ sql, commit });
+      return writeHandler();
+    },
     close: async () => {
       closed += 1;
     },
   };
-  app = buildApp({
-    auth: openAccess,
-    projects: {} as never,
-    database: createDatabaseService({
-      db,
-      vault: new Vault(randomBytes(32)),
-      lookup: async () => resolved,
-      connector: async (config) => {
-        configs.push(config);
-        if (connectError) throw connectError;
-        return session;
-      },
-    }),
+  const service = createDatabaseService({
+    db,
+    vault: new Vault(randomBytes(32)),
+    lookup: async () => resolved,
+    onWrite: (event) => events.push(event),
+    connector: async (config) => {
+      configs.push(config);
+      if (connectError) throw connectError;
+      return session;
+    },
   });
+  database = service;
+  app = buildApp({ auth: openAccess, projects: {} as never, database: service });
 });
 afterEach(async () => {
   await app.close();
@@ -322,6 +333,7 @@ describe('connecting (F32)', () => {
         user: 'lector',
         password: PASSWORD,
         tls: false,
+        readOnly: true,
       },
     ]);
     expect(closed).toBe(1);
@@ -487,18 +499,21 @@ describe('the console (F32)', () => {
     expect(closed).toBe(1);
   });
 
-  it('refuses a query that writes without opening a connection', async () => {
+  it('refuses a query that writes while the project is read only, without opening a connection', async () => {
     await configured();
-    for (const sql of [
-      'DELETE FROM clientes',
-      'DROP TABLE clientes',
-      "COPY clientes TO PROGRAM 'id'",
-    ]) {
+    for (const sql of ['DELETE FROM clientes', 'DROP TABLE clientes', 'INSERT INTO a VALUES (1)']) {
+      const response = await query(sql);
+      expect(response.statusCode, sql).toBe(409);
+      expect(response.json().error).toBe('write_disabled');
+    }
+    // These never run, in any mode.
+    for (const sql of ["COPY clientes TO PROGRAM 'id'", 'COMMIT', 'BEGIN']) {
       const response = await query(sql);
       expect(response.statusCode, sql).toBe(400);
       expect(response.json().error).toBe('not_allowed');
     }
     expect(configs).toEqual([]);
+    expect(writes).toEqual([]);
   });
 
   it('hands the text over whole, to be run as one statement (the connection refuses two)', async () => {
@@ -607,5 +622,193 @@ describe('what goes wrong (F32)', () => {
     // And it is free again.
     handler = () => result(['a'], [[1]]);
     expect((await query('select 5')).statusCode).toBe(200);
+  });
+});
+
+describe('classifying a statement (F33)', () => {
+  it('reads, writes, and what never runs', () => {
+    expect(classify('  select 1').kind).toBe('read');
+    expect(classify('-- nota\n(select 1)').kind).toBe('read');
+    for (const sql of [
+      'insert into a values (1)',
+      'UPDATE a SET b = 1',
+      'delete from a',
+      'create table a (b int)',
+      'alter table a add c int',
+      'drop table a',
+      'truncate a',
+      'grant select on a to b',
+      'WITH x AS (SELECT 1) ',
+    ]) {
+      expect(classify(sql).kind, sql).toBe(sql.startsWith('WITH') ? 'read' : 'write');
+    }
+    for (const sql of [
+      'begin',
+      'COMMIT',
+      'rollback',
+      'savepoint a',
+      'release a',
+      'start transaction',
+      'end',
+      'abort',
+      'prepare t as select 1',
+      "copy a to program 'x'",
+      '',
+      '  ',
+      '123',
+      '\\dt',
+    ]) {
+      expect(() => classify(sql), sql).toThrow(DatabaseError);
+    }
+  });
+});
+
+describe('the write mode (F33)', () => {
+  const mode = (readOnly: unknown) =>
+    app.inject({ method: 'PATCH', url: '/api/projects/p1/database', payload: { readOnly } });
+  const change = (sql: string, commit?: boolean) =>
+    app.inject({
+      method: 'POST',
+      url: '/api/projects/p1/database/query',
+      payload: { sql, ...(commit === undefined ? {} : { commit }) },
+    });
+  const writable = async () => {
+    await configured();
+    expect((await mode(false)).json().config.readOnly).toBe(false);
+  };
+
+  it('starts read only, and an admin turns it off and on', async () => {
+    await configured();
+    expect((await get('')).json().config.readOnly).toBe(true);
+    const off = await mode(false);
+    expect(off.statusCode).toBe(200);
+    expect(off.json().config.readOnly).toBe(false);
+    expect((await get('')).json().config.readOnly).toBe(false);
+    expect((await mode(true)).json().config.readOnly).toBe(true);
+  });
+
+  it('the mode of a project that has no connection, or a bad body, is refused', async () => {
+    expect((await mode(false)).statusCode).toBe(409);
+    await configured();
+    expect((await mode('si')).statusCode).toBe(400);
+    expect(
+      (
+        await app.inject({
+          method: 'PATCH',
+          url: '/api/projects/nope/database',
+          payload: { readOnly: false },
+        })
+      ).statusCode,
+    ).toBe(404);
+  });
+
+  it('can be chosen when connecting, and saving again without saying keeps it safe', async () => {
+    expect((await save({ ...config, readOnly: false })).json().config.readOnly).toBe(false);
+    expect((await save({ ...config, readOnly: undefined })).json().config.readOnly).toBe(true);
+  });
+
+  it('a statement that changes data runs in a connection that can write, and is saved only if asked', async () => {
+    await writable();
+    const saved = await change('UPDATE clientes SET activo = false WHERE id < 3', true);
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json()).toMatchObject({ command: 'INSERT', rowCount: 2, committed: true });
+    expect(writes).toEqual([
+      { sql: 'UPDATE clientes SET activo = false WHERE id < 3', commit: true },
+    ]);
+    expect(configs.at(-1)?.readOnly).toBe(false);
+    expect(closed).toBe(1);
+  });
+
+  it('without an explicit commit, it is run and undone', async () => {
+    await writable();
+    for (const commit of [undefined, false]) {
+      writes.length = 0;
+      const response = await change('DELETE FROM clientes', commit);
+      expect(response.json().committed).toBe(false);
+      expect(writes).toEqual([{ sql: 'DELETE FROM clientes', commit: false }]);
+    }
+  });
+
+  it('what only reads keeps reading in a read-only connection, in any mode', async () => {
+    await writable();
+    await query('SELECT 1');
+    expect(configs.at(-1)?.readOnly).toBe(true);
+    expect(writes).toEqual([]);
+    expect(sqls.at(-1)?.sql).toBe('SELECT 1');
+    expect((await query('SELECT 1')).json()).not.toHaveProperty('committed');
+  });
+
+  it("the transaction is the panel's, and COPY never runs, even in write mode", async () => {
+    await writable();
+    for (const sql of ['COMMIT', 'BEGIN', 'ROLLBACK', "COPY a TO PROGRAM 'id'"]) {
+      const response = await change(sql, true);
+      expect(response.statusCode, sql).toBe(400);
+      expect(response.json().error, sql).toBe('not_allowed');
+    }
+    expect(writes).toEqual([]);
+  });
+
+  it('only an admin changes data, even with the mode on; a member still reads', async () => {
+    await writable();
+    const member = buildApp({
+      auth: { ...openAccess, authenticate: async () => ({ ...testAdmin, role: 'member' }) },
+      projects: {} as never,
+      database,
+    });
+    const asMember = (sql: string, commit = true) =>
+      member.inject({
+        method: 'POST',
+        url: '/api/projects/p1/database/query',
+        payload: { sql, commit },
+      });
+    const denied = await asMember('DELETE FROM clientes');
+    expect(denied.statusCode).toBe(403);
+    expect(denied.json().error).toBe('admin_only');
+    expect(writes).toEqual([]);
+    expect((await asMember('SELECT 1')).statusCode).toBe(200);
+    await member.close();
+  });
+
+  it('the log says what ran, never its text', async () => {
+    await writable();
+    const sql = "UPDATE usuarios SET clave = 'super-secreta' WHERE id = 1";
+    await change(sql, true);
+    expect(events).toEqual([
+      {
+        projectId: 'p1',
+        command: 'INSERT',
+        rowCount: 2,
+        committed: true,
+        ok: true,
+        chars: sql.length,
+      },
+    ]);
+    expect(JSON.stringify(events)).not.toContain('super-secreta');
+  });
+
+  it('a statement Postgres refuses is shown as it said, logged as failed, and nothing is left open', async () => {
+    await writable();
+    writeHandler = () => {
+      throw Object.assign(new Error('duplicate key value violates unique constraint "u"'), {
+        code: '23505',
+      });
+    };
+    const response = await change('INSERT INTO clientes VALUES (1)', true);
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error).toBe('bad_query');
+    expect(response.json().message).toContain('duplicate key');
+    expect(closed).toBe(1);
+    expect(events).toEqual([
+      { projectId: 'p1', command: null, rowCount: null, committed: true, ok: false, chars: 31 },
+    ]);
+  });
+
+  it('turning it back on stops the writes at once', async () => {
+    await writable();
+    await mode(true);
+    const response = await change('DELETE FROM clientes', true);
+    expect(response.statusCode).toBe(409);
+    expect(response.json().error).toBe('write_disabled');
+    expect(writes).toEqual([]);
   });
 });

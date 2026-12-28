@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DatabaseConfig, DatabaseTest, DbResult, DbTable } from '@devpod/shared';
 import { ApiError } from '../api.js';
+import { isReadingSql } from '../files/sqlKind.js';
 import { databaseApi } from '../hooks/useDatabase.js';
+import { ConfirmDialog } from './ConfirmDialog.js';
 import { Modal } from './Modal.js';
 
 const errorOf = (error: unknown): string =>
@@ -97,6 +99,8 @@ function useRemote<T>(key: string, fetcher: () => Promise<T>): Loaded<T> {
 export function DatabaseExplorer(props: {
   projectId: string;
   config: DatabaseConfig;
+  /** Only an admin runs statements that change data (F33). */
+  isAdmin: boolean;
   onClose: () => void;
 }) {
   const { projectId } = props;
@@ -147,6 +151,14 @@ export function DatabaseExplorer(props: {
           </p>
         )}
         {check?.status === 'ready' && <TestNotice test={check.data} />}
+        {!props.config.readOnly && (
+          <p role="status" className="rounded-lg bg-red-500/10 px-3 py-2 text-xs text-red-200">
+            <strong>Modo escritura activado.</strong>{' '}
+            {props.isAdmin
+              ? 'Las consultas que cambian datos se guardan de inmediato si las confirmas; también puedes probarlas sin guardar.'
+              : 'Solo un administrador puede ejecutar consultas que cambian datos; tú solo lees.'}
+          </p>
+        )}
         <div className="min-h-0 flex-1 overflow-auto">
           {tab === 'tables' ? (
             open ? (
@@ -155,7 +167,10 @@ export function DatabaseExplorer(props: {
               <TableList projectId={projectId} onOpen={setOpen} />
             )
           ) : (
-            <QueryConsole projectId={projectId} />
+            <QueryConsole
+              projectId={projectId}
+              canWrite={!props.config.readOnly && props.isAdmin}
+            />
           )}
         </div>
       </div>
@@ -309,21 +324,32 @@ function TableView(props: {
   );
 }
 
-function QueryConsole({ projectId }: { projectId: string }) {
+function QueryConsole({ projectId, canWrite }: { projectId: string; canWrite: boolean }) {
   const [sql, setSql] = useState('SELECT now();');
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<Loaded<DbResult> | null>(null);
+  const [confirming, setConfirming] = useState(false);
 
-  const run = () => {
-    if (running || sql.trim() === '') return;
+  const send = (commit?: boolean) => {
     setRunning(true);
+    setConfirming(false);
     databaseApi
-      .query(projectId, sql)
+      .query(projectId, sql, commit)
       .then(
         (data) => setResult({ status: 'ready', data }),
         (error: unknown) => setResult({ status: 'error', message: errorOf(error) }),
       )
       .finally(() => setRunning(false));
+  };
+  const reads = isReadingSql(sql);
+  // A statement that changes data is asked about before it is saved.
+  const run = () => {
+    if (running || sql.trim() === '') return;
+    if (canWrite && !reads) setConfirming(true);
+    else send();
+  };
+  const trial = () => {
+    if (!running && sql.trim() !== '') send(false);
   };
 
   return (
@@ -349,12 +375,26 @@ function QueryConsole({ projectId }: { projectId: string }) {
           type="button"
           onClick={run}
           disabled={running || sql.trim() === ''}
-          className="rounded-xl bg-sky-600 px-4 py-2 text-sm font-medium text-white hover:bg-sky-500 disabled:opacity-50"
+          className={`rounded-xl px-4 py-2 text-sm font-medium text-white disabled:opacity-50 ${
+            canWrite && !reads ? 'bg-red-600 hover:bg-red-500' : 'bg-sky-600 hover:bg-sky-500'
+          }`}
         >
-          {running ? 'Ejecutando…' : 'Ejecutar'}
+          {running ? 'Ejecutando…' : canWrite && !reads ? 'Ejecutar y guardar' : 'Ejecutar'}
         </button>
+        {canWrite && !reads && (
+          <button
+            type="button"
+            onClick={trial}
+            disabled={running}
+            className="rounded-xl px-3 py-2 text-sm text-zinc-200 ring-1 ring-zinc-600 hover:text-white disabled:opacity-50"
+          >
+            Probar sin guardar
+          </button>
+        )}
         <span className="text-xs text-zinc-500">
-          Ctrl+Enter · solo lectura (SELECT, WITH, SHOW, EXPLAIN) · máx. 500 filas y 10 s
+          Ctrl+Enter ·{' '}
+          {canWrite ? 'una sentencia por consulta' : 'solo lectura (SELECT, WITH, SHOW, EXPLAIN)'} ·
+          máx. 500 filas y 10 s
         </span>
       </div>
       {result?.status === 'error' && (
@@ -364,12 +404,48 @@ function QueryConsole({ projectId }: { projectId: string }) {
       )}
       {result?.status === 'ready' && (
         <>
-          <ResultGrid columns={result.data.columns} rows={result.data.rows} />
+          {result.data.committed !== undefined && (
+            <p
+              role="status"
+              className={`rounded-lg px-3 py-2 text-sm ${
+                result.data.committed
+                  ? 'bg-emerald-500/10 text-emerald-200'
+                  : 'bg-amber-500/10 text-amber-200'
+              }`}
+            >
+              {result.data.command ?? 'Sentencia'}
+              {typeof result.data.rowCount === 'number' &&
+                ` · ${result.data.rowCount} ${result.data.rowCount === 1 ? 'fila afectada' : 'filas afectadas'}`}
+              {' · '}
+              {result.data.committed ? 'guardado' : 'no se guardó (se deshizo): así se vería'}
+            </p>
+          )}
+          {result.data.columns.length > 0 && (
+            <ResultGrid columns={result.data.columns} rows={result.data.rows} />
+          )}
           <p className="text-xs text-zinc-500">
             {result.data.rows.length} filas · {result.data.durationMs} ms
             {result.data.truncated && ' · hay más filas o celdas recortadas'}
           </p>
         </>
+      )}
+      {confirming && (
+        <ConfirmDialog
+          title="¿Ejecutar y guardar?"
+          confirmLabel="Ejecutar y guardar"
+          busyLabel="Ejecutando…"
+          busy={false}
+          error={null}
+          onConfirm={() => send(true)}
+          onCancel={() => setConfirming(false)}
+        >
+          <p>
+            Esta consulta cambia datos y se guarda de inmediato. No se puede deshacer desde aquí.
+          </p>
+          <pre className="mt-2 max-h-40 overflow-auto rounded-lg bg-zinc-950 p-2 font-mono text-xs break-words whitespace-pre-wrap text-zinc-300">
+            {sql.length > 600 ? `${sql.slice(0, 600)}…` : sql}
+          </pre>
+        </ConfirmDialog>
       )}
     </div>
   );

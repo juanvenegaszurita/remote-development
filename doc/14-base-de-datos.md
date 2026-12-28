@@ -1,6 +1,6 @@
 # 14. Base de datos del proyecto (PostgreSQL)
 
-Cada proyecto puede conectarse a una base de datos **PostgreSQL** (por ejemplo, la que creaste en Coolify) y verla desde la app: sus tablas, sus filas y una consola de consultas. **Solo lee**: no cambia nada en la base de datos.
+Cada proyecto puede conectarse a una base de datos **PostgreSQL** (por ejemplo, la que creaste en Coolify) y verla desde la app: sus tablas, sus filas y una consola de consultas. Por defecto **solo lee** (modo solo lectura); un admin puede activar la escritura, con salvaguardas ([más abajo](#modo-solo-lectura-y-escritura)).
 
 La conexión está en la pestaña **Preview**, en la sección **Base de datos**.
 
@@ -34,7 +34,8 @@ No hace falta abrir ningún puerto de la base de datos a Internet, y no se debe.
 2. En DevPod, **Preview → Base de datos → Conectar base de datos**.
 3. Pega la URL en el primer campo: llena el host, el puerto, la base, el usuario y la contraseña. La URL no se guarda.
 4. **Conexión segura (TLS):** déjala desactivada, que es lo normal dentro de la red de Coolify. «Requerida» cifra la conexión sin verificar el certificado.
-5. **Guardar**. La contraseña se guarda cifrada y nunca se vuelve a mostrar.
+5. Deja marcada **Solo lectura (recomendado)** salvo que necesites escribir.
+6. **Guardar**. La contraseña se guarda cifrada y nunca se vuelve a mostrar.
 
 Solo los **admins** conectan, editan o desconectan, porque la dirección apunta a la red interna del servidor. Todos los que tienen el proyecto pueden **explorarla**.
 
@@ -43,17 +44,30 @@ Solo los **admins** conectan, editan o desconectan, porque la dirección apunta 
 ## Explorar
 
 - **Tablas:** lista las tablas y vistas (sin las del sistema), con un estimado de filas y su tamaño. Al tocar una ves sus columnas y las primeras 100 filas, con **Anterior** y **Siguiente**.
-- **Consulta:** escribe SQL y pulsa **Ejecutar** (o **Ctrl+Enter**). Solo se aceptan consultas que leen: `SELECT`, `WITH`, `SHOW`, `EXPLAIN`, `TABLE` y `VALUES`.
+- **Consulta:** escribe SQL y pulsa **Ejecutar** (o **Ctrl+Enter**). En modo solo lectura solo se aceptan consultas que leen: `SELECT`, `WITH`, `SHOW`, `EXPLAIN`, `TABLE` y `VALUES`.
 - Un valor nulo se muestra como *NULL*. Las celdas muy largas se cortan.
 
 Límites: 500 filas por consulta, 10 segundos por consulta y 3 consultas a la vez por proyecto.
+
+## Modo solo lectura y escritura
+
+En la tarjeta **Base de datos** (Preview), los admins tienen el interruptor **Modo solo lectura**. Viene **activado**. Al desactivarlo (pide confirmación):
+
+- **Solo los admins** pueden ejecutar consultas que **cambian datos** (`INSERT`, `UPDATE`, `DELETE`, `CREATE`, `ALTER`, `DROP`, `TRUNCATE`...). Los demás miembros del proyecto siguen solo leyendo, aunque el modo esté activado.
+- En la consola, una consulta que cambia datos tiene dos botones: **Probar sin guardar** (la ejecuta y la **deshace**, para ver cuántas filas afectaría) y **Ejecutar y guardar**, que **pide confirmación** mostrando la sentencia. Lo que se guarda **no se puede deshacer desde aquí**.
+- Una consulta que solo lee sigue corriendo como siempre, en una transacción de solo lectura.
+- **Una sentencia por consulta**, y la transacción la maneja el panel: `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT` y `COPY` no se aceptan. Lo que no puede correr dentro de una transacción (`VACUUM`, `CREATE INDEX CONCURRENTLY`...) tampoco.
+- Volver a activar el modo solo lectura corta las escrituras al instante y no pide confirmación.
+- El servidor deja una línea en su log por cada sentencia que cambia datos (proyecto, comando, filas, si se guardó), **sin el texto de la consulta**.
+- Lo que el usuario de la base de datos puede hacer sigue limitado por sus propios permisos: es la última barrera. Para escribir, usa un usuario con solo los permisos que necesitas.
 
 ## Qué protege los datos
 
 | Capa | Qué hace |
 | --- | --- |
-| Solo lectura | Cada consulta corre en una transacción `READ ONLY` que siempre se deshace, con una sola sentencia por conexión: no se puede salir de ella con `COMMIT; ...` |
-| Filtro | Solo se aceptan textos que empiezan por una palabra de lectura; `INSERT`, `DROP`, `COPY`, `CALL`, `DO`... se rechazan antes de conectar |
+| Solo lectura | Con el modo activado (lo normal), cada consulta corre en una transacción `READ ONLY` que siempre se deshace, con una sola sentencia por conexión: no se puede salir de ella con `COMMIT; ...` |
+| Escritura | Solo con el modo desactivado, solo para admins, una sentencia por consulta y con commit explícito: sin confirmar, se ejecuta y se deshace |
+| Filtro | En solo lectura, solo se aceptan textos que empiezan por una palabra de lectura; lo demás se rechaza antes de conectar. En ningún modo se aceptan `COPY` ni el control de transacciones |
 | Tiempo y tamaño | 10 s por consulta, 500 filas, celdas cortadas |
 | Direcciones | Nunca se conecta a `localhost`, a `127.x`, ni a direcciones reservadas o de metadatos (`169.254.x`). Se comprueba todo lo que resuelve el nombre y se conecta a la dirección comprobada |
 | Contraseña | Cifrada con la `MASTER_KEY`; no llega al navegador, a los logs ni a los mensajes de error |

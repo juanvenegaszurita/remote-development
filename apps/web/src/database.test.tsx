@@ -4,6 +4,7 @@ import type { DatabaseStatus } from '@devpod/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DatabaseCard } from './components/DatabaseCard.js';
 import { parsePostgresUrl } from './files/postgresUrl.js';
+import { isReadingSql } from './files/sqlKind.js';
 
 describe('the URL Coolify shows (F32)', () => {
   it('splits it into the fields of the form', () => {
@@ -38,18 +39,18 @@ describe('the URL Coolify shows (F32)', () => {
 });
 
 const NONE: DatabaseStatus = { configured: false, config: null };
-const SOME: DatabaseStatus = {
-  configured: true,
-  config: {
-    host: 'k0abc-postgres',
-    port: 5432,
-    database: 'tienda',
-    username: 'lector',
-    ssl: 'disable',
-    hasPassword: true,
-    updatedAt: '2026-01-01T00:00:00.000Z',
-  },
-};
+const CONFIG = {
+  host: 'k0abc-postgres',
+  port: 5432,
+  database: 'tienda',
+  username: 'lector',
+  ssl: 'disable',
+  hasPassword: true,
+  readOnly: true,
+  updatedAt: '2026-01-01T00:00:00.000Z',
+} as const;
+const SOME: DatabaseStatus = { configured: true, config: CONFIG };
+const WRITABLE: DatabaseStatus = { configured: true, config: { ...CONFIG, readOnly: false } };
 
 let status: DatabaseStatus;
 let calls: Array<{ method: string; path: string; body?: Record<string, unknown> }>;
@@ -95,10 +96,19 @@ beforeEach(() => {
           username: String(body?.['username']),
           ssl: body?.['ssl'] === 'require' ? 'require' : 'disable',
           hasPassword: body?.['password'] !== undefined || (SOME.config?.hasPassword ?? false),
+          readOnly: body?.['readOnly'] !== false,
           updatedAt: '',
         },
       };
       return json(status);
+    }
+    if (pathname.endsWith('/database') && method === 'PATCH' && status.config) {
+      return json(
+        (status = {
+          configured: true,
+          config: { ...status.config, readOnly: body?.['readOnly'] === true },
+        }),
+      );
     }
     if (pathname.endsWith('/database') && method === 'DELETE') return json((status = NONE));
     if (pathname.endsWith('/test')) return json(testAnswer);
@@ -134,6 +144,17 @@ beforeEach(() => {
             : [['101', 'Luis']],
       });
     }
+    if (pathname.endsWith('/query') && !/^\s*select/i.test(String(body?.['sql']))) {
+      return json({
+        columns: [],
+        rows: [],
+        truncated: false,
+        durationMs: 4,
+        command: 'UPDATE',
+        rowCount: 3,
+        committed: body?.['commit'] === true,
+      });
+    }
     if (pathname.endsWith('/query')) {
       return json({
         columns: [{ name: 'total' }],
@@ -148,6 +169,30 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+});
+
+describe('what a statement does (F33)', () => {
+  it('tells the ones that only read from the ones that change data', () => {
+    for (const sql of [
+      'select 1',
+      '  WITH a AS (SELECT 1) SELECT * FROM a',
+      '-- x\nshow all',
+      '(select 1)',
+      'table t',
+    ]) {
+      expect(isReadingSql(sql), sql).toBe(true);
+    }
+    for (const sql of [
+      'update a set b = 1',
+      'DELETE FROM a',
+      '/* x */ drop table a',
+      'insert into a values (1)',
+      '',
+      '123',
+    ]) {
+      expect(isReadingSql(sql), sql).toBe(false);
+    }
+  });
 });
 
 const card = (isAdmin = true) => render(<DatabaseCard projectId="p1" isAdmin={isAdmin} />);
@@ -193,6 +238,7 @@ describe('the database card of the project (F32)', () => {
       database: 'tienda',
       username: 'lector',
       ssl: 'disable',
+      readOnly: true,
       password: 'clave',
     });
     expect(screen.getByText(/en k0abc-postgres:5432 · lector/)).toBeTruthy();
@@ -351,5 +397,155 @@ describe('exploring the database (F32)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Probar conexión' }));
     await waitFor(() => expect(screen.queryByText(/puede/)).toBeNull());
     expect(screen.getByText(/Conectado como/)).toBeTruthy();
+  });
+});
+
+describe('the read-only mode (F33)', () => {
+  const switchOf = () =>
+    screen.getByRole('switch', { name: 'Modo solo lectura' }) as HTMLInputElement;
+
+  it('is on by default, and the card says so', async () => {
+    status = SOME;
+    card();
+    expect(await screen.findByText(/PostgreSQL · solo lectura/)).toBeTruthy();
+    expect(switchOf().checked).toBe(true);
+  });
+
+  it('turning writes on asks first, and then the card says writes are on', async () => {
+    status = SOME;
+    card();
+    await screen.findByText(/PostgreSQL · solo lectura/);
+    fireEvent.click(switchOf());
+    const ask = screen.getByRole('alertdialog');
+    expect(within(ask).getByText(/cambian datos/)).toBeTruthy();
+    // Nothing changes until it is confirmed.
+    fireEvent.click(within(ask).getByRole('button', { name: 'Cancelar' }));
+    expect(calls.some((c) => c.method === 'PATCH')).toBe(false);
+    expect(switchOf().checked).toBe(true);
+
+    fireEvent.click(switchOf());
+    fireEvent.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Activar escritura' }),
+    );
+    expect(await screen.findByText(/PostgreSQL · escritura activada/)).toBeTruthy();
+    expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ readOnly: false });
+    expect(switchOf().checked).toBe(false);
+  });
+
+  it('turning it back on needs no question', async () => {
+    status = WRITABLE;
+    card();
+    await screen.findByText(/PostgreSQL · escritura activada/);
+    fireEvent.click(switchOf());
+    expect(await screen.findByText(/PostgreSQL · solo lectura/)).toBeTruthy();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ readOnly: true });
+  });
+
+  it('only an admin sees the switch', async () => {
+    status = SOME;
+    card(false);
+    await screen.findByText(/PostgreSQL · solo lectura/);
+    expect(screen.queryByRole('switch')).toBeNull();
+  });
+
+  it('the connection form has it checked, and what is chosen is sent', async () => {
+    card();
+    fireEvent.click(await screen.findByRole('button', { name: 'Conectar base de datos' }));
+    const box = screen.getByRole('checkbox', { name: /Solo lectura/ }) as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    fireEvent.change(screen.getByLabelText(/Pegar la URL/), {
+      target: { value: 'postgres://lector:clave@k0abc-postgres:5432/tienda' },
+    });
+    fireEvent.click(box);
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await screen.findByRole('button', { name: 'Explorar' });
+    expect(calls.find((c) => c.method === 'PUT')?.body).toMatchObject({ readOnly: false });
+  });
+});
+
+describe('the console with writes on (F33)', () => {
+  const open = async (writable: boolean, isAdmin = true) => {
+    status = writable ? WRITABLE : SOME;
+    card(isAdmin);
+    fireEvent.click(await screen.findByRole('button', { name: 'Explorar' }));
+    await screen.findByRole('button', { name: /clientes/ });
+    fireEvent.click(screen.getByRole('button', { name: 'Consulta' }));
+  };
+  const type = (sql: string) =>
+    fireEvent.change(screen.getByLabelText('Consulta SQL'), { target: { value: sql } });
+  const lastQuery = () => calls.filter((c) => c.path.endsWith('/query')).at(-1);
+
+  it('warns that writes are on', async () => {
+    await open(true);
+    expect(screen.getByText(/Modo escritura activado/)).toBeTruthy();
+    expect(screen.getByText(/se guardan de inmediato si las confirmas/)).toBeTruthy();
+  });
+
+  it('a read keeps its plain button and sends no commit', async () => {
+    await open(true);
+    type('SELECT 1');
+    expect(screen.queryByRole('button', { name: 'Probar sin guardar' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Ejecutar' }));
+    await screen.findByText('42');
+    expect(lastQuery()?.body).toEqual({ sql: 'SELECT 1' });
+  });
+
+  it('a statement that changes data can be tried without saving', async () => {
+    await open(true);
+    type('UPDATE clientes SET activo = false');
+    fireEvent.click(screen.getByRole('button', { name: 'Probar sin guardar' }));
+    expect(await screen.findByText(/UPDATE · 3 filas afectadas · no se guardó/)).toBeTruthy();
+    expect(lastQuery()?.body).toEqual({ sql: 'UPDATE clientes SET activo = false', commit: false });
+  });
+
+  it('saving asks first, showing the statement, and sends nothing if it is cancelled', async () => {
+    await open(true);
+    type('DELETE FROM clientes WHERE id = 7');
+    fireEvent.click(screen.getByRole('button', { name: 'Ejecutar y guardar' }));
+    const ask = screen.getByRole('alertdialog');
+    expect(within(ask).getByText('DELETE FROM clientes WHERE id = 7')).toBeTruthy();
+    expect(within(ask).getByText(/No se puede deshacer/)).toBeTruthy();
+    fireEvent.click(within(ask).getByRole('button', { name: 'Cancelar' }));
+    expect(calls.some((c) => c.path.endsWith('/query'))).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ejecutar y guardar' }));
+    fireEvent.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Ejecutar y guardar' }),
+    );
+    expect(await screen.findByText(/UPDATE · 3 filas afectadas · guardado/)).toBeTruthy();
+    expect(lastQuery()?.body).toEqual({ sql: 'DELETE FROM clientes WHERE id = 7', commit: true });
+  });
+
+  it('Ctrl+Enter on a statement that changes data asks too', async () => {
+    await open(true);
+    type('DROP TABLE clientes');
+    fireEvent.keyDown(screen.getByLabelText('Consulta SQL'), { key: 'Enter', ctrlKey: true });
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
+    expect(calls.some((c) => c.path.endsWith('/query'))).toBe(false);
+  });
+
+  it('with writes off, a statement is sent as it is and the answer is shown', async () => {
+    await open(false);
+    expect(screen.queryByText(/Modo escritura activado/)).toBeNull();
+    type('UPDATE clientes SET activo = false');
+    expect(screen.queryByRole('button', { name: 'Ejecutar y guardar' })).toBeNull();
+    failure = {
+      status: 409,
+      error: 'write_disabled',
+      message: 'Este proyecto está en modo solo lectura: esa consulta cambia datos.',
+    };
+    fireEvent.click(screen.getByRole('button', { name: 'Ejecutar' }));
+    expect(await screen.findByText(/modo solo lectura/)).toBeTruthy();
+  });
+
+  it('a member sees the warning, but has no buttons to save', async () => {
+    await open(true, false);
+    expect(
+      screen.getByText(/Solo un administrador puede ejecutar consultas que cambian datos/),
+    ).toBeTruthy();
+    type('UPDATE clientes SET activo = false');
+    expect(screen.queryByRole('button', { name: 'Ejecutar y guardar' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Probar sin guardar' })).toBeNull();
   });
 });

@@ -131,7 +131,11 @@ Los mensajes de Cursor (sesión o API key rechazada, no aparece «Nueva conversa
 | «Esa base de datos no existe en el servidor.» | El nombre de la base está mal (no es el nombre del recurso en Coolify, sino el de la base dentro de Postgres) |
 | «Hay un problema con la conexión segura.» | Cambia la opción de TLS: desactivada o requerida |
 | «Ese host no se puede usar: es este mismo pod…» | `localhost`, `127.x` y las direcciones reservadas están prohibidas. Usa el nombre interno de la base de datos |
-| «Este panel solo lee: usa SELECT, WITH, SHOW, EXPLAIN, TABLE o VALUES.» | La consulta empieza con otra palabra. Para cambiar datos usa otra herramienta; DevPod no escribe en la base |
+| «Este proyecto está en modo solo lectura: esa consulta cambia datos…» | Un admin puede desactivar el **Modo solo lectura** en la tarjeta Base de datos (Preview). Usa un usuario de la base con los permisos mínimos |
+| «Solo un administrador puede ejecutar consultas que cambian datos.» | Aunque el modo solo lectura esté desactivado, solo los admins escriben. Pídele a un admin que la ejecute |
+| «La transacción la maneja el panel…» o «COPY no se puede usar…» | No uses `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT` ni `COPY`. Para ver qué haría una sentencia sin guardarla, usa **Probar sin guardar** |
+| «cannot run inside a transaction block» | Sentencias como `VACUUM` o `CREATE INDEX CONCURRENTLY` no pueden correr dentro de una transacción, y el panel siempre usa una. Ejecútalas con otra herramienta |
+| «Este panel solo lee: usa SELECT, WITH, SHOW, EXPLAIN, TABLE o VALUES.» | La consulta empieza con otra palabra que no es SQL válido para el panel (vacía, un número o una orden de psql como `\dt`) |
 | «La consulta tardó demasiado (límite de 10 segundos)…» | Acótala (`WHERE`, `LIMIT`) o usa `EXPLAIN` para ver por qué es lenta |
 | «Hay varias consultas en curso en este proyecto.» | Espera un momento: hay un máximo de 3 a la vez |
 | No veo el botón para conectar | Solo los admins conectan, editan o desconectan |

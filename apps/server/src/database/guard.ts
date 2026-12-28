@@ -16,7 +16,11 @@ export type DatabaseErrorCode =
   | 'not_allowed'
   | 'too_long'
   | 'table_not_found'
-  | 'busy';
+  | 'busy'
+  /** The project is in read-only mode and the statement changes data (F33). */
+  | 'write_disabled'
+  /** Write mode is on, but only an admin runs statements that change data (F33). */
+  | 'admin_only';
 
 export class DatabaseError extends Error {
   override name = 'DatabaseError';
@@ -96,6 +100,45 @@ function bodyOf(sql: string): string {
     if (next === rest) return rest;
     rest = next;
   }
+}
+
+/** The transaction is the panel's: a statement of the person cannot open, close or split it. */
+const TRANSACTION_CONTROL = new Set([
+  'begin',
+  'start',
+  'commit',
+  'end',
+  'rollback',
+  'abort',
+  'savepoint',
+  'release',
+  'prepare',
+  'deallocate',
+]);
+
+/**
+ * What a text is, for the panel (F33): `read` runs in a read-only transaction, whatever the mode;
+ * `write` changes data and needs the write mode, an admin, and an explicit commit.
+ */
+export function classify(sql: string): { text: string; kind: 'read' | 'write' } {
+  const text = sql.trim();
+  if (text === '') throw new DatabaseError('not_allowed', 'Escribe una consulta.');
+  if (text.length > DB_SQL_MAX || text.includes('\0')) throw new DatabaseError('too_long');
+  const word = /^[A-Za-z]+/.exec(bodyOf(text))?.[0]?.toLowerCase() ?? '';
+  if (READING.has(word)) return { text, kind: 'read' };
+  if (TRANSACTION_CONTROL.has(word)) {
+    throw new DatabaseError(
+      'not_allowed',
+      'La transacción la maneja el panel: no uses BEGIN, COMMIT, ROLLBACK ni SAVEPOINT. Para probar sin guardar, usa «Probar sin guardar».',
+    );
+  }
+  if (word === 'copy') {
+    throw new DatabaseError('not_allowed', 'COPY no se puede usar desde este panel.');
+  }
+  if (word === '') {
+    throw new DatabaseError('not_allowed', 'Eso no empieza con una sentencia SQL.');
+  }
+  return { text, kind: 'write' };
 }
 
 /**

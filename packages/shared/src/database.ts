@@ -31,6 +31,8 @@ export const databaseConfigInputSchema = z.object({
   /** Empty or missing on an update: the saved password stays. */
   password: z.string().max(500).optional(),
   ssl: dbSslSchema.default('disable'),
+  /** On (the default): the panel only reads. Off (F33): admins can run statements that change data. */
+  readOnly: z.boolean().default(true),
 });
 export type DatabaseConfigInput = z.infer<typeof databaseConfigInputSchema>;
 
@@ -42,9 +44,13 @@ export const databaseConfigSchema = z.object({
   username: z.string(),
   ssl: dbSslSchema,
   hasPassword: z.boolean(),
+  readOnly: z.boolean(),
   updatedAt: z.string(),
 });
 export type DatabaseConfig = z.infer<typeof databaseConfigSchema>;
+
+/** PATCH /api/projects/:id/database: turn the read-only mode on or off (F33). */
+export const databaseModeInputSchema = z.object({ readOnly: z.boolean() });
 
 /** GET /api/projects/:id/database */
 export const databaseStatusSchema = z.object({
@@ -91,6 +97,11 @@ export const dbResultSchema = z.object({
   /** There were more rows than the panel shows, or a cell was cut. */
   truncated: z.boolean(),
   durationMs: z.number(),
+  /** Only for a statement that changes data (F33): what Postgres ran, and how many rows. */
+  command: z.string().nullable().optional(),
+  rowCount: z.number().nullable().optional(),
+  /** `true`: saved. `false`: it ran and was undone (a trial). Missing: it only read. */
+  committed: z.boolean().optional(),
 });
 export type DbResult = z.infer<typeof dbResultSchema>;
 
@@ -106,4 +117,11 @@ export const dbTableDataSchema = dbResultSchema.extend({
 export type DbTableData = z.infer<typeof dbTableDataSchema>;
 
 /** POST /api/projects/:id/database/query */
-export const dbQueryInputSchema = z.object({ sql: z.string().min(1).max(DB_SQL_MAX) });
+export const dbQueryInputSchema = z.object({
+  sql: z.string().min(1).max(DB_SQL_MAX),
+  /**
+   * For a statement that changes data (F33): `true` saves it; anything else runs it and undoes it,
+   * to see what it would do. A reading query ignores it.
+   */
+  commit: z.boolean().optional(),
+});

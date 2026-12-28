@@ -29,6 +29,8 @@ export function DatabaseCard({ projectId, isAdmin }: { projectId: string; isAdmi
   const [exploring, setExploring] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [removeError, setRemoveError] = useState<string | null>(null);
+  const [enabling, setEnabling] = useState(false);
+  const [modeError, setModeError] = useState<string | null>(null);
 
   useEffect(() => {
     let current = true;
@@ -80,7 +82,38 @@ export function DatabaseCard({ projectId, isAdmin }: { projectId: string; isAdmi
               en {config.host}:{config.port} · {config.username}
             </span>
           </p>
-          <p className="mt-1 text-xs text-zinc-500">PostgreSQL · solo lectura</p>
+          <p className={`mt-1 text-xs ${config.readOnly ? 'text-zinc-500' : 'text-red-300'}`}>
+            PostgreSQL · {config.readOnly ? 'solo lectura' : 'escritura activada'}
+          </p>
+          {isAdmin && (
+            <label className="mt-3 flex items-center gap-2 text-sm text-zinc-300">
+              <input
+                type="checkbox"
+                role="switch"
+                checked={config.readOnly}
+                onChange={() => {
+                  setModeError(null);
+                  if (config.readOnly) {
+                    // Turning writes on is asked for; turning them off is not.
+                    setEnabling(true);
+                    return;
+                  }
+                  databaseApi.setReadOnly(projectId, true).then(
+                    (data) => setState({ status: 'ready', data }),
+                    (error: unknown) =>
+                      setModeError(messageOf(error, 'No se pudo cambiar el modo.')),
+                  );
+                }}
+                className="size-4"
+              />
+              Modo solo lectura
+            </label>
+          )}
+          {modeError && (
+            <p role="alert" className="mt-2 text-sm text-red-300">
+              {modeError}
+            </p>
+          )}
           <div className="mt-3 flex flex-wrap gap-2">
             <button
               type="button"
@@ -129,9 +162,34 @@ export function DatabaseCard({ projectId, isAdmin }: { projectId: string; isAdmi
           <DatabaseExplorer
             projectId={projectId}
             config={config}
+            isAdmin={isAdmin}
             onClose={() => setExploring(false)}
           />
         </Suspense>
+      )}
+      {enabling && (
+        <ConfirmDialog
+          title="¿Desactivar el modo solo lectura?"
+          confirmLabel="Activar escritura"
+          busyLabel="Activando…"
+          busy={false}
+          error={modeError}
+          onConfirm={() => {
+            databaseApi.setReadOnly(projectId, false).then(
+              (data) => {
+                setState({ status: 'ready', data });
+                setEnabling(false);
+              },
+              (error: unknown) => setModeError(messageOf(error, 'No se pudo cambiar el modo.')),
+            );
+          }}
+          onCancel={() => setEnabling(false)}
+        >
+          Los administradores podrán ejecutar desde la consola consultas que{' '}
+          <strong>cambian datos</strong> (INSERT, UPDATE, DELETE, CREATE, DROP…). Cada una pide
+          confirmación y se puede probar sin guardar, pero lo que se guarda no se puede deshacer
+          desde aquí. Usa un usuario de la base de datos con los permisos mínimos.
+        </ConfirmDialog>
       )}
       {removing && (
         <ConfirmDialog
@@ -176,6 +234,7 @@ function ConnectForm(props: {
   const [username, setUsername] = useState(current?.username ?? '');
   const [password, setPassword] = useState('');
   const [ssl, setSsl] = useState<'disable' | 'require'>(current?.ssl ?? 'disable');
+  const [readOnly, setReadOnly] = useState(current?.readOnly ?? true);
   const [pasted, setPasted] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string; field?: string } | null>(null);
@@ -207,6 +266,7 @@ function ConnectForm(props: {
         database,
         username,
         ssl,
+        readOnly,
         ...(password === '' ? {} : { password }),
       });
       props.onSaved(data);
@@ -300,10 +360,24 @@ function ConnectForm(props: {
             <option value="require">Requerida (sin verificar el certificado)</option>
           </select>
         </label>
+        <label className="flex items-start gap-2 text-sm text-zinc-300">
+          <input
+            type="checkbox"
+            checked={readOnly}
+            onChange={(event) => setReadOnly(event.target.checked)}
+            className="mt-1 size-4"
+          />
+          <span>
+            Solo lectura (recomendado)
+            <span className="block text-xs text-zinc-500">
+              Sin marcar, los administradores pueden ejecutar consultas que cambian datos.
+            </span>
+          </span>
+        </label>
         <p className="rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-          Crea un usuario de <strong>solo lectura</strong> para esto. El panel solo ejecuta
-          consultas de lectura, pero un usuario con permisos de escritura sigue siendo un riesgo. El
-          pod de DevPod tiene que estar en la misma red de Docker que la base de datos.
+          Lo más seguro es un usuario de <strong>solo lectura</strong> en la base de datos: un
+          usuario con permisos de escritura o un superusuario sigue siendo un riesgo. El pod de
+          DevPod tiene que estar en la misma red de Docker que la base de datos.
         </p>
         {error && (
           <p role="alert" className="text-sm text-red-300">

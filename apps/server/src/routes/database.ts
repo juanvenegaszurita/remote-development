@@ -1,6 +1,11 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import { databaseConfigInputSchema, dbQueryInputSchema } from '@devpod/shared';
+import {
+  databaseConfigInputSchema,
+  databaseModeInputSchema,
+  dbQueryInputSchema,
+} from '@devpod/shared';
+import { currentUser } from '../auth/index.js';
 import { DatabaseError, type DatabaseErrorCode } from '../database/guard.js';
 import type { DatabaseService } from '../database/service.js';
 
@@ -28,6 +33,11 @@ const messages: Record<DatabaseErrorCode, [number, string]> = {
   too_long: [400, 'La consulta es demasiado larga.'],
   table_not_found: [404, 'Esa tabla ya no existe.'],
   busy: [429, 'Hay varias consultas en curso en este proyecto. Espera un momento.'],
+  write_disabled: [
+    409,
+    'Este proyecto está en modo solo lectura: esa consulta cambia datos. Un administrador puede desactivar el modo solo lectura.',
+  ],
+  admin_only: [403, 'Solo un administrador puede ejecutar consultas que cambian datos.'],
 };
 
 function send(reply: FastifyReply, error: unknown): FastifyReply {
@@ -69,6 +79,19 @@ export function registerDatabaseRoutes(app: FastifyInstance, database: DatabaseS
     }
     try {
       return database.save(request.params.id, body.data);
+    } catch (error) {
+      return send(reply, error);
+    }
+  });
+
+  // Admins only (see the policy): the read-only mode, from the card.
+  app.patch<Id>('/api/projects/:id/database', async (request, reply) => {
+    const body = databaseModeInputSchema.safeParse(request.body);
+    if (!body.success) {
+      return reply.code(400).send({ error: 'invalid_input', message: 'Falta el modo.' });
+    }
+    try {
+      return database.setReadOnly(request.params.id, body.data.readOnly);
     } catch (error) {
       return send(reply, error);
     }
@@ -120,7 +143,11 @@ export function registerDatabaseRoutes(app: FastifyInstance, database: DatabaseS
         .send({ error: 'too_long', message: 'Escribe una consulta (hasta 20 000 caracteres).' });
     }
     try {
-      return await database.query(request.params.id, body.data.sql);
+      return await database.query(request.params.id, body.data.sql, {
+        isAdmin: currentUser(request).role === 'admin',
+        // Without an explicit true, a statement that changes data is run and undone.
+        commit: body.data.commit === true,
+      });
     } catch (error) {
       return send(reply, error);
     }

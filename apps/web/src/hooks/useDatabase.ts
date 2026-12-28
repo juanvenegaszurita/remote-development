@@ -21,6 +21,9 @@ export const databaseApi = {
     api(base(projectId), databaseStatusSchema),
   save: (projectId: string, input: DatabaseConfigInput): Promise<DatabaseStatus> =>
     api(base(projectId), databaseStatusSchema, { method: 'PUT', body: input }),
+  /** The read-only mode on or off (admins). */
+  setReadOnly: (projectId: string, readOnly: boolean): Promise<DatabaseStatus> =>
+    api(base(projectId), databaseStatusSchema, { method: 'PATCH', body: { readOnly } }),
   remove: (projectId: string): Promise<DatabaseStatus> =>
     api(base(projectId), databaseStatusSchema, { method: 'DELETE' }),
   test: (projectId: string): Promise<DatabaseTest> =>
@@ -32,6 +35,10 @@ export const databaseApi = {
       `${base(projectId)}/table?schema=${encodeURIComponent(schema)}&name=${encodeURIComponent(name)}&page=${page}`,
       dbTableDataSchema,
     ),
-  query: (projectId: string, sql: string): Promise<DbResult> =>
-    api(`${base(projectId)}/query`, dbResultSchema, { method: 'POST', body: { sql } }),
+  /** `commit` only matters for a statement that changes data: without it, it is run and undone. */
+  query: (projectId: string, sql: string, commit?: boolean): Promise<DbResult> =>
+    api(`${base(projectId)}/query`, dbResultSchema, {
+      method: 'POST',
+      body: { sql, ...(commit === undefined ? {} : { commit }) },
+    }),
 };

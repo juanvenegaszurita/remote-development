@@ -12,8 +12,8 @@ import {
 } from '@devpod/shared';
 import type { Vault } from '../credentials/vault.js';
 import {
-  assertReadable,
   cellText,
+  classify,
   DatabaseError,
   isForbiddenAddress,
   quoteIdentifier,
@@ -30,7 +30,27 @@ export interface DatabaseServiceDeps {
   connector?: PgConnector;
   /** Tests give a fake DNS. */
   lookup?: Lookup;
+  /** A statement that changes data ran (never its text: it can carry secrets). */
+  onWrite?: (event: WriteEvent) => void;
   now?: () => Date;
+}
+
+/** What the server logs of a statement that changes data (F33). */
+export interface WriteEvent {
+  projectId: string;
+  command: string | null;
+  rowCount: number | null;
+  committed: boolean;
+  ok: boolean;
+  chars: number;
+}
+
+/** Who asks and what they accept, for a query (F33). */
+export interface QueryOptions {
+  /** Only an admin runs statements that change data. */
+  isAdmin: boolean;
+  /** Save what a statement changes; otherwise it is run and undone. */
+  commit: boolean;
 }
 
 export interface DatabaseService {
@@ -38,10 +58,12 @@ export interface DatabaseService {
   /** Admins only (the route): it points the server at an address of its own network. */
   save(projectId: string, input: DatabaseConfigInput): DatabaseStatus;
   remove(projectId: string): void;
+  /** Turns the read-only mode on or off (admins only, by the route). */
+  setReadOnly(projectId: string, readOnly: boolean): DatabaseStatus;
   test(projectId: string): Promise<DatabaseTest>;
   tables(projectId: string): Promise<DbTables>;
   table(projectId: string, schema: string, name: string, page: number): Promise<DbTableData>;
-  query(projectId: string, sql: string): Promise<DbResult>;
+  query(projectId: string, sql: string, options: QueryOptions): Promise<DbResult>;
 }
 
 interface Row {
@@ -50,6 +72,7 @@ interface Row {
   database: string;
   username: string;
   ssl: 'disable' | 'require';
+  read_only: number;
   password_ciphertext: Buffer | null;
   password_iv: Buffer | null;
   password_auth_tag: Buffer | null;
@@ -86,17 +109,20 @@ export function createDatabaseService(deps: DatabaseServiceDeps): DatabaseServic
   const find = db.prepare<[string], Row>('SELECT * FROM project_databases WHERE project_id = ?');
   const upsert = db.prepare(
     `INSERT INTO project_databases
-       (project_id, host, port, database, username, ssl,
+       (project_id, host, port, database, username, ssl, read_only,
         password_ciphertext, password_iv, password_auth_tag, password_key_version, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (project_id) DO UPDATE SET
        host = excluded.host, port = excluded.port, database = excluded.database,
-       username = excluded.username, ssl = excluded.ssl,
+       username = excluded.username, ssl = excluded.ssl, read_only = excluded.read_only,
        password_ciphertext = excluded.password_ciphertext, password_iv = excluded.password_iv,
        password_auth_tag = excluded.password_auth_tag,
        password_key_version = excluded.password_key_version, updated_at = excluded.updated_at`,
   );
   const drop = db.prepare('DELETE FROM project_databases WHERE project_id = ?');
+  const setMode = db.prepare(
+    'UPDATE project_databases SET read_only = ?, updated_at = ? WHERE project_id = ?',
+  );
   const running = new Map<string, number>();
   const context = (projectId: string) => `database:${projectId}`;
 
@@ -115,6 +141,7 @@ export function createDatabaseService(deps: DatabaseServiceDeps): DatabaseServic
             username: row.username,
             ssl: row.ssl,
             hasPassword: row.password_ciphertext !== null,
+            readOnly: row.read_only !== 0,
             updatedAt: row.updated_at,
           },
         }
@@ -162,10 +189,13 @@ export function createDatabaseService(deps: DatabaseServiceDeps): DatabaseServic
   async function withSession<T>(
     projectId: string,
     job: (session: PgSession) => Promise<T>,
+    /** A statement that changes data: the connection can write, the project must allow it. */
+    write = false,
   ): Promise<T> {
     must(projectId);
     const row = find.get(projectId);
     if (!row) throw new DatabaseError('not_configured');
+    if (write && row.read_only !== 0) throw new DatabaseError('write_disabled');
     if ((running.get(projectId) ?? 0) >= MAX_PARALLEL) throw new DatabaseError('busy');
     running.set(projectId, (running.get(projectId) ?? 0) + 1);
     const password = passwordOf(projectId, row);
@@ -181,6 +211,7 @@ export function createDatabaseService(deps: DatabaseServiceDeps): DatabaseServic
         user: row.username,
         password,
         tls: row.ssl === 'require',
+        readOnly: !write,
       });
       return await job(session);
     } catch (error) {
@@ -261,6 +292,7 @@ export function createDatabaseService(deps: DatabaseServiceDeps): DatabaseServic
         input.database,
         input.username,
         input.ssl,
+        input.readOnly ? 1 : 0,
         secret.password_ciphertext,
         secret.password_iv,
         secret.password_auth_tag,
@@ -273,6 +305,13 @@ export function createDatabaseService(deps: DatabaseServiceDeps): DatabaseServic
     remove(projectId) {
       must(projectId);
       drop.run(projectId);
+    },
+
+    setReadOnly(projectId, readOnly) {
+      must(projectId);
+      if (!find.get(projectId)) throw new DatabaseError('not_configured');
+      setMode.run(readOnly ? 1 : 0, now().toISOString(), projectId);
+      return statusOf(find.get(projectId));
     },
 
     test: (projectId) =>
@@ -366,13 +405,44 @@ export function createDatabaseService(deps: DatabaseServiceDeps): DatabaseServic
         };
       }),
 
-    query: async (projectId, sql) => {
+    query: async (projectId, sql, options) => {
       must(projectId);
-      const text = assertReadable(sql);
-      return withSession(projectId, async (session) => {
-        const started = Date.now();
-        return shape(await session.read(text, [], DB_MAX_ROWS), started);
-      });
+      const { text, kind } = classify(sql);
+      if (kind === 'read') {
+        return withSession(projectId, async (session) => {
+          const started = Date.now();
+          return shape(await session.read(text, [], DB_MAX_ROWS), started);
+        });
+      }
+      // A statement that changes data: the mode of the project, then who asks, then the commit.
+      const row = find.get(projectId);
+      if (!row) throw new DatabaseError('not_configured');
+      if (row.read_only !== 0) throw new DatabaseError('write_disabled');
+      if (!options.isAdmin) throw new DatabaseError('admin_only');
+      const committed = options.commit;
+      const report = (partial: Pick<WriteEvent, 'command' | 'rowCount' | 'ok'>) =>
+        deps.onWrite?.({ projectId, committed, chars: text.length, ...partial });
+      try {
+        const result = await withSession(
+          projectId,
+          async (session) => {
+            const started = Date.now();
+            const raw = await session.write(text, [], DB_MAX_ROWS, committed);
+            return {
+              ...shape(raw, started),
+              command: raw.command ?? null,
+              rowCount: raw.rowCount ?? null,
+              committed,
+            };
+          },
+          true,
+        );
+        report({ command: result.command, rowCount: result.rowCount, ok: true });
+        return result;
+      } catch (error) {
+        report({ command: null, rowCount: null, ok: false });
+        throw error;
+      }
     },
   };
 }
