@@ -20,6 +20,18 @@ Los mensajes están como los ves en la app. Si no encuentras el tuyo, mira el te
 | La descarga falla o se baja un archivo con el mensaje de error | El archivo ya no está en el proyecto (lo borró o movió Claude), o el proyecto no está listo. Actualiza la lista de archivos |
 | No aparece el botón de descarga en una fila | Es una carpeta o un enlace que sale del proyecto: solo se descargan archivos del proyecto |
 
+## Contexto para la IA
+
+| Qué ves | Qué hacer |
+| --- | --- |
+| No encuentro dónde escribirlo | **Editar proyecto → Contexto para la IA**. Solo el dueño y los admins ven la edición del proyecto |
+| «El contexto puede tener hasta 20 000 caracteres.» | Acórtalo: se carga en cada mensaje y gasta cuota. Unas pocas secciones cortas rinden más |
+| «Claude no pudo proponer el contexto.» | Falló la pregunta a Claude (token vencido, sin cuota, tardó demasiado). Inténtalo de nuevo, o escríbelo a mano |
+| «Ya se está generando una propuesta para este proyecto.» | Espera: solo hay un borrador a la vez por proyecto |
+| Guardé el contexto y la IA no lo tuvo en cuenta | Vale desde el **siguiente** mensaje, no el que ya está en curso. Con **Cursor**, no se sabe si lee `.cursor/rules` sin pantalla: avisa |
+| El contexto aparece en **Cambios** | No debería: DevPod lo oculta con `.git/info/exclude`. Si pasa, el repo puede tener otro `.git/info/exclude` o una carpeta `.claude` propia: avisa |
+| Borré el archivo y volvió | Es lo esperado: DevPod lo reescribe antes de cada mensaje. Para quitarlo, vacía el contexto y guarda |
+
 ## Versiones y actualizaciones
 
 | Qué ves | Qué hacer |

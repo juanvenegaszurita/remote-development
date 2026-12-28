@@ -107,13 +107,23 @@ describe('EditProjectForm', () => {
   });
 
   it('shows a rejected token next to its field', async () => {
+    // Only saving the project is refused: the context of the project (F39) loads as usual.
     vi.stubGlobal(
       'fetch',
-      respond(422, {
-        error: 'no_push_permission',
-        message: 'El token no puede subir cambios a este repo.',
-        field: 'token',
-      }),
+      vi.fn((url: string, init?: RequestInit) =>
+        Promise.resolve(
+          url.endsWith('/context')
+            ? Response.json({ text: '', updatedAt: null })
+            : Response.json(
+                {
+                  error: 'no_push_permission',
+                  message: 'El token no puede subir cambios a este repo.',
+                  field: 'token',
+                },
+                { status: init?.method === 'PATCH' ? 422 : 200 },
+              ),
+        ),
+      ),
     );
     const onSaved = vi.fn();
     render(<EditProjectForm project={project} onSaved={onSaved} onCancel={() => undefined} />);

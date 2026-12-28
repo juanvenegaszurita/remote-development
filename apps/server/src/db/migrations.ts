@@ -464,4 +464,14 @@ export const migrations: readonly Migration[] = [
         ADD COLUMN read_only INTEGER NOT NULL DEFAULT 1 CHECK (read_only IN (0, 1));
     `,
   },
+  {
+    id: 22,
+    name: 'project_ai_context',
+    // What the AIs should know about a project, in every conversation (F39). Kept here and
+    // written to the files each AI reads; '' is none.
+    sql: `
+      ALTER TABLE projects ADD COLUMN ai_context TEXT NOT NULL DEFAULT '';
+      ALTER TABLE projects ADD COLUMN ai_context_updated_at TEXT;
+    `,
+  },
 ];

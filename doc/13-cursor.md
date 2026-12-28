@@ -43,6 +43,10 @@ El pod guarda lo de Cursor (su sesión, sus chats y su configuración) en el vol
 
 En el chat, abre el selector de conversaciones: si Cursor está instalado y tiene su key, además de **Nueva conversación** verás **Nueva conversación con Cursor**. Las conversaciones de Cursor llevan la etiqueta **Cursor**, y el proveedor **no cambia** una vez creada. Si no ves la opción, Cursor no está instalado o le falta la key (pantalla **Cursor**).
 
+## El contexto del proyecto
+
+Cursor también recibe el [contexto del proyecto](16-contexto-para-la-ia.md) (el que escribes en **Editar proyecto**), en `.cursor/rules/devpod-context.mdc`. Que `cursor-agent` lo lea al correr sin pantalla **no está verificado**: si Cursor parece ignorarlo, avisa.
+
 ## Seguridad
 
 Claude trae su propio aislamiento; Cursor no, así que DevPod lo ejecuta **dentro de bubblewrap**: ve su proyecto y nada más (ni los otros proyectos, ni los datos de DevPod, ni los archivos de Claude). Sí tiene internet, porque necesita hablar con Cursor. No recibe ninguna credencial de DevPod, de GitHub ni de Claude (solo su propia sesión o API key), así que **no puede hacer `git push`**: solo **Publicar** sube código. Más en [Seguridad](11-seguridad.md).

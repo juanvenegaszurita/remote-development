@@ -5,6 +5,7 @@ export * from './coolify.js';
 export * from './deploy.js';
 export * from './events.js';
 export * from './database.js';
+export * from './context.js';
 export * from './files.js';
 export * from './sql.js';
 export * from './github.js';

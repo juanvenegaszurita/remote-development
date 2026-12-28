@@ -81,7 +81,11 @@ async function readCapped(path: string): Promise<string | null> {
  * that say how it builds and runs, cut to a size. The repo is untrusted text for the prompt:
  * Claude has no tools here, and its answer is checked and then shown to a person to edit.
  */
-export async function collectRepoSnapshot(repoDir: string): Promise<string> {
+export async function collectRepoSnapshot(
+  repoDir: string,
+  /** More files to read at the root (and one level down), besides the ones that build the app. */
+  extraFiles: readonly string[] = [],
+): Promise<string> {
   const listed: string[] = [];
   const walk = async (relative: string, depth: number): Promise<void> => {
     if (listed.length >= MAX_LISTED) return;
@@ -106,8 +110,11 @@ export async function collectRepoSnapshot(repoDir: string): Promise<string> {
   // The Docker files with another name (Dockerfile.prod, docker-compose.prod.yml) say how it runs.
   const dockerFiles = listed.filter((p) => !p.includes('/') && DOCKER_FILE.test(p));
   const candidates = [
-    ...new Set([...KEY_FILES, ...dockerFiles]),
-    ...listed.filter((p) => p.split('/').length === 2 && KEY_FILES.includes(p.split('/')[1] ?? '')),
+    ...new Set([...KEY_FILES, ...extraFiles, ...dockerFiles]),
+    ...listed.filter(
+      (p) =>
+        p.split('/').length === 2 && [...KEY_FILES, ...extraFiles].includes(p.split('/')[1] ?? ''),
+    ),
   ];
   for (const path of candidates) {
     if (total >= MAX_TOTAL) break;

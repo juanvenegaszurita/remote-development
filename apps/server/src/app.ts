@@ -10,6 +10,8 @@ import { registerDeployRoutes } from './routes/deploy.js';
 import { registerRollbackRoutes } from './routes/rollback.js';
 import { DEV_VERSION, DEV_VERSIONS, type AppVersions } from './version.js';
 import { registerDatabaseRoutes } from './routes/database.js';
+import { registerContextRoutes } from './routes/context.js';
+import type { ProjectContext } from './projects/context.js';
 import type { DatabaseService } from './database/service.js';
 import type { Rollback } from './deploy/rollback.js';
 import { registerChangesRoutes } from './routes/changes.js';
@@ -67,6 +69,8 @@ export interface AppDeps {
   /** What this server and the PWA it serves are (F36); without it, "dev". */
   versions?: AppVersions;
   database?: DatabaseService;
+  /** What the AIs should know about each project (F39). */
+  context?: ProjectContext;
   workflows?: WorkflowEngine;
   push?: PushService;
   /** Claude token expiry for GET /api/status. */
@@ -159,6 +163,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   if (deps.deploy) registerDeployRoutes(app, deps.deploy);
   if (deps.rollback) registerRollbackRoutes(app, deps.rollback);
   if (deps.database) registerDatabaseRoutes(app, deps.database);
+  if (deps.context) registerContextRoutes(app, deps.context);
   if (deps.workflows) registerWorkflowRoutes(app, deps.workflows);
   if (deps.push) registerPushRoutes(app, deps.push);
   if (deps.sessions) {

@@ -244,6 +244,22 @@ Cada despliegue de `main` es una versión, con un número para el **front** (`ap
 
 **Sin verificar:** el workflow y la llamada a Coolify no se ejecutaron nunca; que Coolify entregue `SOURCE_COMMIT` al build; y el comportamiento del service worker al recargar en un navegador real (y en la app instalada en iPhone).
 
+## Contexto del proyecto para la IA
+
+Cada proyecto puede tener un texto de contexto (F39): lo que Claude y Cursor deben saber de él en **todas** las conversaciones. Se escribe en la PWA y DevPod lo pone en los archivos que cada IA ya lee sola, así que no viaja en los mensajes ni en el historial de la conversación.
+
+| Qué | Cómo |
+| --- | --- |
+| Guardado | `projects.ai_context` y `ai_context_updated_at` (migración 22). Hasta 20 000 caracteres (`AI_CONTEXT_MAX`); se carga en cada mensaje, así que su tamaño es cuota |
+| Archivos | `projects/context.ts`: `.claude/rules/devpod-context.md` (memoria del proyecto de Claude, igual que `devpod-workspace.md`) y `.cursor/rules/devpod-context.mdc` (regla `alwaysApply: true` de Cursor, con su *front matter* primero). Los dos llevan `<!-- devpod:context -->` |
+| Seguridad de los archivos | Las rutas se resuelven con `paths.resolveInProject` (un `.claude` que sale del proyecto por un enlace se rechaza). Nunca se escribe sobre un archivo que no tenga la marca ni a través de un enlace; se escribe un temporal y se renombra. Con contexto vacío se borran solo los propios |
+| Fuera de git | En un proyecto de un repo (la carpeta es el repo) se agregan al `.git/info/exclude`; así no entran a Cambios, ni a Publicar, y `git clean -f -d` de Descartar (sin `-x`) los respeta. En uno de varios repos la carpeta no es un repo |
+| Cuándo | Al guardar, y antes de **cada turno** (`SessionServiceDeps.prepareProject`, dentro de la cola del proyecto, sin lanzar nunca): si faltan o cambiaron se reescriben. Cada turno es un proceso nuevo del CLI, así que un cambio vale desde el siguiente mensaje, también en conversaciones ya empezadas |
+| Borrador | `POST …/context/proposal`: Claude **sin herramientas** (`createClaudeAsker`) lee el mismo resumen del repo que la propuesta de Coolify (`collectRepoSnapshot`, más `CLAUDE.md` y `AGENTS.md`; nunca `.env`) y escribe Markdown en español. Se devuelve sin guardar. Uno a la vez por proyecto |
+| Quién | Leer: cualquiera con el proyecto (`use('project')`). Cambiar y pedir borrador: el dueño y los admins (`manage`) |
+
+**Sin verificar:** que `cursor-agent -p` lea `.cursor/rules/*.mdc` sin pantalla (nunca se ejecutó un Cursor real; si lo ignora, la alternativa es anteponer el contexto al mensaje, con el costo de repetirlo en el historial de cada turno).
+
 ## Conectores MCP
 
 Como los conectores de Claude: cada persona agrega servicios que Claude puede usar por MCP (pantalla Conectores, `#/connectors`). Son de quien los agrega: los turnos de chat que esa persona envía cargan sus conectores activos, y nadie más los ve ni los usa, ni siquiera un administrador. Los turnos que no manda una persona (Traer de GitHub, flujos Spec-Driven y orquestaciones) no cargan conectores.
@@ -426,6 +442,9 @@ devpod/
 | `POST /api/projects/:id/database/query` | `{sql, commit?}`. Una sola consulta de lectura (`SELECT`, `WITH`, `SHOW`, `EXPLAIN`, `TABLE`, `VALUES`) corre siempre en una transacción de solo lectura: 500 filas, 10 s, celdas de hasta 2000 caracteres. Todo lo demás (F33, F34) —sentencias que cambian datos, o un **script** de varias (hasta 50, partido por `;` fuera de textos, nombres, `$$` y comentarios)— solo corre con el modo solo lectura desactivado (409 `write_disabled`) y **para cualquiera con el proyecto** (no solo admins); va en una sola transacción (`BEGIN`/`COMMIT`, todas o ninguna) y **solo se guarda con `commit: true`**, si no se ejecuta y se deshace. Nunca `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT` ni `COPY`, en ninguna sentencia (400 `not_allowed`). Responde `command`, `rowCount`, `committed` y, en un script, `statements` |
 | `POST /api/projects/:id/database/table/row` | Cambia **una celda de una fila** (F34): `{schema, name, key, column, value, commit?}`. Solo con el modo desactivado y para cualquiera con el proyecto. El servidor comprueba en el catálogo que sea una tabla (no vista) con clave primaria, que `key` sea exactamente esa clave y que la columna exista y no sea de la clave; arma `UPDATE "s"."t" SET "c" = $1 WHERE "k" = $2...` con los valores como parámetros y exige que toque **exactamente una fila** (409 `row_mismatch`, y no se guarda nada). Sin `commit: true` se ejecuta y se deshace |
 | `POST /api/projects/:id/publish/suggestion` | Mensaje de commit sugerido por Claude (`claude -p` sin herramientas ni sesión) a partir del diff |
+| `GET /api/projects/:id/context` | El contexto del proyecto para la IA (F39): `{text, updatedAt}`. Cualquiera con el proyecto |
+| `PUT /api/projects/:id/context` | `{text}` (hasta 20 000 caracteres): lo guarda y reescribe los archivos de Claude y de Cursor. Dueño y admins |
+| `POST /api/projects/:id/context/proposal` | Un borrador escrito por Claude tras leer el proyecto; no lo guarda. Dueño y admins; uno a la vez por proyecto |
 | `GET /api/version` | **Pública.** Las versiones del front que se sirve y del servidor, el commit corto y cuándo se construyó (F36). Cualquier otra ruta `/api/*` responde 426 a una PWA de otra versión |
 | `GET /api/status` | Estado del pod para la PWA: fecha de vencimiento del token de Claude y días que faltan, y uso de la suscripción (`claudeUsage`: sesión de 5 horas y semana, con su hora de reinicio; `null` hasta el primer turno). Con `providers`: la lista de proveedores del pod con `installed` y `configured` (F22) |
 | `GET /api/claude/session` | Solo admins. De dónde viene el token de la suscripción (`login`, `environment` o `none`), su vencimiento y el estado del inicio de sesión (`idle`, `starting`, `awaiting_code` con el enlace, `verifying`, `done`, `failed`). Nunca incluye el token ni lo que imprime el CLI |

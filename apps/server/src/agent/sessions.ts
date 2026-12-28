@@ -124,6 +124,11 @@ export interface SessionServiceDeps {
   afterTurn?: (projectId: string) => Promise<void>;
   /** The global agents, read at each turn (F10-01). */
   agents?: () => CliAgents;
+  /**
+   * Before every turn, inside the project's queue slot: the files the AIs read about the project
+   * (its context, F39) are made sure to be there. It must not throw.
+   */
+  prepareProject?: (projectId: string) => Promise<void>;
   /** A person's enabled connectors for a turn, built in the turn's private folder (F12). */
   connectors?: (userId: string, dir: string) => TurnConnectors;
   /** Every finished turn (push notifications). Must not throw. */
@@ -459,6 +464,7 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
     const project = q.project.get(session.project_id);
     if (!project) throw new SessionError('project_not_found', 'project not found');
     const projectDir = paths.projectDir(project.slug);
+    await deps.prepareProject?.(session.project_id);
 
     q.setStatus.run('running', sessionId);
     emit(sessionId, { type: 'turn_started', turnId });

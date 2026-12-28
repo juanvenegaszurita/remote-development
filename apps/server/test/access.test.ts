@@ -282,6 +282,7 @@ describe('route policies', () => {
       deploy: stub,
       rollback: stub,
       database: stub,
+      context: stub,
       workflows: stub,
       push: stub,
       claude: stub,

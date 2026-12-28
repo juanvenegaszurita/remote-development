@@ -36,6 +36,7 @@ import { createDeployProposer } from './deploy/proposal.js';
 import { createProvisioner, ProvisionError } from './deploy/provision.js';
 import { createDatabaseService } from './database/service.js';
 import { createRollback } from './deploy/rollback.js';
+import { createProjectContext } from './projects/context.js';
 import { loadVersions } from './version.js';
 import { createPublishDeployer } from './deploy/trigger.js';
 import { createDeployService, DeployError } from './deploy/status.js';
@@ -226,9 +227,18 @@ const claudeLogin = createClaudeLogin({
   onToken: (token) => claudeAuth.save(token),
   onError: (error) => app.log.error({ err: error }, 'claude sign-in failed'),
 });
+// What the AIs should know about each project (F39), written to the files they read.
+const projectContext = createProjectContext({
+  db,
+  paths,
+  ask: createClaudeAsker({ timeoutMs: 180_000 }),
+  onError: (error, context) => app.log.warn({ err: error }, context),
+});
 const sessions: SessionService = createSessionService({
   db,
   paths,
+  // Before every turn the files with the project's context are made sure to be there (F39).
+  prepareProject: (projectId) => projectContext.ensure(projectId),
   // Every turn gets the global agents: Claude can delegate to them (F10-01).
   agents: () => agents.definitions(),
   // The chat turns get the enabled connectors of whoever sent the message (F12).
@@ -354,6 +364,7 @@ const app = buildApp({
   deploy,
   rollback,
   database,
+  context: projectContext,
   workflows,
   push,
   status: {

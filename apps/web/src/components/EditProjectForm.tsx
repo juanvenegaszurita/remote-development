@@ -16,6 +16,7 @@ import { useGithubTokens } from '../hooks/useGithub.js';
 import { Field, inputClass } from './Field.js';
 import { TokenField } from './GithubFields.js';
 import { modes, RoleSelect } from './NewProjectForm.js';
+import { ProjectContext } from './ProjectContext.js';
 import { ProjectRepos } from './ProjectRepos.js';
 import { canManage } from './ProjectMembers.js';
 
@@ -236,6 +237,7 @@ export function EditProjectForm(props: {
           {checkingToken ? 'Verificando el token con GitHub' : busy ? 'Guardando' : ''}
         </p>
       </form>
+      <ProjectContext projectId={project.id} />
       <ProjectRepos
         project={project}
         onChanged={() => props.onReposChanged?.()}

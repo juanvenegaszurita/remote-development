@@ -306,6 +306,28 @@ describe('sessions', () => {
     expect(seen).toEqual(['b:diff_updated']);
   });
 
+  it('before each turn, prepares the project inside the queue slot (F39)', async () => {
+    const order: string[] = [];
+    const queue = new TurnQueue();
+    const service = createSessionService({
+      db,
+      paths: createProjectPaths(root),
+      runner: createRunner({
+        command: [process.execPath, FAKE],
+        env: { PATH: process.env['PATH'] },
+      }),
+      queue,
+      prepareProject: async (projectId) => {
+        order.push(`prepare:${projectId}:busy=${queue.isBusy(projectId)}`);
+      },
+    });
+    const { id } = service.create('p1');
+    expect((await service.send(id, 'uno').done).status).toBe('completed');
+    expect((await service.send(id, 'dos').done).status).toBe('completed');
+    // Once per message, inside the project's slot.
+    expect(order).toEqual(['prepare:p1:busy=true', 'prepare:p1:busy=true']);
+  });
+
   it('a failing afterTurn does not fail the turn', async () => {
     const errors: string[] = [];
     const service = createSessionService({
