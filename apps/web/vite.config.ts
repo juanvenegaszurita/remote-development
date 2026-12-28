@@ -1,10 +1,17 @@
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 
-export default defineConfig({
+const { version } = JSON.parse(
+  readFileSync(fileURLToPath(new URL('./package.json', import.meta.url)), 'utf8'),
+) as { version: string };
+
+export default defineConfig(({ command }) => ({
   plugins: [react(), tailwindcss()],
+  // The built app knows its own version (F36); in `npm run dev` it is "dev" and nothing compares.
+  define: command === 'build' ? { __WEB_VERSION__: JSON.stringify(version) } : {},
   resolve: {
     // The shared package is compiled only for the server image; the PWA bundles its sources.
     alias: {
@@ -32,4 +39,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));

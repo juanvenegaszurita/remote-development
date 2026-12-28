@@ -9,7 +9,7 @@ export default defineConfig({
     },
   },
   test: {
-    include: ['{apps,packages}/*/{src,test}/**/*.test.{ts,tsx}'],
+    include: ['{apps,packages}/*/{src,test}/**/*.test.{ts,tsx}', 'scripts/**/*.test.ts'],
     passWithNoTests: true,
     environment: 'node',
   },

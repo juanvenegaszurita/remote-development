@@ -36,6 +36,7 @@ import { createDeployProposer } from './deploy/proposal.js';
 import { createProvisioner, ProvisionError } from './deploy/provision.js';
 import { createDatabaseService } from './database/service.js';
 import { createRollback } from './deploy/rollback.js';
+import { loadVersions } from './version.js';
 import { createPublishDeployer } from './deploy/trigger.js';
 import { createDeployService, DeployError } from './deploy/status.js';
 import { resolveAskpass } from './git/askpass.js';
@@ -321,6 +322,7 @@ const app = buildApp({
   auth,
   access,
   webDist: config.webDist,
+  versions: loadVersions({ webDist: config.webDist }),
   sessions,
   changes,
   files: createProjectFiles({

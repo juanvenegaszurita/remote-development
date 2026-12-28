@@ -22,7 +22,13 @@ RUN npm ci
 COPY packages/shared packages/shared
 COPY apps/server apps/server
 COPY apps/web apps/web
+COPY scripts scripts
+# The commit this image is built from (Coolify gives it as SOURCE_COMMIT): the build writes it,
+# with the version of each app, in a version.json that the server and the PWA compare (F36).
+ARG SOURCE_COMMIT=unknown
+ENV SOURCE_COMMIT=${SOURCE_COMMIT}
 RUN npm run build -w @devpod/shared -w @devpod/server -w @devpod/web \
+    && node scripts/stamp-version.mjs \
     && npm prune --omit=dev
 
 # ---- Runtime: the pod ----

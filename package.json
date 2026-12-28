@@ -12,7 +12,7 @@
   ],
   "scripts": {
     "dev": "npm run dev -w @devpod/server & npm run dev -w @devpod/web; wait",
-    "build": "npm run build --workspaces --if-present",
+    "build": "npm run build --workspaces --if-present && node scripts/stamp-version.mjs",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "eslint .",
     "format": "prettier --write .",
