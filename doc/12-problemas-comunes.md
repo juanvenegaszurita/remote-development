@@ -20,6 +20,20 @@ Los mensajes están como los ves en la app. Si no encuentras el tuyo, mira el te
 | La descarga falla o se baja un archivo con el mensaje de error | El archivo ya no está en el proyecto (lo borró o movió Claude), o el proyecto no está listo. Actualiza la lista de archivos |
 | No aparece el botón de descarga en una fila | Es una carpeta o un enlace que sale del proyecto: solo se descargan archivos del proyecto |
 
+## Versiones y actualizaciones
+
+| Qué ves | Qué hacer |
+| --- | --- |
+| «Hay una versión nueva» y la app se recarga | Es lo esperado cuando se despliega un cambio del front. Lo que estabas escribiendo vuelve solo. Si no se actualiza, pulsa **Actualizar ahora** |
+| «No se pudo actualizar solo…» | La recarga no trajo la versión nueva (la caché del navegador o de un proxy). Pulsa el botón; si sigue igual, cierra la app del todo y ábrela de nuevo. En una app instalada en el celular, ciérrala desde los apps recientes |
+| El workflow falla en «Check» | No se despliega nada hasta que `typecheck`, `lint` y las pruebas pasen. Arréglalo y empuja otra vez. Solo en una emergencia, ejecútalo a mano (**Run workflow**) con «Deploy without running…» |
+| El workflow falla en «Push the version commit and the tags» | `main` avanzó mientras corría, o tiene protección de rama. Mira [Configurar](15-versiones-y-actualizaciones.md#configurar-una-vez). Si solo avanzó, el siguiente push lo resuelve |
+| «Faltan los secretos COOLIFY_URL…» | Agrégalos en GitHub (Settings → Secrets and variables → Actions) |
+| Se despliega dos veces por cada push | El deploy automático de Coolify sigue encendido. Apágalo en la app de DevPod → Webhooks |
+| «Pasaron 15 minutos y la app no corre el commit…» | El build de Coolify falló o tardó más. Mira sus logs |
+| `git push` dice que `main` avanzó | El workflow agregó un commit `chore(release)`. Haz `git pull --rebase` |
+| El tag no existe aunque desplegué | Ese push no cambió ni el front ni el back (solo docs, tests…): no hay versión nueva |
+
 ## Pantalla del celular
 
 | Qué ves | Qué hacer |

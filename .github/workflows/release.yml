@@ -1,0 +1,97 @@
+# Each push to `main` is a release (F38): the version of the web and of the server go up if
+# something in them changed, the tags are created, and Coolify is asked to deploy that commit.
+# Coolify's own auto-deploy of this app must be OFF, or it would build the commit before the
+# version commit exists. Setup: doc/15-versiones-y-actualizaciones.md.
+name: release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      skip_checks:
+        description: 'Deploy without running typecheck, lint and tests (an emergency)'
+        type: boolean
+        default: false
+
+# One at a time and in order: two releases at once would race for the same tags.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    # The version commit says [skip ci], so it does not start another release.
+    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[skip ci]')
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The tip of main, not the commit of the push: an earlier release may have added a commit.
+          ref: main
+          fetch-depth: 0
+          fetch-tags: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Check
+        if: ${{ !inputs.skip_checks }}
+        run: |
+          npm run typecheck
+          npm run lint
+          npm test
+
+      - name: Versions and tags
+        id: release
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          node scripts/release.mjs --apply
+
+      - name: Push the version commit and the tags
+        if: steps.release.outputs.released == 'true'
+        # Atomic: the commit and its tags arrive together, or none does. If main moved, it fails
+        # and the next push releases everything.
+        run: git push --atomic --follow-tags origin HEAD:main
+
+      - name: Deploy in Coolify
+        env:
+          COOLIFY_URL: ${{ secrets.COOLIFY_URL }}
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+          COOLIFY_APP_UUID: ${{ secrets.COOLIFY_APP_UUID }}
+        run: |
+          if [ -z "$COOLIFY_URL" ] || [ -z "$COOLIFY_TOKEN" ] || [ -z "$COOLIFY_APP_UUID" ]; then
+            echo "::error::Faltan los secretos COOLIFY_URL, COOLIFY_TOKEN y COOLIFY_APP_UUID: nada se desplegó."
+            exit 1
+          fi
+          curl --fail-with-body -sS \
+            -H "Authorization: Bearer ${COOLIFY_TOKEN}" \
+            "${COOLIFY_URL%/}/api/v1/deploy?uuid=${COOLIFY_APP_UUID}&force=false"
+
+      - name: Wait until that commit is the one running
+        # Optional: with APP_URL (a repository variable) the job fails if the deploy never arrives.
+        if: ${{ vars.APP_URL != '' }}
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+        run: |
+          expected="$(git rev-parse --short=7 HEAD)"
+          for i in $(seq 1 60); do
+            running="$(curl -fsS "${APP_URL%/}/api/version" | jq -r '.commit' || true)"
+            echo "Intento $i: corre ${running:-nada}, se espera ${expected}"
+            if [ "$running" = "$expected" ]; then
+              echo "Desplegado: $(curl -fsS "${APP_URL%/}/api/version")"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::Pasaron 15 minutos y la app no corre el commit ${expected}."
+          exit 1

@@ -22,6 +22,7 @@ Esta guía es para quien **usa** DevPod. Si quieres saber cómo está hecho o qu
 | 12 | [Problemas comunes](12-problemas-comunes.md) | Mensajes que verás y cómo resolverlos |
 | 13 | [Cursor como segundo proveedor](13-cursor.md) | Usar Cursor además de Claude en una conversación |
 | 14 | [Base de datos del proyecto](14-base-de-datos.md) | Ver las tablas de tu PostgreSQL de Coolify desde la app (solo lectura) |
+| 15 | [Versiones y actualizaciones](15-versiones-y-actualizaciones.md) | Cómo se numera y se etiqueta cada despliegue, y cómo la app obliga a actualizar |
 
 ## Para empezar rápido
 
