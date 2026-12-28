@@ -3,6 +3,7 @@ import BetterSqlite3, { type Database } from 'better-sqlite3';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
+import { ROUTE_POLICIES } from '../src/auth/access.js';
 import { Vault } from '../src/credentials/vault.js';
 import { migrate } from '../src/db/migrate.js';
 import {
@@ -10,12 +11,18 @@ import {
   cellText,
   classify,
   DatabaseError,
+  splitStatements,
   isForbiddenAddress,
   quoteIdentifier,
   safeAddress,
   scrub,
 } from '../src/database/guard.js';
-import type { PgConfig, PgSession, RawResult } from '../src/database/postgres.js';
+import {
+  assertExpectedRows,
+  type PgConfig,
+  type PgSession,
+  type RawResult,
+} from '../src/database/postgres.js';
 import { createDatabaseService, type WriteEvent } from '../src/database/service.js';
 import { openAccess, testAdmin } from './helpers/auth.js';
 
@@ -116,7 +123,7 @@ describe('the SQL gate (F32)', () => {
     ]) {
       expect(() => assertReadable(sql), sql).toThrow(DatabaseError);
     }
-    expect(() => assertReadable('a'.repeat(20_001))).toThrow(DatabaseError);
+    expect(() => assertReadable('a'.repeat(50_001))).toThrow(DatabaseError);
     expect(() => assertReadable('select \0')).toThrow(DatabaseError);
   });
 
@@ -154,7 +161,9 @@ let connectError: unknown;
 let handler: Handler;
 let resolved: string[];
 let writes: Array<{ sql: string; commit: boolean }>;
-let writeHandler: () => RawResult | Promise<RawResult>;
+let writeValues: unknown[][];
+let expected: Array<number | undefined>;
+let writeHandler: (count: number) => RawResult[];
 let events: WriteEvent[];
 let database: ReturnType<typeof createDatabaseService>;
 
@@ -181,16 +190,32 @@ beforeEach(() => {
   resolved = ['172.18.0.5'];
   writes = [];
   events = [];
-  writeHandler = () => ({ fields: [], rows: [], more: false, command: 'INSERT', rowCount: 2 });
+  writeValues = [];
+  expected = [];
+  writeHandler = (count) =>
+    Array.from({ length: count }, () => ({
+      fields: [],
+      rows: [],
+      more: false,
+      command: 'INSERT',
+      rowCount: 2,
+    }));
   handler = () => result(['?column?'], [[1]]);
   const session: PgSession = {
     read: async (sql, values, limit) => {
       sqls.push({ sql, values, limit });
       return handler(sql, values, limit);
     },
-    write: async (sql, _values, _limit, commit) => {
-      writes.push({ sql, commit });
-      return writeHandler();
+    write: async (batch, _limit, commit, expectRows) => {
+      for (const item of batch) {
+        writes.push({ sql: item.sql, commit });
+        writeValues.push(item.values);
+      }
+      expected.push(expectRows);
+      const results = writeHandler(batch.length);
+      // The real connection checks it before it saves anything.
+      assertExpectedRows(results, expectRows);
+      return results;
     },
     close: async () => {
       closed += 1;
@@ -406,6 +431,7 @@ describe('browsing (F32)', () => {
   it('shows a page of a table with its columns, and says if there is more', async () => {
     await configured();
     handler = (sql) => {
+      if (sql.includes('indisprimary')) return result(['attname'], [['id']]);
       if (sql.includes('FROM pg_class')) return result(['?'], [[1]]);
       if (sql.includes('information_schema.columns')) {
         return result(
@@ -443,8 +469,9 @@ describe('browsing (F32)', () => {
       ],
       truncated: true,
       durationMs: expect.any(Number),
+      primaryKey: ['id'],
     });
-    const select = sqls.at(-1);
+    const select = sqls.find((call) => call.sql.startsWith('SELECT * FROM'));
     expect(select?.sql).toBe('SELECT * FROM "public"."clientes" OFFSET 200');
     expect(select?.limit).toBe(100);
   });
@@ -463,7 +490,9 @@ describe('browsing (F32)', () => {
     sqls.length = 0;
     handler = (sql) => (sql.includes('FROM pg_class') ? result(['?'], [[1]]) : result(['x'], []));
     await get(`/table?schema=public&name=${encodeURIComponent('a"b')}`);
-    expect(sqls.at(-1)?.sql).toBe('SELECT * FROM "public"."a""b" OFFSET 0');
+    expect(sqls.find((call) => call.sql.startsWith('SELECT * FROM'))?.sql).toBe(
+      'SELECT * FROM "public"."a""b" OFFSET 0',
+    );
   });
 
   it('a bad page or missing name is a bad request', async () => {
@@ -516,11 +545,16 @@ describe('the console (F32)', () => {
     expect(writes).toEqual([]);
   });
 
-  it('hands the text over whole, to be run as one statement (the connection refuses two)', async () => {
+  it('a reading query goes as one statement with no parameters; a text with several is a script', async () => {
     await configured();
-    await query('SELECT 1; DROP TABLE clientes');
-    // Whatever it is, it is one text with no parameters: the extended protocol decides.
-    expect(sqls).toEqual([{ sql: 'SELECT 1; DROP TABLE clientes', values: [], limit: 500 }]);
+    await query('SELECT 1;');
+    expect(sqls).toEqual([{ sql: 'SELECT 1', values: [], limit: 500 }]);
+    // Two statements are not a read: with the project read only, they are refused untouched.
+    const script = await query('SELECT 1; DROP TABLE clientes');
+    expect(script.statusCode).toBe(409);
+    expect(script.json().error).toBe('write_disabled');
+    expect(sqls).toHaveLength(1);
+    expect(writes).toEqual([]);
   });
 
   it('says when there are more rows than the panel shows, and cuts long cells', async () => {
@@ -748,7 +782,7 @@ describe('the write mode (F33)', () => {
     expect(writes).toEqual([]);
   });
 
-  it('only an admin changes data, even with the mode on; a member still reads', async () => {
+  it('anyone with the project changes data while the mode is off, not only admins', async () => {
     await writable();
     const member = buildApp({
       auth: { ...openAccess, authenticate: async () => ({ ...testAdmin, role: 'member' }) },
@@ -761,12 +795,25 @@ describe('the write mode (F33)', () => {
         url: '/api/projects/p1/database/query',
         payload: { sql, commit },
       });
-    const denied = await asMember('DELETE FROM clientes');
-    expect(denied.statusCode).toBe(403);
-    expect(denied.json().error).toBe('admin_only');
-    expect(writes).toEqual([]);
+    const done = await asMember('DELETE FROM clientes WHERE id = 1');
+    expect(done.statusCode).toBe(200);
+    expect(done.json().committed).toBe(true);
+    expect(writes).toEqual([{ sql: 'DELETE FROM clientes WHERE id = 1', commit: true }]);
     expect((await asMember('SELECT 1')).statusCode).toBe(200);
     await member.close();
+  });
+
+  it('the switch and the connection stay for admins, while writing is for anyone', () => {
+    expect(ROUTE_POLICIES['PATCH /api/projects/:id/database']).toBe('admin');
+    expect(ROUTE_POLICIES['PUT /api/projects/:id/database']).toBe('admin');
+    expect(ROUTE_POLICIES['DELETE /api/projects/:id/database']).toBe('admin');
+    // Writing is not an admin matter: whoever has the project.
+    for (const route of [
+      'POST /api/projects/:id/database/query',
+      'POST /api/projects/:id/database/table/row',
+    ]) {
+      expect(ROUTE_POLICIES[route], route).not.toBe('admin');
+    }
   });
 
   it('the log says what ran, never its text', async () => {
@@ -810,5 +857,348 @@ describe('the write mode (F33)', () => {
     expect(response.statusCode).toBe(409);
     expect(response.json().error).toBe('write_disabled');
     expect(writes).toEqual([]);
+  });
+});
+
+describe('scripts of several statements (F34)', () => {
+  it('splits where a statement ends, not inside strings, names, dollar quotes or comments', () => {
+    expect(splitStatements('select 1; select 2;')).toEqual(['select 1', 'select 2']);
+    expect(splitStatements("insert into a values ('x;y'); select 1")).toEqual([
+      "insert into a values ('x;y')",
+      'select 1',
+    ]);
+    expect(splitStatements("select 'it''s; fine'; select 2")).toEqual([
+      "select 'it''s; fine'",
+      'select 2',
+    ]);
+    expect(splitStatements('select "a;b" from t; select 2')).toEqual([
+      'select "a;b" from t',
+      'select 2',
+    ]);
+    expect(
+      splitStatements(
+        'create function f() returns int as $$ begin; return 1; end $$ language plpgsql; select 2',
+      ),
+    ).toEqual([
+      'create function f() returns int as $$ begin; return 1; end $$ language plpgsql',
+      'select 2',
+    ]);
+    expect(splitStatements('do $body$ begin perform 1; end $body$; select 2')).toEqual([
+      'do $body$ begin perform 1; end $body$',
+      'select 2',
+    ]);
+    expect(splitStatements('select 1 -- uno; dos\n; select 2')).toEqual([
+      'select 1 -- uno; dos',
+      'select 2',
+    ]);
+    expect(splitStatements('select /* a; /* b; */ c; */ 1; select 2')).toEqual([
+      'select /* a; /* b; */ c; */ 1',
+      'select 2',
+    ]);
+    // A backslash escapes only inside E'...'
+    expect(splitStatements("select E'a\\';b'; select 2")).toEqual(["select E'a\\';b'", 'select 2']);
+    expect(splitStatements("select 'a\\'; select 2")).toEqual(["select 'a\\'", 'select 2']);
+    // $1 is a parameter, not a quote.
+    expect(splitStatements('select $1; select $2')).toEqual(['select $1', 'select $2']);
+  });
+
+  it('drops what is empty or only a comment', () => {
+    expect(splitStatements('')).toEqual([]);
+    expect(splitStatements(' ; ;; ')).toEqual([]);
+    expect(splitStatements('-- nada\n; /* x */ ; select 1')).toEqual(['select 1']);
+  });
+
+  it('leaves a text that ends inside a string for Postgres to explain', () => {
+    expect(splitStatements("select 'abierta; select 2")).toEqual(["select 'abierta; select 2"]);
+  });
+});
+
+describe('running a script while the mode is off (F34)', () => {
+  const writable = async () => {
+    await configured();
+    await app.inject({
+      method: 'PATCH',
+      url: '/api/projects/p1/database',
+      payload: { readOnly: false },
+    });
+  };
+  const run = (sql: string, commit?: boolean) =>
+    app.inject({
+      method: 'POST',
+      url: '/api/projects/p1/database/query',
+      payload: { sql, ...(commit === undefined ? {} : { commit }) },
+    });
+
+  it('runs every statement in one transaction, saved or undone as a whole', async () => {
+    await writable();
+    writeHandler = () => [
+      { fields: [], rows: [], more: false, command: 'INSERT', rowCount: 3 },
+      { fields: [], rows: [], more: false, command: 'UPDATE', rowCount: 5 },
+    ];
+    const response = await run("INSERT INTO a SELECT 1; UPDATE b SET c = 'x;y';", true);
+    expect(response.statusCode).toBe(200);
+    expect(writes).toEqual([
+      { sql: 'INSERT INTO a SELECT 1', commit: true },
+      { sql: "UPDATE b SET c = 'x;y'", commit: true },
+    ]);
+    expect(response.json()).toMatchObject({
+      committed: true,
+      command: 'UPDATE',
+      rowCount: 5,
+      statements: [
+        { command: 'INSERT', rowCount: 3 },
+        { command: 'UPDATE', rowCount: 5 },
+      ],
+    });
+    expect(closed).toBe(1);
+
+    writes.length = 0;
+    const trial = await run('DELETE FROM a; DELETE FROM b');
+    expect(trial.json().committed).toBe(false);
+    expect(writes.map((w) => w.commit)).toEqual([false, false]);
+  });
+
+  it('a script may mix reads and writes, and shows the last thing that gave rows', async () => {
+    await writable();
+    writeHandler = () => [
+      { fields: [], rows: [], more: false, command: 'UPDATE', rowCount: 1 },
+      { fields: ['total'], rows: [[7]], more: false, command: 'SELECT', rowCount: 1 },
+      { fields: [], rows: [], more: false, command: 'DELETE', rowCount: 2 },
+    ];
+    const response = await run(
+      'UPDATE a SET b = 1; SELECT count(*) AS total FROM a; DELETE FROM c',
+      true,
+    );
+    expect(response.json().columns).toEqual([{ name: 'total' }]);
+    expect(response.json().rows).toEqual([['7']]);
+    expect(response.json().statements).toHaveLength(3);
+  });
+
+  it('refuses the whole script if one statement takes the transaction or is COPY', async () => {
+    await writable();
+    for (const sql of [
+      'UPDATE a SET b = 1; COMMIT',
+      'BEGIN; DELETE FROM a',
+      "SELECT 1; COPY a TO PROGRAM 'x'",
+      'DELETE FROM a; ROLLBACK; DELETE FROM b',
+    ]) {
+      const response = await run(sql, true);
+      expect(response.statusCode, sql).toBe(400);
+      expect(response.json().error, sql).toBe('not_allowed');
+    }
+    expect(writes).toEqual([]);
+    expect(configs).toEqual([]);
+  });
+
+  it('a script has a limit of statements', async () => {
+    await writable();
+    const many = Array.from({ length: 51 }, (_, i) => `UPDATE a SET b = ${i}`).join(';\n');
+    const response = await run(many, true);
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error).toBe('too_long');
+    expect(writes).toEqual([]);
+    const ok = Array.from({ length: 50 }, (_, i) => `UPDATE a SET b = ${i}`).join(';\n');
+    writeHandler = (count) =>
+      Array.from({ length: count }, () => ({
+        fields: [],
+        rows: [],
+        more: false,
+        command: 'UPDATE',
+        rowCount: 1,
+      }));
+    expect((await run(ok, true)).statusCode).toBe(200);
+  });
+
+  it('two reads are a script too, so a read-only project does not run them', async () => {
+    await configured();
+    const response = await run('SELECT 1; SELECT 2');
+    expect(response.statusCode).toBe(409);
+    expect(response.json().error).toBe('write_disabled');
+    expect(configs).toEqual([]);
+  });
+
+  it('when a statement fails, the error is shown, the connection closed and the log says it failed', async () => {
+    await writable();
+    writeHandler = () => {
+      throw Object.assign(new Error('relation "zzz" does not exist'), { code: '42P01' });
+    };
+    const response = await run('UPDATE a SET b = 1; UPDATE zzz SET c = 2', true);
+    expect(response.statusCode).toBe(400);
+    expect(response.json().message).toContain('relation "zzz" does not exist');
+    expect(closed).toBe(1);
+    expect(events.at(-1)).toMatchObject({ ok: false, committed: true });
+  });
+});
+
+describe('editing one cell of a table (F34)', () => {
+  const rows = (id: string, column: string, value: string | null, extra: object = {}) => ({
+    schema: 'public',
+    name: 'clientes',
+    key: { id },
+    column,
+    value,
+    ...extra,
+  });
+  const edit = (body: object) =>
+    app.inject({ method: 'POST', url: '/api/projects/p1/database/table/row', payload: body });
+  /** The catalog answers of a table `clientes(id PK, nombre, activo)`. */
+  const catalog = (kind = 'r', primaryKey: string[] = ['id']) => {
+    handler = (sql) => {
+      if (sql.includes('relkind::text')) return result(['k'], kind === '' ? [] : [[kind]]);
+      if (sql.includes('indisprimary'))
+        return result(
+          ['a'],
+          primaryKey.map((c) => [c]),
+        );
+      if (sql.includes('information_schema.columns')) {
+        return result(['c'], [['id'], ['nombre'], ['activo']]);
+      }
+      return result(['x'], []);
+    };
+  };
+  const writable = async () => {
+    await configured();
+    await app.inject({
+      method: 'PATCH',
+      url: '/api/projects/p1/database',
+      payload: { readOnly: false },
+    });
+    catalog();
+    writeHandler = () => [{ fields: [], rows: [], more: false, command: 'UPDATE', rowCount: 1 }];
+  };
+
+  it('changes one cell by the primary key, with the values as parameters, and saves only if asked', async () => {
+    await writable();
+    const saved = await edit(rows('7', 'nombre', 'Ana María', { commit: true }));
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json()).toEqual({ rowCount: 1, committed: true });
+    expect(writes).toEqual([
+      { sql: 'UPDATE "public"."clientes" SET "nombre" = $1 WHERE "id" = $2', commit: true },
+    ]);
+    expect(writeValues).toEqual([['Ana María', '7']]);
+    // It must touch exactly one row.
+    expect(expected).toEqual([1]);
+    expect(events).toEqual([
+      { projectId: 'p1', command: 'UPDATE', rowCount: 1, committed: true, ok: true, chars: 0 },
+    ]);
+    expect(closed).toBe(1);
+  });
+
+  it('without an explicit commit, it is run and undone', async () => {
+    await writable();
+    const response = await edit(rows('7', 'nombre', 'x'));
+    expect(response.json().committed).toBe(false);
+    expect(writes[0]?.commit).toBe(false);
+  });
+
+  it('can set NULL, and the value never goes into the SQL text', async () => {
+    await writable();
+    await edit(rows('7', 'nombre', null, { commit: true }));
+    expect(writeValues).toEqual([[null, '7']]);
+    writes.length = 0;
+    await edit(rows('7', 'nombre', "'; DROP TABLE clientes; --", { commit: true }));
+    expect(writes[0]?.sql).not.toContain('DROP');
+  });
+
+  it('a composite key needs all its columns, in the order of the table', async () => {
+    await writable();
+    catalog('r', ['a', 'b']);
+    handler = (sql) => {
+      if (sql.includes('relkind::text')) return result(['k'], [['r']]);
+      if (sql.includes('indisprimary')) return result(['a'], [['a'], ['b']]);
+      if (sql.includes('information_schema.columns'))
+        return result(['c'], [['a'], ['b'], ['nombre']]);
+      return result(['x'], []);
+    };
+    const ok = await edit({
+      schema: 'public',
+      name: 't',
+      key: { b: '2', a: '1' },
+      column: 'nombre',
+      value: 'x',
+      commit: true,
+    });
+    expect(ok.statusCode).toBe(200);
+    expect(writes[0]?.sql).toBe(
+      'UPDATE "public"."t" SET "nombre" = $1 WHERE "a" = $2 AND "b" = $3',
+    );
+    expect(writeValues[0]).toEqual(['x', '1', '2']);
+    const missing = await edit({
+      schema: 'public',
+      name: 't',
+      key: { a: '1' },
+      column: 'nombre',
+      value: 'x',
+      commit: true,
+    });
+    expect(missing.statusCode).toBe(400);
+    expect(missing.json().error).toBe('bad_row');
+  });
+
+  it('refuses a key that is not the primary key, the key itself, and a column that is not there', async () => {
+    await writable();
+    const cases: Array<[object, string]> = [
+      [{ ...rows('7', 'nombre', 'x'), key: { nombre: 'Ana' } }, 'La clave de la fila'],
+      [{ ...rows('7', 'nombre', 'x'), key: { id: '7', nombre: 'Ana' } }, 'La clave de la fila'],
+      [rows('7', 'id', '8'), 'La clave primaria no se edita'],
+      [rows('7', 'no_existe', 'x'), 'no tiene la columna'],
+      [rows('7', 'x"; DROP TABLE clientes; --', 'x'), 'no tiene la columna'],
+    ];
+    for (const [body, text] of cases) {
+      const response = await edit({ ...body, commit: true });
+      expect(response.statusCode, text).toBe(400);
+      expect(response.json().message, text).toContain(text);
+    }
+    expect(writes).toEqual([]);
+  });
+
+  it('a view, a table without primary key and a table that is not there are not edited', async () => {
+    await writable();
+    catalog('v');
+    const view = await edit(rows('7', 'nombre', 'x', { commit: true }));
+    expect([view.statusCode, view.json().error]).toEqual([400, 'bad_row']);
+    catalog('r', []);
+    const noKey = await edit(rows('7', 'nombre', 'x', { commit: true }));
+    expect([noKey.statusCode, noKey.json().error]).toEqual([409, 'no_primary_key']);
+    catalog('');
+    const gone = await edit(rows('7', 'nombre', 'x', { commit: true }));
+    expect([gone.statusCode, gone.json().error]).toEqual([404, 'table_not_found']);
+    expect(writes).toEqual([]);
+  });
+
+  it('if it would not touch exactly one row, nothing is saved', async () => {
+    await writable();
+    for (const rowCount of [0, 2, null]) {
+      writeHandler = () => [{ fields: [], rows: [], more: false, command: 'UPDATE', rowCount }];
+      const response = await edit(rows('7', 'nombre', 'x', { commit: true }));
+      expect(response.statusCode, String(rowCount)).toBe(409);
+      expect(response.json().error).toBe('row_mismatch');
+      expect(closed).toBeGreaterThan(0);
+    }
+    expect(events.every((event) => !event.ok)).toBe(true);
+  });
+
+  it('is refused with the project read only, without a connection', async () => {
+    await configured();
+    const response = await edit(rows('7', 'nombre', 'x', { commit: true }));
+    expect([response.statusCode, response.json().error]).toEqual([409, 'write_disabled']);
+    expect(configs).toEqual([]);
+  });
+
+  it('is for anyone with the project, and a bad body is a bad request', async () => {
+    await writable();
+    const member = buildApp({
+      auth: { ...openAccess, authenticate: async () => ({ ...testAdmin, role: 'member' }) },
+      projects: {} as never,
+      database,
+    });
+    const done = await member.inject({
+      method: 'POST',
+      url: '/api/projects/p1/database/table/row',
+      payload: rows('7', 'nombre', 'x', { commit: true }),
+    });
+    expect(done.statusCode).toBe(200);
+    await member.close();
+    expect((await edit({ schema: 'public' })).statusCode).toBe(400);
   });
 });

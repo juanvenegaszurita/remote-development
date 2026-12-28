@@ -1,6 +1,7 @@
 import {
   databaseStatusSchema,
   databaseTestSchema,
+  dbRowUpdateResultSchema,
   dbResultSchema,
   dbTableDataSchema,
   dbTablesSchema,
@@ -8,6 +9,7 @@ import {
   type DatabaseStatus,
   type DatabaseTest,
   type DbResult,
+  type DbRowUpdateInput,
   type DbTableData,
   type DbTables,
 } from '@devpod/shared';
@@ -35,6 +37,9 @@ export const databaseApi = {
       `${base(projectId)}/table?schema=${encodeURIComponent(schema)}&name=${encodeURIComponent(name)}&page=${page}`,
       dbTableDataSchema,
     ),
+  /** Changes one cell of one row (F34); it is saved only with `commit: true`. */
+  updateRow: (projectId: string, input: DbRowUpdateInput) =>
+    api(`${base(projectId)}/table/row`, dbRowUpdateResultSchema, { method: 'POST', body: input }),
   /** `commit` only matters for a statement that changes data: without it, it is run and undone. */
   query: (projectId: string, sql: string, commit?: boolean): Promise<DbResult> =>
     api(`${base(projectId)}/query`, dbResultSchema, {

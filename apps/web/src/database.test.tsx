@@ -115,11 +115,15 @@ beforeEach(() => {
     if (pathname.endsWith('/tables')) {
       return json({
         tables: [
+          { schema: 'public', name: 'sinclave', kind: 'table', estimatedRows: 5, bytes: 8192 },
           { schema: 'public', name: 'clientes', kind: 'table', estimatedRows: 1200, bytes: 16384 },
           { schema: 'ventas', name: 'resumen', kind: 'view', estimatedRows: -1, bytes: 0 },
         ],
         truncated: false,
       });
+    }
+    if (pathname.endsWith('/table/row')) {
+      return json({ rowCount: 1, committed: body?.['commit'] === true });
     }
     if (pathname.endsWith('/table')) {
       const page = Number(searchParams.get('page'));
@@ -131,6 +135,8 @@ beforeEach(() => {
         hasMore: page === 0,
         truncated: false,
         durationMs: 3,
+        // A table without a key (like a view) cannot be edited.
+        primaryKey: searchParams.get('name') === 'sinclave' ? [] : ['id'],
         columns: [
           { name: 'id', type: 'integer', nullable: false },
           { name: 'nombre', type: 'text', nullable: true },
@@ -153,6 +159,18 @@ beforeEach(() => {
         command: 'UPDATE',
         rowCount: 3,
         committed: body?.['commit'] === true,
+        // A script says what each statement did.
+        ...(String(body?.['sql'])
+          .split(';')
+          .filter((part) => part.trim() !== '').length > 1
+          ? {
+              statements: [
+                { command: 'INSERT', rowCount: 1 },
+                { command: 'UPDATE', rowCount: 2 },
+                { command: 'DELETE', rowCount: 3 },
+              ],
+            }
+          : {}),
       });
     }
     if (pathname.endsWith('/query')) {
@@ -479,7 +497,9 @@ describe('the console with writes on (F33)', () => {
   it('warns that writes are on', async () => {
     await open(true);
     expect(screen.getByText(/Modo escritura activado/)).toBeTruthy();
-    expect(screen.getByText(/se guardan de inmediato si las confirmas/)).toBeTruthy();
+    expect(
+      screen.getByText(/Cualquier persona con acceso al proyecto puede ejecutar/),
+    ).toBeTruthy();
   });
 
   it('a read keeps its plain button and sends no commit', async () => {
@@ -505,7 +525,7 @@ describe('the console with writes on (F33)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Ejecutar y guardar' }));
     const ask = screen.getByRole('alertdialog');
     expect(within(ask).getByText('DELETE FROM clientes WHERE id = 7')).toBeTruthy();
-    expect(within(ask).getByText(/No se puede deshacer/)).toBeTruthy();
+    expect(within(ask).getByText(/no se puede deshacer/)).toBeTruthy();
     fireEvent.click(within(ask).getByRole('button', { name: 'Cancelar' }));
     expect(calls.some((c) => c.path.endsWith('/query'))).toBe(false);
 
@@ -539,13 +559,171 @@ describe('the console with writes on (F33)', () => {
     expect(await screen.findByText(/modo solo lectura/)).toBeTruthy();
   });
 
-  it('a member sees the warning, but has no buttons to save', async () => {
+  it('a member, not only an admin, can run and save statements while the mode is off', async () => {
     await open(true, false);
-    expect(
-      screen.getByText(/Solo un administrador puede ejecutar consultas que cambian datos/),
-    ).toBeTruthy();
     type('UPDATE clientes SET activo = false');
+    expect(screen.getByRole('button', { name: 'Probar sin guardar' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Ejecutar y guardar' }));
+    fireEvent.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Ejecutar y guardar' }),
+    );
+    expect(await screen.findByText(/UPDATE · 3 filas afectadas · guardado/)).toBeTruthy();
+    expect(lastQuery()?.body).toEqual({ sql: 'UPDATE clientes SET activo = false', commit: true });
+  });
+
+  it('a script of several statements is asked about as a whole, and each one is listed', async () => {
+    await open(true);
+    type("INSERT INTO a VALUES (1); UPDATE b SET c = 'x;y'; DELETE FROM d");
+    fireEvent.click(screen.getByRole('button', { name: 'Ejecutar y guardar' }));
+    const ask = screen.getByRole('alertdialog');
+    expect(within(ask).getByText('¿Ejecutar el script y guardar?')).toBeTruthy();
+    expect(within(ask).getByText(/3 sentencias y se ejecuta en una sola transacción/)).toBeTruthy();
+    fireEvent.click(within(ask).getByRole('button', { name: 'Ejecutar y guardar' }));
+    await screen.findByText(/guardado/);
+    expect(lastQuery()?.body).toMatchObject({ commit: true });
+    expect(screen.getByRole('list')).toBeTruthy();
+  });
+
+  it('two reads are a script too: they are asked about', async () => {
+    await open(true);
+    type('SELECT 1; SELECT 2');
+    fireEvent.click(screen.getByRole('button', { name: 'Ejecutar y guardar' }));
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
+  });
+
+  it('a semicolon inside a string does not make a script', async () => {
+    await open(true);
+    type("SELECT 'a;b'");
     expect(screen.queryByRole('button', { name: 'Ejecutar y guardar' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Probar sin guardar' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Ejecutar' }));
+    await screen.findByText('42');
+    expect(lastQuery()?.body).toEqual({ sql: "SELECT 'a;b'" });
+  });
+});
+
+describe('editing a cell of a table (F34)', () => {
+  const openTable = async (writable: boolean, name = /clientes/) => {
+    status = writable ? WRITABLE : SOME;
+    card();
+    fireEvent.click(await screen.findByRole('button', { name: 'Explorar' }));
+    fireEvent.click(await screen.findByRole('button', { name }));
+    await screen.findByText('integer');
+  };
+  const cell = (column: string, row: number) =>
+    screen.getByRole('button', { name: `Editar ${column} de la fila ${row}` });
+  const saves = () => calls.filter((c) => c.path.endsWith('/table/row'));
+
+  it('with the project read only, the cells are not editable', async () => {
+    await openTable(false);
+    expect(screen.queryByRole('button', { name: /^Editar nombre/ })).toBeNull();
+    expect(screen.queryByText(/Toca una celda para editarla/)).toBeNull();
+  });
+
+  it('with writes on, its cells can be touched, but not the primary key', async () => {
+    await openTable(true);
+    expect(screen.getByText(/Toca una celda para editarla/)).toBeTruthy();
+    expect(cell('nombre', 1)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Editar id de/ })).toBeNull();
+  });
+
+  it('changes a value only after reviewing and confirming it', async () => {
+    await openTable(true);
+    fireEvent.click(cell('nombre', 1));
+    const editor = screen.getByLabelText('Nuevo valor') as HTMLTextAreaElement;
+    expect(editor.value).toBe('Ana');
+    // Nothing to review until it changes.
+    expect(
+      (screen.getByRole('button', { name: 'Revisar cambio' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    fireEvent.change(editor, { target: { value: 'Ana María' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Revisar cambio' }));
+    // The confirmation says which row, from what to what; nothing was sent yet.
+    const ask = screen.getByRole('alertdialog');
+    expect(within(ask).getByText('¿Guardar este cambio?')).toBeTruthy();
+    expect(within(ask).getByText(/id = 1/)).toBeTruthy();
+    expect(within(ask).getByText('Ana')).toBeTruthy();
+    expect(within(ask).getByText('Ana María')).toBeTruthy();
+    expect(saves()).toEqual([]);
+
+    fireEvent.click(within(ask).getByRole('button', { name: 'Guardar cambio' }));
+    await waitFor(() => expect(screen.queryByLabelText('Nuevo valor')).toBeNull());
+    expect(saves()).toHaveLength(1);
+    expect(saves()[0]?.body).toEqual({
+      schema: 'public',
+      name: 'clientes',
+      key: { id: '1' },
+      column: 'nombre',
+      value: 'Ana María',
+      commit: true,
+    });
+    // The table is read again.
+    await waitFor(() =>
+      expect(
+        calls.filter((c) => c.path.startsWith('/api/projects/p1/database/table?')).length,
+      ).toBe(2),
+    );
+  });
+
+  it('cancelling the confirmation sends nothing and keeps what was typed', async () => {
+    await openTable(true);
+    fireEvent.click(cell('nombre', 1));
+    fireEvent.change(screen.getByLabelText('Nuevo valor'), { target: { value: 'otro' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Revisar cambio' }));
+    fireEvent.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancelar' }),
+    );
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect((screen.getByLabelText('Nuevo valor') as HTMLTextAreaElement).value).toBe('otro');
+    expect(saves()).toEqual([]);
+  });
+
+  it('a value can be set to NULL, and a NULL cell starts as NULL', async () => {
+    await openTable(true);
+    fireEvent.click(cell('nombre', 1));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Dejar en NULL' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Revisar cambio' }));
+    expect(within(screen.getByRole('alertdialog')).getByText('NULL')).toBeTruthy();
+    fireEvent.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Guardar cambio' }),
+    );
+    await waitFor(() => expect(saves()).toHaveLength(1));
+    expect(saves()[0]?.body).toMatchObject({ value: null });
+
+    cleanup();
+    calls.length = 0;
+    await openTable(true);
+    fireEvent.click(cell('nombre', 2));
+    expect(
+      (screen.getByRole('checkbox', { name: 'Dejar en NULL' }) as HTMLInputElement).checked,
+    ).toBe(true);
+    expect((screen.getByLabelText('Nuevo valor') as HTMLTextAreaElement).disabled).toBe(true);
+  });
+
+  it('shows what the server says when it does not save, and lets it be tried again', async () => {
+    await openTable(true);
+    fireEvent.click(cell('nombre', 1));
+    fireEvent.change(screen.getByLabelText('Nuevo valor'), { target: { value: 'x' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Revisar cambio' }));
+    failure = {
+      status: 409,
+      error: 'row_mismatch',
+      message: 'El cambio habría tocado 0 filas y no 1: no se guardó nada.',
+    };
+    fireEvent.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Guardar cambio' }),
+    );
+    expect(await screen.findByText(/no se guardó nada/)).toBeTruthy();
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
+    failure = null;
+    fireEvent.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Guardar cambio' }),
+    );
+    await waitFor(() => expect(screen.queryByLabelText('Nuevo valor')).toBeNull());
+  });
+
+  it('a table without a primary key says why it cannot be edited', async () => {
+    await openTable(true, /sinclave/);
+    expect(screen.getByText(/no tiene clave primaria/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Editar nombre/ })).toBeNull();
   });
 });

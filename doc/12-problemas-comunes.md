@@ -132,7 +132,9 @@ Los mensajes de Cursor (sesión o API key rechazada, no aparece «Nueva conversa
 | «Hay un problema con la conexión segura.» | Cambia la opción de TLS: desactivada o requerida |
 | «Ese host no se puede usar: es este mismo pod…» | `localhost`, `127.x` y las direcciones reservadas están prohibidas. Usa el nombre interno de la base de datos |
 | «Este proyecto está en modo solo lectura: esa consulta cambia datos…» | Un admin puede desactivar el **Modo solo lectura** en la tarjeta Base de datos (Preview). Usa un usuario de la base con los permisos mínimos |
-| «Solo un administrador puede ejecutar consultas que cambian datos.» | Aunque el modo solo lectura esté desactivado, solo los admins escriben. Pídele a un admin que la ejecute |
+| «Esta tabla no tiene clave primaria…» al editar una celda | Solo se editan filas de tablas con clave primaria. Usa la consola con un `UPDATE ... WHERE` |
+| «El cambio habría tocado N filas y no 1: no se guardó nada.» | La fila cambió o se borró desde que abriste la tabla. Vuelve a abrirla y repite el cambio |
+| «La clave primaria no se edita desde aquí.» | Cambia la clave con un `UPDATE` en la consola |
 | «La transacción la maneja el panel…» o «COPY no se puede usar…» | No uses `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT` ni `COPY`. Para ver qué haría una sentencia sin guardarla, usa **Probar sin guardar** |
 | «cannot run inside a transaction block» | Sentencias como `VACUUM` o `CREATE INDEX CONCURRENTLY` no pueden correr dentro de una transacción, y el panel siempre usa una. Ejecútalas con otra herramienta |
 | «Este panel solo lee: usa SELECT, WITH, SHOW, EXPLAIN, TABLE o VALUES.» | La consulta empieza con otra palabra que no es SQL válido para el panel (vacía, un número o una orden de psql como `\dt`) |

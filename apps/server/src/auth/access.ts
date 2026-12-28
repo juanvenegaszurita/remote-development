@@ -217,6 +217,7 @@ export const ROUTE_POLICIES: Readonly<Record<string, RoutePolicy>> = {
   'GET /api/projects/:id/database/tables': use('project'),
   'GET /api/projects/:id/database/table': use('project'),
   'POST /api/projects/:id/database/query': use('project'),
+  'POST /api/projects/:id/database/table/row': use('project'),
 
   'GET /api/projects/:id/sessions': use('project'),
   'POST /api/projects/:id/sessions': use('project'),

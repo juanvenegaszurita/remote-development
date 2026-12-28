@@ -2,11 +2,14 @@ import { isIP } from 'node:net';
 import type { Database } from 'better-sqlite3';
 import {
   DB_MAX_ROWS,
+  DB_SCRIPT_STATEMENTS,
   DB_PAGE_SIZE,
   type DatabaseConfigInput,
   type DatabaseStatus,
   type DatabaseTest,
   type DbResult,
+  type DbRowUpdateInput,
+  type DbRowUpdateResult,
   type DbTableData,
   type DbTables,
 } from '@devpod/shared';
@@ -15,13 +18,20 @@ import {
   cellText,
   classify,
   DatabaseError,
+  splitStatements,
   isForbiddenAddress,
   quoteIdentifier,
   safeAddress,
   scrub,
   type Lookup,
 } from './guard.js';
-import { connectPostgres, type PgConnector, type PgSession, type RawResult } from './postgres.js';
+import {
+  connectPostgres,
+  RowMismatch,
+  type PgConnector,
+  type PgSession,
+  type RawResult,
+} from './postgres.js';
 
 export interface DatabaseServiceDeps {
   db: Database;
@@ -45,11 +55,9 @@ export interface WriteEvent {
   chars: number;
 }
 
-/** Who asks and what they accept, for a query (F33). */
+/** What the person accepts, for a query (F33). */
 export interface QueryOptions {
-  /** Only an admin runs statements that change data. */
-  isAdmin: boolean;
-  /** Save what a statement changes; otherwise it is run and undone. */
+  /** Save what the statements change; otherwise they are run and undone. */
   commit: boolean;
 }
 
@@ -64,6 +72,15 @@ export interface DatabaseService {
   tables(projectId: string): Promise<DbTables>;
   table(projectId: string, schema: string, name: string, page: number): Promise<DbTableData>;
   query(projectId: string, sql: string, options: QueryOptions): Promise<DbResult>;
+  /**
+   * Changes one cell of one row of a table with a primary key (F34), with the project in write
+   * mode. Anyone with the project, like any other statement that changes data.
+   */
+  updateRow(
+    projectId: string,
+    input: DbRowUpdateInput,
+    options: QueryOptions,
+  ): Promise<DbRowUpdateResult>;
 }
 
 interface Row {
@@ -178,6 +195,14 @@ export function createDatabaseService(deps: DatabaseServiceDeps): DatabaseServic
       return new DatabaseError('timeout');
     }
     if (code === '25006') return new DatabaseError('read_only', message);
+    if (error instanceof RowMismatch) {
+      return new DatabaseError(
+        'row_mismatch',
+        error.found === null
+          ? 'No se pudo comprobar cuántas filas cambiaban.'
+          : `El cambio habría tocado ${error.found} filas y no 1: no se guardó nada. La fila pudo cambiar o borrarse; vuelve a abrir la tabla.`,
+      );
+    }
     if (/does not support SSL|SSL|no encryption/i.test(message) && !/^\w{5}$/.test(code)) {
       return new DatabaseError('ssl', message);
     }
@@ -222,6 +247,21 @@ export function createDatabaseService(deps: DatabaseServiceDeps): DatabaseServic
       if (left <= 0) running.delete(projectId);
       else running.set(projectId, left);
     }
+  }
+
+  /** The columns of the primary key of a table, in order (empty for a view). */
+  async function primaryKeyOf(session: PgSession, schema: string, name: string): Promise<string[]> {
+    const raw = await session.read(
+      `SELECT a.attname FROM pg_index i
+         JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey)
+         JOIN pg_class c ON c.oid = i.indrelid
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE i.indisprimary AND n.nspname = $1 AND c.relname = $2
+       ORDER BY array_position(i.indkey::int2[], a.attnum)`,
+      [schema, name],
+      32,
+    );
+    return raw.rows.map(([column]) => String(column));
   }
 
   /** Rows as text, within the size one answer may have. */
@@ -387,6 +427,7 @@ export function createDatabaseService(deps: DatabaseServiceDeps): DatabaseServic
           [],
           DB_PAGE_SIZE,
         );
+        const primaryKey = await primaryKeyOf(session, schema, name);
         const shaped = shape(raw, started);
         const info = new Map(
           columns.rows.map(([column, type, nullable]) => [
@@ -402,37 +443,64 @@ export function createDatabaseService(deps: DatabaseServiceDeps): DatabaseServic
           page,
           pageSize: DB_PAGE_SIZE,
           hasMore: raw.more,
+          primaryKey,
         };
       }),
 
     query: async (projectId, sql, options) => {
       must(projectId);
-      const { text, kind } = classify(sql);
-      if (kind === 'read') {
+      const parts = splitStatements(sql);
+      if (parts.length === 0) throw new DatabaseError('not_allowed', 'Escribe una consulta.');
+      if (parts.length > DB_SCRIPT_STATEMENTS) {
+        throw new DatabaseError(
+          'too_long',
+          `Un script puede tener hasta ${DB_SCRIPT_STATEMENTS} sentencias.`,
+        );
+      }
+      // Each statement is checked: the transaction and COPY are never the person's.
+      const kinds = parts.map((part) => classify(part));
+      const only = kinds[0];
+      if (parts.length === 1 && only?.kind === 'read') {
+        // One reading query: always in a read-only transaction, whatever the mode.
         return withSession(projectId, async (session) => {
           const started = Date.now();
-          return shape(await session.read(text, [], DB_MAX_ROWS), started);
+          return shape(await session.read(only.text, [], DB_MAX_ROWS), started);
         });
       }
-      // A statement that changes data: the mode of the project, then who asks, then the commit.
+      // Statements that change data, or a script: the mode of the project, then the commit.
       const row = find.get(projectId);
       if (!row) throw new DatabaseError('not_configured');
       if (row.read_only !== 0) throw new DatabaseError('write_disabled');
-      if (!options.isAdmin) throw new DatabaseError('admin_only');
       const committed = options.commit;
+      const chars = parts.reduce((sum, part) => sum + part.length, 0);
       const report = (partial: Pick<WriteEvent, 'command' | 'rowCount' | 'ok'>) =>
-        deps.onWrite?.({ projectId, committed, chars: text.length, ...partial });
+        deps.onWrite?.({ projectId, committed, chars, ...partial });
       try {
         const result = await withSession(
           projectId,
           async (session) => {
             const started = Date.now();
-            const raw = await session.write(text, [], DB_MAX_ROWS, committed);
-            return {
-              ...shape(raw, started),
-              command: raw.command ?? null,
-              rowCount: raw.rowCount ?? null,
+            const raws = await session.write(
+              parts.map((part) => ({ sql: part, values: [] })),
+              DB_MAX_ROWS,
               committed,
+            );
+            // What is shown: the last statement that gave columns, or the last one.
+            const shown = [...raws].reverse().find((raw) => raw.fields.length > 0) ?? raws.at(-1);
+            const last = raws.at(-1);
+            return {
+              ...shape(shown ?? { fields: [], rows: [], more: false }, started),
+              command: last?.command ?? null,
+              rowCount: last?.rowCount ?? null,
+              committed,
+              ...(raws.length > 1
+                ? {
+                    statements: raws.map((raw) => ({
+                      command: raw.command ?? null,
+                      rowCount: raw.rowCount ?? null,
+                    })),
+                  }
+                : {}),
             };
           },
           true,
@@ -441,6 +509,73 @@ export function createDatabaseService(deps: DatabaseServiceDeps): DatabaseServic
         return result;
       } catch (error) {
         report({ command: null, rowCount: null, ok: false });
+        throw error;
+      }
+    },
+
+    updateRow: async (projectId, input, options) => {
+      must(projectId);
+      const row = find.get(projectId);
+      if (!row) throw new DatabaseError('not_configured');
+      if (row.read_only !== 0) throw new DatabaseError('write_disabled');
+      const committed = options.commit;
+      const report = (ok: boolean, rowCount: number | null) =>
+        deps.onWrite?.({ projectId, command: 'UPDATE', rowCount, committed, ok, chars: 0 });
+      try {
+        const result = await withSession(
+          projectId,
+          async (session) => {
+            // The names come from the person: they are used only if the catalog has them.
+            const kind = await session.read(
+              `SELECT c.relkind::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+               WHERE n.nspname = $1 AND c.relname = $2`,
+              [input.schema, input.name],
+              1,
+            );
+            const relkind = String(kind.rows[0]?.[0] ?? '');
+            if (relkind === '') throw new DatabaseError('table_not_found');
+            if (relkind !== 'r' && relkind !== 'p') {
+              throw new DatabaseError('bad_row', 'Solo se editan tablas, no vistas.');
+            }
+            const primaryKey = await primaryKeyOf(session, input.schema, input.name);
+            if (primaryKey.length === 0) throw new DatabaseError('no_primary_key');
+            const given = Object.keys(input.key);
+            if (
+              given.length !== primaryKey.length ||
+              !primaryKey.every((column) => Object.hasOwn(input.key, column))
+            ) {
+              throw new DatabaseError(
+                'bad_row',
+                'La clave de la fila no es la clave primaria de la tabla.',
+              );
+            }
+            if (primaryKey.includes(input.column)) {
+              throw new DatabaseError('bad_row', 'La clave primaria no se edita desde aquí.');
+            }
+            const columns = await session.read(
+              `SELECT column_name FROM information_schema.columns
+               WHERE table_schema = $1 AND table_name = $2`,
+              [input.schema, input.name],
+              1_000,
+            );
+            if (!columns.rows.some(([column]) => column === input.column)) {
+              throw new DatabaseError('bad_row', `La tabla no tiene la columna «${input.column}».`);
+            }
+            const where = primaryKey
+              .map((column, index) => `${quoteIdentifier(column)} = $${index + 2}`)
+              .join(' AND ');
+            const sql = `UPDATE ${quoteIdentifier(input.schema)}.${quoteIdentifier(input.name)} SET ${quoteIdentifier(input.column)} = $1 WHERE ${where}`;
+            const values = [input.value, ...primaryKey.map((column) => input.key[column] ?? null)];
+            // Exactly one row, or nothing is saved.
+            const [raw] = await session.write([{ sql, values }], 1, committed, 1);
+            return { rowCount: raw?.rowCount ?? 1, committed };
+          },
+          true,
+        );
+        report(true, result.rowCount);
+        return result;
+      } catch (error) {
+        report(false, null);
         throw error;
       }
     },

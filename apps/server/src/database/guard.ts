@@ -1,6 +1,8 @@
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
-import { DB_CELL_LIMIT, DB_SQL_MAX } from '@devpod/shared';
+import { DB_CELL_LIMIT, DB_SQL_MAX, READING_WORDS, splitStatements, sqlBody } from '@devpod/shared';
+
+export { splitStatements };
 
 export type DatabaseErrorCode =
   | 'project_not_found'
@@ -19,8 +21,12 @@ export type DatabaseErrorCode =
   | 'busy'
   /** The project is in read-only mode and the statement changes data (F33). */
   | 'write_disabled'
-  /** Write mode is on, but only an admin runs statements that change data (F33). */
-  | 'admin_only';
+  /** The table has no primary key to tell its rows apart (F34). */
+  | 'no_primary_key'
+  /** The row, the column or the key of an edit is not the table's (F34). */
+  | 'bad_row'
+  /** An edit would not change exactly one row (F34). */
+  | 'row_mismatch';
 
 export class DatabaseError extends Error {
   override name = 'DatabaseError';
@@ -85,23 +91,6 @@ export async function safeAddress(host: string, lookup: Lookup = resolveAll): Pr
   return first;
 }
 
-/** Words a query can start with: they read. Everything else (INSERT, DROP, COPY, CALL...) is refused. */
-const READING = new Set(['select', 'with', 'show', 'explain', 'table', 'values']);
-
-/** The text without its leading comments, spaces and opening parentheses. */
-function bodyOf(sql: string): string {
-  let rest = sql;
-  for (;;) {
-    const next = rest
-      .replace(/^\s+/, '')
-      .replace(/^\(+/, '')
-      .replace(/^--[^\n]*(\n|$)/, '')
-      .replace(/^\/\*[\s\S]*?\*\//, '');
-    if (next === rest) return rest;
-    rest = next;
-  }
-}
-
 /** The transaction is the panel's: a statement of the person cannot open, close or split it. */
 const TRANSACTION_CONTROL = new Set([
   'begin',
@@ -124,8 +113,8 @@ export function classify(sql: string): { text: string; kind: 'read' | 'write' } 
   const text = sql.trim();
   if (text === '') throw new DatabaseError('not_allowed', 'Escribe una consulta.');
   if (text.length > DB_SQL_MAX || text.includes('\0')) throw new DatabaseError('too_long');
-  const word = /^[A-Za-z]+/.exec(bodyOf(text))?.[0]?.toLowerCase() ?? '';
-  if (READING.has(word)) return { text, kind: 'read' };
+  const word = /^[A-Za-z]+/.exec(sqlBody(text))?.[0]?.toLowerCase() ?? '';
+  if (READING_WORDS.has(word)) return { text, kind: 'read' };
   if (TRANSACTION_CONTROL.has(word)) {
     throw new DatabaseError(
       'not_allowed',
@@ -150,8 +139,8 @@ export function assertReadable(sql: string): string {
   const text = sql.trim();
   if (text === '') throw new DatabaseError('not_allowed', 'Escribe una consulta.');
   if (text.length > DB_SQL_MAX || text.includes('\0')) throw new DatabaseError('too_long');
-  const word = /^[A-Za-z]+/.exec(bodyOf(text))?.[0]?.toLowerCase() ?? '';
-  if (!READING.has(word)) {
+  const word = /^[A-Za-z]+/.exec(sqlBody(text))?.[0]?.toLowerCase() ?? '';
+  if (!READING_WORDS.has(word)) {
     throw new DatabaseError(
       'not_allowed',
       'Este panel solo lee: usa SELECT, WITH, SHOW, EXPLAIN, TABLE o VALUES.',

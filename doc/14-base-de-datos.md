@@ -53,10 +53,11 @@ Límites: 500 filas por consulta, 10 segundos por consulta y 3 consultas a la ve
 
 En la tarjeta **Base de datos** (Preview), los admins tienen el interruptor **Modo solo lectura**. Viene **activado**. Al desactivarlo (pide confirmación):
 
-- **Solo los admins** pueden ejecutar consultas que **cambian datos** (`INSERT`, `UPDATE`, `DELETE`, `CREATE`, `ALTER`, `DROP`, `TRUNCATE`...). Los demás miembros del proyecto siguen solo leyendo, aunque el modo esté activado.
+- **Cualquier persona con acceso al proyecto** puede ejecutar consultas y scripts que **cambian datos** (`INSERT`, `UPDATE`, `DELETE`, `CREATE`, `ALTER`, `DROP`, `TRUNCATE`...) y **editar celdas** de las tablas, mientras el modo esté desactivado. Quien conecta la base y mueve el interruptor sigue siendo solo un admin. Por eso conviene volver a activar el modo solo lectura cuando termines.
 - En la consola, una consulta que cambia datos tiene dos botones: **Probar sin guardar** (la ejecuta y la **deshace**, para ver cuántas filas afectaría) y **Ejecutar y guardar**, que **pide confirmación** mostrando la sentencia. Lo que se guarda **no se puede deshacer desde aquí**.
 - Una consulta que solo lee sigue corriendo como siempre, en una transacción de solo lectura.
-- **Una sentencia por consulta**, y la transacción la maneja el panel: `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT` y `COPY` no se aceptan. Lo que no puede correr dentro de una transacción (`VACUUM`, `CREATE INDEX CONCURRENTLY`...) tampoco.
+- **Scripts:** puedes pegar varias sentencias separadas por `;` (hasta 50). Se ejecutan **en una sola transacción**: si una falla, no se guarda ninguna, y **Probar sin guardar** las deshace todas. Un `;` dentro de un texto, un nombre entre comillas, un `$$...$$` o un comentario no corta. La transacción la maneja el panel: `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT` y `COPY` no se aceptan en ningún lugar del script. Un script no puede pasar de 30 segundos en total. Lo que no puede correr dentro de una transacción (`VACUUM`, `CREATE INDEX CONCURRENTLY`...) tampoco.
+- **Editar una celda:** en **Tablas**, con el modo desactivado, toca una celda para cambiar su valor. Solo funciona en tablas con **clave primaria** (la fila se identifica por ella, y la clave no se edita) y no en vistas. Primero escribes el valor (o lo dejas en NULL), luego **Revisar cambio** muestra la fila, el valor de antes y el de después, y **solo al confirmar** se guarda. Si el cambio no tocara **exactamente una fila**, no se guarda nada. El valor viaja como texto y Postgres lo convierte al tipo de la columna.
 - Volver a activar el modo solo lectura corta las escrituras al instante y no pide confirmación.
 - El servidor deja una línea en su log por cada sentencia que cambia datos (proyecto, comando, filas, si se guardó), **sin el texto de la consulta**.
 - Lo que el usuario de la base de datos puede hacer sigue limitado por sus propios permisos: es la última barrera. Para escribir, usa un usuario con solo los permisos que necesitas.
@@ -66,7 +67,7 @@ En la tarjeta **Base de datos** (Preview), los admins tienen el interruptor **Mo
 | Capa | Qué hace |
 | --- | --- |
 | Solo lectura | Con el modo activado (lo normal), cada consulta corre en una transacción `READ ONLY` que siempre se deshace, con una sola sentencia por conexión: no se puede salir de ella con `COMMIT; ...` |
-| Escritura | Solo con el modo desactivado, solo para admins, una sentencia por consulta y con commit explícito: sin confirmar, se ejecuta y se deshace |
+| Escritura | Solo con el modo desactivado, para quien tiene el proyecto, en una transacción que el panel maneja y con commit explícito: sin confirmar, se ejecuta y se deshace. Editar una celda exige además clave primaria y exactamente una fila afectada |
 | Filtro | En solo lectura, solo se aceptan textos que empiezan por una palabra de lectura; lo demás se rechaza antes de conectar. En ningún modo se aceptan `COPY` ni el control de transacciones |
 | Tiempo y tamaño | 10 s por consulta, 500 filas, celdas cortadas |
 | Direcciones | Nunca se conecta a `localhost`, a `127.x`, ni a direcciones reservadas o de metadatos (`169.254.x`). Se comprueba todo lo que resuelve el nombre y se conecta a la dirección comprobada |

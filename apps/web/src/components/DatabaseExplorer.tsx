@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import type { DatabaseConfig, DatabaseTest, DbResult, DbTable } from '@devpod/shared';
+import type { DatabaseConfig, DatabaseTest, DbResult, DbTable, DbTableData } from '@devpod/shared';
 import { ApiError } from '../api.js';
-import { isReadingSql } from '../files/sqlKind.js';
+import { isReadingSql, splitStatements } from '../files/sqlKind.js';
 import { databaseApi } from '../hooks/useDatabase.js';
+import { CellEditor, type EditTarget } from './DatabaseCellEditor.js';
 import { ConfirmDialog } from './ConfirmDialog.js';
 import { Modal } from './Modal.js';
 
@@ -24,7 +25,16 @@ const KIND: Record<DbTable['kind'], string> = {
 };
 
 /** Rows of a result, as text. A `null` is shown as NULL, not as an empty cell. */
-export function ResultGrid({ columns, rows }: Pick<DbResult, 'columns' | 'rows'>) {
+export function ResultGrid({
+  columns,
+  rows,
+  editable,
+  onCell,
+}: Pick<DbResult, 'columns' | 'rows'> & {
+  /** Which columns can be edited by touching their cells (F34). */
+  editable?: (column: number) => boolean;
+  onCell?: (row: number, column: number) => void;
+}) {
   if (columns.length === 0) return <p className="p-3 text-sm text-zinc-500">Sin columnas.</p>;
   return (
     <div className="overflow-auto rounded-lg ring-1 ring-zinc-800">
@@ -60,7 +70,20 @@ export function ResultGrid({ columns, rows }: Pick<DbResult, 'columns' | 'rows'>
                   title={cell ?? 'NULL'}
                   className="max-w-[22rem] truncate px-2 py-1 align-top whitespace-pre"
                 >
-                  {cell === null ? <span className="text-zinc-600 italic">NULL</span> : cell}
+                  {editable?.(j) && onCell ? (
+                    <button
+                      type="button"
+                      onClick={() => onCell(i, j)}
+                      aria-label={`Editar ${columns[j]?.name ?? ''} de la fila ${i + 1}`}
+                      className="-mx-1 block w-full cursor-pointer rounded px-1 text-left hover:bg-sky-500/10 hover:ring-1 hover:ring-sky-500/40"
+                    >
+                      {cell === null ? <span className="text-zinc-600 italic">NULL</span> : cell}
+                    </button>
+                  ) : cell === null ? (
+                    <span className="text-zinc-600 italic">NULL</span>
+                  ) : (
+                    cell
+                  )}
                 </td>
               ))}
             </tr>
@@ -99,8 +122,6 @@ function useRemote<T>(key: string, fetcher: () => Promise<T>): Loaded<T> {
 export function DatabaseExplorer(props: {
   projectId: string;
   config: DatabaseConfig;
-  /** Only an admin runs statements that change data (F33). */
-  isAdmin: boolean;
   onClose: () => void;
 }) {
   const { projectId } = props;
@@ -153,24 +174,25 @@ export function DatabaseExplorer(props: {
         {check?.status === 'ready' && <TestNotice test={check.data} />}
         {!props.config.readOnly && (
           <p role="status" className="rounded-lg bg-red-500/10 px-3 py-2 text-xs text-red-200">
-            <strong>Modo escritura activado.</strong>{' '}
-            {props.isAdmin
-              ? 'Las consultas que cambian datos se guardan de inmediato si las confirmas; también puedes probarlas sin guardar.'
-              : 'Solo un administrador puede ejecutar consultas que cambian datos; tú solo lees.'}
+            <strong>Modo escritura activado.</strong> Cualquier persona con acceso al proyecto puede
+            ejecutar consultas y scripts que cambian datos, y editar celdas de las tablas. Cada
+            cambio pide confirmación; las consultas también se pueden probar sin guardar.
           </p>
         )}
         <div className="min-h-0 flex-1 overflow-auto">
           {tab === 'tables' ? (
             open ? (
-              <TableView projectId={projectId} table={open} onBack={() => setOpen(null)} />
+              <TableView
+                projectId={projectId}
+                table={open}
+                canEdit={!props.config.readOnly}
+                onBack={() => setOpen(null)}
+              />
             ) : (
               <TableList projectId={projectId} onOpen={setOpen} />
             )
           ) : (
-            <QueryConsole
-              projectId={projectId}
-              canWrite={!props.config.readOnly && props.isAdmin}
-            />
+            <QueryConsole projectId={projectId} canWrite={!props.config.readOnly} />
           )}
         </div>
       </div>
@@ -265,12 +287,18 @@ function TableList(props: {
 function TableView(props: {
   projectId: string;
   table: { schema: string; name: string };
+  /** Write mode is on: a cell can be edited (F34). */
+  canEdit: boolean;
   onBack: () => void;
 }) {
   const { projectId, table } = props;
   const [page, setPage] = useState(0);
-  const state = useRemote(`table:${projectId}:${table.schema}.${table.name}:${page}`, () =>
-    databaseApi.table(projectId, table.schema, table.name, page),
+  // A new number reads the page again after a change was saved.
+  const [version, setVersion] = useState(0);
+  const [editing, setEditing] = useState<EditTarget | null>(null);
+  const state = useRemote(
+    `table:${projectId}:${table.schema}.${table.name}:${page}:${version}`,
+    () => databaseApi.table(projectId, table.schema, table.name, page),
   );
 
   return (
@@ -294,33 +322,100 @@ function TableView(props: {
         </p>
       )}
       {state.status === 'ready' && (
-        <>
-          <ResultGrid columns={state.data.columns} rows={state.data.rows} />
-          <div className="flex items-center gap-2 text-xs text-zinc-500">
-            <button
-              type="button"
-              disabled={page === 0}
-              onClick={() => setPage((n) => n - 1)}
-              className="rounded-lg px-2.5 py-1 ring-1 ring-zinc-700 enabled:hover:text-zinc-100 disabled:opacity-40"
-            >
-              Anterior
-            </button>
-            <span>
-              Página {page + 1} · {state.data.rows.length} filas
-            </span>
-            <button
-              type="button"
-              disabled={!state.data.hasMore}
-              onClick={() => setPage((n) => n + 1)}
-              className="rounded-lg px-2.5 py-1 ring-1 ring-zinc-700 enabled:hover:text-zinc-100 disabled:opacity-40"
-            >
-              Siguiente
-            </button>
-            {state.data.truncated && !state.data.hasMore && <span>Hay celdas recortadas.</span>}
-          </div>
-        </>
+        <TableData
+          data={state.data}
+          page={page}
+          canEdit={props.canEdit}
+          onPage={setPage}
+          onEdit={(target) => setEditing({ ...target, schema: table.schema, table: table.name })}
+        />
+      )}
+      {editing && (
+        <CellEditor
+          projectId={projectId}
+          target={editing}
+          onSaved={() => {
+            setEditing(null);
+            setVersion((n) => n + 1);
+          }}
+          onClose={() => setEditing(null)}
+        />
       )}
     </div>
+  );
+}
+
+function TableData(props: {
+  data: DbTableData;
+  page: number;
+  canEdit: boolean;
+  onPage: (page: number) => void;
+  onEdit: (target: Omit<EditTarget, 'schema' | 'table'>) => void;
+}) {
+  const { data, page } = props;
+  const names = data.columns.map((column) => column.name);
+  const keyIndexes = data.primaryKey.map((column) => names.indexOf(column));
+  // A row is found by its primary key: without one, nothing is edited.
+  const editable = props.canEdit && data.primaryKey.length > 0 && keyIndexes.every((i) => i >= 0);
+  return (
+    <>
+      {props.canEdit && !editable && (
+        <p role="status" className="text-xs text-zinc-500">
+          Esta tabla no tiene clave primaria (o es una vista): no se puede editar desde aquí.
+        </p>
+      )}
+      {editable && (
+        <p className="text-xs text-zinc-500">
+          Toca una celda para editarla (la clave primaria no se edita). Pide confirmación antes de
+          guardar.
+        </p>
+      )}
+      <ResultGrid
+        columns={data.columns}
+        rows={data.rows}
+        {...(editable
+          ? {
+              editable: (column: number) => !data.primaryKey.includes(names[column] ?? ''),
+              onCell: (row: number, column: number) => {
+                const key: Record<string, string> = {};
+                for (const [n, index] of keyIndexes.entries()) {
+                  key[data.primaryKey[n] ?? ''] = data.rows[row]?.[index] ?? '';
+                }
+                const info = data.columns[column];
+                props.onEdit({
+                  column: info?.name ?? '',
+                  type: info?.type,
+                  nullable: info?.nullable,
+                  current: data.rows[row]?.[column] ?? null,
+                  key,
+                });
+              },
+            }
+          : {})}
+      />
+      <div className="flex items-center gap-2 text-xs text-zinc-500">
+        <button
+          type="button"
+          disabled={page === 0}
+          onClick={() => props.onPage(page - 1)}
+          className="rounded-lg px-2.5 py-1 ring-1 ring-zinc-700 enabled:hover:text-zinc-100 disabled:opacity-40"
+        >
+          Anterior
+        </button>
+        <span>
+          Página {page + 1} · {data.rows.length} filas
+        </span>
+        <button
+          type="button"
+          disabled={!data.hasMore}
+          onClick={() => props.onPage(page + 1)}
+          className="rounded-lg px-2.5 py-1 ring-1 ring-zinc-700 enabled:hover:text-zinc-100 disabled:opacity-40"
+        >
+          Siguiente
+        </button>
+        {data.truncated && !data.hasMore && <span>Hay celdas recortadas.</span>}
+      </div>
+    </>
   );
 }
 
@@ -341,8 +436,10 @@ function QueryConsole({ projectId, canWrite }: { projectId: string; canWrite: bo
       )
       .finally(() => setRunning(false));
   };
-  const reads = isReadingSql(sql);
-  // A statement that changes data is asked about before it is saved.
+  // One reading statement is a plain query; a script, or anything that changes data, is not.
+  const parts = splitStatements(sql);
+  const reads = parts.length <= 1 && (parts.length === 0 || isReadingSql(parts[0] ?? ''));
+  // What changes data is asked about before it is saved.
   const run = () => {
     if (running || sql.trim() === '') return;
     if (canWrite && !reads) setConfirming(true);
@@ -393,8 +490,10 @@ function QueryConsole({ projectId, canWrite }: { projectId: string; canWrite: bo
         )}
         <span className="text-xs text-zinc-500">
           Ctrl+Enter ·{' '}
-          {canWrite ? 'una sentencia por consulta' : 'solo lectura (SELECT, WITH, SHOW, EXPLAIN)'} ·
-          máx. 500 filas y 10 s
+          {canWrite
+            ? 'puedes pegar un script con varias sentencias'
+            : 'solo lectura (SELECT, WITH, SHOW, EXPLAIN)'}{' '}
+          · máx. 500 filas y 10 s
         </span>
       </div>
       {result?.status === 'error' && (
@@ -420,6 +519,16 @@ function QueryConsole({ projectId, canWrite }: { projectId: string; canWrite: bo
               {result.data.committed ? 'guardado' : 'no se guardó (se deshizo): así se vería'}
             </p>
           )}
+          {result.data.statements && (
+            <ol className="list-inside list-decimal space-y-0.5 rounded-lg bg-zinc-900 px-3 py-2 font-mono text-xs text-zinc-300">
+              {result.data.statements.map((statement, i) => (
+                <li key={i}>
+                  {statement.command ?? 'Sentencia'}
+                  {typeof statement.rowCount === 'number' && ` · ${statement.rowCount} filas`}
+                </li>
+              ))}
+            </ol>
+          )}
           {result.data.columns.length > 0 && (
             <ResultGrid columns={result.data.columns} rows={result.data.rows} />
           )}
@@ -431,7 +540,7 @@ function QueryConsole({ projectId, canWrite }: { projectId: string; canWrite: bo
       )}
       {confirming && (
         <ConfirmDialog
-          title="¿Ejecutar y guardar?"
+          title={parts.length > 1 ? '¿Ejecutar el script y guardar?' : '¿Ejecutar y guardar?'}
           confirmLabel="Ejecutar y guardar"
           busyLabel="Ejecutando…"
           busy={false}
@@ -440,7 +549,10 @@ function QueryConsole({ projectId, canWrite }: { projectId: string; canWrite: bo
           onCancel={() => setConfirming(false)}
         >
           <p>
-            Esta consulta cambia datos y se guarda de inmediato. No se puede deshacer desde aquí.
+            {parts.length > 1
+              ? `Este script tiene ${parts.length} sentencias y se ejecuta en una sola transacción: si una falla, no se guarda ninguna. `
+              : 'Esta consulta cambia datos. '}
+            Se guarda de inmediato y no se puede deshacer desde aquí.
           </p>
           <pre className="mt-2 max-h-40 overflow-auto rounded-lg bg-zinc-950 p-2 font-mono text-xs break-words whitespace-pre-wrap text-zinc-300">
             {sql.length > 600 ? `${sql.slice(0, 600)}…` : sql}

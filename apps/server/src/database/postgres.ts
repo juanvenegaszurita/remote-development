@@ -34,12 +34,40 @@ export interface PgSession {
    */
   read(sql: string, values: unknown[], limit: number): Promise<RawResult>;
   /**
-   * A statement that changes data (F33), in a transaction that is saved with `commit` and
-   * undone without it. The same extended protocol: one statement per text.
+   * Statements that change data (F33, F34), one after the other in one transaction that is
+   * saved with `commit` and undone without it (also if any of them fails). Each goes by the
+   * extended protocol, one statement per text. With `expectRows`, the first one must touch
+   * exactly that many rows, or nothing is saved (`RowMismatch`).
    */
-  write(sql: string, values: unknown[], limit: number, commit: boolean): Promise<RawResult>;
+  write(
+    batch: Array<{ sql: string; values: unknown[] }>,
+    limit: number,
+    commit: boolean,
+    expectRows?: number,
+  ): Promise<RawResult[]>;
   close(): Promise<void>;
 }
+
+/** An edit that would not have changed exactly the rows it was meant to (F34). */
+export class RowMismatch extends Error {
+  override name = 'RowMismatch';
+  constructor(
+    readonly expected: number,
+    readonly found: number | null,
+  ) {
+    super(`expected ${expected} rows, found ${found}`);
+  }
+}
+
+/** Throws `RowMismatch` unless the first statement touched exactly `expectRows` rows. */
+export function assertExpectedRows(results: RawResult[], expectRows: number | undefined): void {
+  if (expectRows === undefined) return;
+  const found = results[0]?.rowCount ?? null;
+  if (found !== expectRows) throw new RowMismatch(expectRows, found);
+}
+
+/** A whole script may not run longer than this, whatever each statement takes. */
+export const SCRIPT_TIMEOUT_MS = 30_000;
 
 /** Opens a connection (tests give a fake one). */
 export type PgConnector = (config: PgConfig) => Promise<PgSession>;
@@ -112,18 +140,27 @@ export const connectPostgres: PgConnector = async (config) => {
         await client.query('ROLLBACK').catch(() => undefined);
       }
     },
-    async write(sql, values, limit, commit) {
+    async write(batch, limit, commit, expectRows) {
       await client.query('BEGIN');
-      let result: RawResult;
+      const results: RawResult[] = [];
       try {
-        result = await run(sql, values, limit);
+        const deadline = Date.now() + SCRIPT_TIMEOUT_MS;
+        for (const { sql, values } of batch) {
+          if (Date.now() > deadline) {
+            throw Object.assign(new Error('canceling statement due to statement timeout'), {
+              code: '57014',
+            });
+          }
+          results.push(await run(sql, values, limit));
+        }
+        assertExpectedRows(results, expectRows);
       } catch (error) {
         await client.query('ROLLBACK').catch(() => undefined);
         throw error;
       }
-      // A failed COMMIT is a failure of the statement: nothing was saved.
+      // A failed COMMIT is a failure of the script: nothing was saved.
       await client.query(commit ? 'COMMIT' : 'ROLLBACK');
-      return result;
+      return results;
     },
     close: () => client.end().catch(() => undefined),
   };

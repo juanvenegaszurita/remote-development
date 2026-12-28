@@ -4,8 +4,9 @@ import {
   databaseConfigInputSchema,
   databaseModeInputSchema,
   dbQueryInputSchema,
+  DB_SQL_MAX,
+  dbRowUpdateInputSchema,
 } from '@devpod/shared';
-import { currentUser } from '../auth/index.js';
 import { DatabaseError, type DatabaseErrorCode } from '../database/guard.js';
 import type { DatabaseService } from '../database/service.js';
 
@@ -35,9 +36,14 @@ const messages: Record<DatabaseErrorCode, [number, string]> = {
   busy: [429, 'Hay varias consultas en curso en este proyecto. Espera un momento.'],
   write_disabled: [
     409,
-    'Este proyecto está en modo solo lectura: esa consulta cambia datos. Un administrador puede desactivar el modo solo lectura.',
+    'Este proyecto está en modo solo lectura: ahí solo se ejecuta una consulta que lee (SELECT, WITH, SHOW, EXPLAIN…). Para cambiar datos o correr un script, un administrador puede desactivar el modo solo lectura.',
   ],
-  admin_only: [403, 'Solo un administrador puede ejecutar consultas que cambian datos.'],
+  no_primary_key: [
+    409,
+    'Esta tabla no tiene clave primaria: no se puede saber qué fila es, así que no se edita desde aquí.',
+  ],
+  bad_row: [400, 'No se puede editar esa celda.'],
+  row_mismatch: [409, 'El cambio no tocaría exactamente una fila.'],
 };
 
 function send(reply: FastifyReply, error: unknown): FastifyReply {
@@ -135,21 +141,40 @@ export function registerDatabaseRoutes(app: FastifyInstance, database: DatabaseS
     }
   });
 
-  app.post<Id>('/api/projects/:id/database/query', async (request, reply) => {
-    const body = dbQueryInputSchema.safeParse(request.body);
+  // Change one cell of a row of a table (F34); anyone with the project, with write mode on.
+  app.post<Id>('/api/projects/:id/database/table/row', async (request, reply) => {
+    const body = dbRowUpdateInputSchema.safeParse(request.body);
     if (!body.success) {
-      return reply
-        .code(400)
-        .send({ error: 'too_long', message: 'Escribe una consulta (hasta 20 000 caracteres).' });
+      return reply.code(400).send({ error: 'bad_row', message: 'Faltan datos del cambio.' });
     }
     try {
-      return await database.query(request.params.id, body.data.sql, {
-        isAdmin: currentUser(request).role === 'admin',
-        // Without an explicit true, a statement that changes data is run and undone.
+      return await database.updateRow(request.params.id, body.data, {
         commit: body.data.commit === true,
       });
     } catch (error) {
       return send(reply, error);
     }
   });
+
+  // A script can be long: this route takes more than the usual 64 KB.
+  app.post<Id>(
+    '/api/projects/:id/database/query',
+    { bodyLimit: 4 * DB_SQL_MAX },
+    async (request, reply) => {
+      const body = dbQueryInputSchema.safeParse(request.body);
+      if (!body.success) {
+        return reply
+          .code(400)
+          .send({ error: 'too_long', message: 'Escribe una consulta (hasta 50 000 caracteres).' });
+      }
+      try {
+        return await database.query(request.params.id, body.data.sql, {
+          // Without an explicit true, a statement that changes data is run and undone.
+          commit: body.data.commit === true,
+        });
+      } catch (error) {
+        return send(reply, error);
+      }
+    },
+  );
 }

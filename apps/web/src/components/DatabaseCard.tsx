@@ -162,7 +162,6 @@ export function DatabaseCard({ projectId, isAdmin }: { projectId: string; isAdmi
           <DatabaseExplorer
             projectId={projectId}
             config={config}
-            isAdmin={isAdmin}
             onClose={() => setExploring(false)}
           />
         </Suspense>
@@ -185,10 +184,11 @@ export function DatabaseCard({ projectId, isAdmin }: { projectId: string; isAdmi
           }}
           onCancel={() => setEnabling(false)}
         >
-          Los administradores podrán ejecutar desde la consola consultas que{' '}
-          <strong>cambian datos</strong> (INSERT, UPDATE, DELETE, CREATE, DROP…). Cada una pide
-          confirmación y se puede probar sin guardar, pero lo que se guarda no se puede deshacer
-          desde aquí. Usa un usuario de la base de datos con los permisos mínimos.
+          <strong>Cualquier persona con acceso a este proyecto</strong> podrá ejecutar desde la
+          consola consultas y scripts que <strong>cambian datos</strong> (INSERT, UPDATE, DELETE,
+          CREATE, DROP…) y editar celdas de las tablas. Cada cambio pide confirmación y las
+          consultas se pueden probar sin guardar, pero lo que se guarda no se puede deshacer desde
+          aquí. Usa un usuario de la base de datos con los permisos mínimos.
         </ConfirmDialog>
       )}
       {removing && (
@@ -370,7 +370,7 @@ function ConnectForm(props: {
           <span>
             Solo lectura (recomendado)
             <span className="block text-xs text-zinc-500">
-              Sin marcar, los administradores pueden ejecutar consultas que cambian datos.
+              Sin marcar, cualquier persona con acceso al proyecto puede cambiar datos.
             </span>
           </span>
         </label>
