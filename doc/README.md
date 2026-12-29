@@ -25,6 +25,7 @@ Esta guía es para quien **usa** DevPod. Si quieres saber cómo está hecho o qu
 | 15 | [Versiones y actualizaciones](15-versiones-y-actualizaciones.md) | Cómo se numera y se etiqueta cada despliegue, y cómo la app obliga a actualizar |
 | 16 | [Contexto para la IA](16-contexto-para-la-ia.md) | Un texto por proyecto que Claude y Cursor reciben en todas las conversaciones |
 | 17 | [Configuración](17-configuracion.md) | Dónde está cada ajuste de la app, en un solo lugar y en orden |
+| 18 | [Apariencia](18-apariencia.md) | Tema de día, de noche o el del dispositivo |
 
 ## Para empezar rápido
 

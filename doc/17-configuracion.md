@@ -13,6 +13,7 @@ El orden va de lo tuyo a lo de todo el servidor:
 | Grupo | Sección | Para qué sirve | Quién |
 | --- | --- | --- | --- |
 | **Cuenta** | **Mi cuenta** | Tu perfil, las notificaciones de este dispositivo y **cerrar sesión** | Todos |
+| | **Apariencia** | **Día**, **Noche** o el del dispositivo ([tema 18](18-apariencia.md)) | Todos |
 | | **GitHub** | Tus tokens para clonar, publicar y crear repos ([tema 4](04-proyectos.md)) | Todos |
 | | **Conectores** | Jira, Gmail y otros servicios que Claude puede usar por ti ([tema 10](10-conectores-y-agentes.md)) | Todos |
 | **Inteligencia artificial** | **Claude** | La sesión de la suscripción con la que corre Claude ([tema 3](03-sesion-de-claude.md)) | Admins |

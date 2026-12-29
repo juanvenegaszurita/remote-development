@@ -39,6 +39,13 @@ export const SETTINGS: readonly SectionInfo[] = [
     icon: 'users',
   },
   {
+    id: 'appearance',
+    group: 'account',
+    label: 'Apariencia',
+    hint: 'Día, noche o el del dispositivo',
+    icon: 'sun',
+  },
+  {
     id: 'github',
     group: 'account',
     label: 'GitHub',

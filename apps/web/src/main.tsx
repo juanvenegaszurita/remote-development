@@ -1,8 +1,13 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.js';
+import { applyTheme, readMode, watchTheme } from './theme.js';
 import { restoreAfterUpdate } from './update.js';
 import './index.css';
+
+// Day or night, and following the device while it is on "system" (F41).
+applyTheme(readMode());
+watchTheme();
 
 // What was being edited or written when the app updated itself comes back (F37).
 restoreAfterUpdate();

@@ -1,0 +1,142 @@
+/* ============================================
+   JJV SOLUTIONS - Temas (día / noche / sistema)
+   Generado a partir de los tokens de Tailwind de cada página.
+   La clase `dark` en <html> la gestiona js/theme.js
+   ============================================ */
+
+:root {
+  color-scheme: light;
+  --color-bg: #f7fafa;
+  --color-surface: #ffffff;
+  --color-surface-2: #f1f4f4;
+  --color-surface-3: #e6e9e9;
+  --color-text: #181c1d;
+  --color-text-muted: #3f484a;
+  --color-border: #bec8ca;
+  --color-border-strong: #6f797b;
+  --color-primary: #005862;
+  --color-glass-border: rgb(226 232 240 / 50%);
+  --glass: rgb(255 255 255 / 70%);
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 6%);
+  --shadow-2: 0 20px 40px rgb(0 42 92 / 8%);
+  --c-inverse-primary: 133 211 223;
+  --c-surface-container-low: 241 244 244;
+  --c-on-primary: 255 255 255;
+  --c-inverse-on-surface: 238 241 242;
+  --c-on-secondary-fixed: 0 27 63;
+  --c-on-primary-container: 171 243 255;
+  --c-outline: 111 121 123;
+  --c-primary-container: 24 114 125;
+  --c-slate-muted: 71 85 105;
+  --c-background: 247 250 250;
+  --c-on-surface: 24 28 29;
+  --c-secondary: 64 94 147;
+  --c-on-tertiary-container: 255 225 208;
+  --c-tertiary-fixed: 255 220 198;
+  --c-outline-variant: 190 200 202;
+  --c-error: 186 26 26;
+  --c-tertiary: 119 66 23;
+  --c-surface-tint: 1 104 115;
+  --c-on-tertiary: 255 255 255;
+  --c-on-secondary-fixed-variant: 38 70 121;
+  --c-primary: 0 88 98;
+  --c-on-tertiary-fixed-variant: 109 57 15;
+  --c-surface-dim: 216 218 219;
+  --c-surface-container-lowest: 255 255 255;
+  --c-tertiary-fixed-dim: 255 183 133;
+  --c-on-error: 255 255 255;
+  --c-on-secondary-container: 49 80 132;
+  --c-surface: 247 250 250;
+  --c-inverse-surface: 45 49 50;
+  --c-on-secondary: 255 255 255;
+  --c-on-error-container: 147 0 10;
+  --c-surface-container-high: 230 233 233;
+  --c-tertiary-container: 148 89 45;
+  --c-primary-fixed: 161 239 251;
+  --c-error-container: 255 218 214;
+  --c-slate-text: 26 26 26;
+  --c-surface-variant: 224 227 227;
+  --c-surface-container: 236 238 239;
+  --c-primary-fixed-dim: 133 211 223;
+  --c-surface-container-highest: 224 227 227;
+  --c-on-surface-variant: 63 72 74;
+  --c-on-primary-fixed: 0 31 36;
+  --c-surface-soft: 248 250 252;
+  --c-secondary-fixed-dim: 171 199 255;
+  --c-on-primary-fixed-variant: 0 79 87;
+  --c-teal-glow: 36 161 174;
+  --c-on-background: 24 28 29;
+  --c-secondary-container: 166 196 255;
+  --c-on-tertiary-fixed: 48 20 0;
+  --c-secondary-fixed: 215 226 255;
+  --c-surface-bright: 247 250 250;
+}
+
+html.dark {
+  color-scheme: dark;
+  --color-bg: #0f1415;
+  --color-surface: #171d1e;
+  --color-surface-2: #1d2426;
+  --color-surface-3: #252b2c;
+  --color-text: #dee3e4;
+  --color-text-muted: #bec8ca;
+  --color-border: #3f484a;
+  --color-border-strong: #899294;
+  --color-primary: #85d3df;
+  --color-primary-hover: #a1effb;
+  --color-on-primary: #00363d;
+  --color-primary-container: #004f57;
+  --color-on-primary-container: #a1effb;
+  --color-accent: #abc7ff;
+  --color-highlight: #85d3df;
+  --color-danger: #ffb4ab;
+  --color-on-danger: #690005;
+  --color-danger-container: #93000a;
+  --color-on-danger-container: #ffdad6;
+  --color-focus: #85d3df;
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 40%);
+  --shadow-2: 0 20px 40px rgb(0 0 0 / 35%);
+  --gradient-hero:
+    radial-gradient(circle at top right, rgb(133 211 223 / 10%), transparent 60%),
+    radial-gradient(circle at bottom left, rgb(0 79 87 / 25%), transparent 60%);
+  --glass: rgb(23 29 30 / 75%);
+  --c-background: 15 20 21;
+  --c-surface: 15 20 21;
+  --c-surface-bright: 52 58 59;
+  --c-surface-dim: 15 20 21;
+  --c-surface-soft: 23 29 30;
+  --c-surface-container-lowest: 10 15 16;
+  --c-surface-container-low: 23 29 30;
+  --c-surface-container: 29 36 38;
+  --c-surface-container-high: 37 43 44;
+  --c-surface-container-highest: 48 54 55;
+  --c-surface-variant: 63 72 74;
+  --c-surface-tint: 133 211 223;
+  --c-on-background: 222 227 228;
+  --c-on-surface: 222 227 228;
+  --c-on-surface-variant: 190 200 202;
+  --c-slate-text: 222 227 228;
+  --c-slate-muted: 190 200 202;
+  --c-outline: 137 146 148;
+  --c-outline-variant: 63 72 74;
+  --c-primary: 133 211 223;
+  --c-on-primary: 0 54 61;
+  --c-primary-container: 0 79 87;
+  --c-on-primary-container: 161 239 251;
+  --c-inverse-primary: 1 104 115;
+  --c-teal-glow: 36 161 174;
+  --c-secondary: 171 199 255;
+  --c-on-secondary: 15 47 95;
+  --c-secondary-container: 38 70 121;
+  --c-on-secondary-container: 215 226 255;
+  --c-tertiary: 255 183 133;
+  --c-on-tertiary: 74 40 0;
+  --c-tertiary-container: 109 57 15;
+  --c-on-tertiary-container: 255 220 198;
+  --c-error: 255 180 171;
+  --c-on-error: 105 0 5;
+  --c-error-container: 147 0 10;
+  --c-on-error-container: 255 218 214;
+  --c-inverse-surface: 222 227 228;
+  --c-inverse-on-surface: 45 49 50;
+}

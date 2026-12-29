@@ -5,6 +5,7 @@ import type { Route, SettingsSection } from '../route.js';
 import { allowedSection, groupedSettings, type SectionInfo } from '../settings/sections.js';
 import { AboutSection } from './AboutSection.js';
 import { AccountSection } from './AccountSection.js';
+import { AppearanceSection } from './AppearanceSection.js';
 import { AgentsPage } from './AgentsPage.js';
 import { ClaudeSessionPage } from './ClaudeSessionPage.js';
 import { ConnectorsPage } from './ConnectorsPage.js';
@@ -33,6 +34,8 @@ function Section({
   switch (id) {
     case 'account':
       return <AccountSection user={props.user} onLogout={props.onLogout} />;
+    case 'appearance':
+      return <AppearanceSection />;
     case 'github':
       return <GithubPage />;
     case 'connectors':

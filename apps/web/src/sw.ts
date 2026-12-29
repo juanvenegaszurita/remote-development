@@ -80,7 +80,7 @@ self.addEventListener('fetch', (event) => {
   if (request.mode === 'navigate') {
     // Navigation lives in the hash, so every page is "/".
     event.respondWith(networkFirst(request));
-  } else if (url.pathname.startsWith('/assets/')) {
+  } else if (url.pathname.startsWith('/assets/') || url.pathname === '/theme-init.js') {
     event.respondWith(cacheFirst(request));
   }
 });

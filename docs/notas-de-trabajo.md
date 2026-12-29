@@ -11,6 +11,8 @@ Lo que se aprendió trabajando con Claude en este repo y no está en `docs/plan.
 
 ## Detalles del código que cuestan tiempo
 
+- **Tema (F41):** los colores `zinc`/`emerald`/`sky` de Tailwind están remapeados en `apps/web/src/theme-bridge.css` a los tokens de `theme.css` (día en `:root`, noche en `html.dark`). En pantallas nuevas usa esos nombres, no hex fijos. `theme-init.js` es externo por la CSP; si cambia la regla en `theme.ts`, cámbiala también ahí (una prueba los compara). `theme-bridge.css` se generó con un script a partir de `node_modules/tailwindcss/theme.css`; si añades una escala nueva, mantén los 11 pasos en las dos paletas (lo comprueba `theme.test.tsx`).
+
 - Después de cambiar `packages/shared` hay que compilarlo (`npm run build -w packages/shared`) para que el servidor lo vea en sus tests.
 - Formato: `npx prettier --write <archivos>` antes de `npm run lint`.
 - `api()` de la PWA siempre pasa `method` (`'GET'` por defecto): en los tests con `fetch` falso, se separan las peticiones con `method !== 'GET'`.

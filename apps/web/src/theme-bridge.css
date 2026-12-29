@@ -1,0 +1,169 @@
+/* ============================================
+   DevPod - the palette of the app, on the tokens of theme.css (F41)
+   Generated: do not edit by hand. The components keep using Tailwind's own names
+   (zinc, emerald, sky, red...); here those names point at the day and night palettes.
+
+   - zinc    surfaces, lines and text (the tokens --color-bg, --color-surface, --color-border...)
+   - emerald the brand teal: main actions and what is good
+   - sky     the secondary blue: links, selection and focus
+   - red, amber, violet, teal, blue: night is Tailwind's own; day swaps the light and the dark
+     ends, so a "text-red-300" for a dark page reads dark on a light one.
+
+   Day is the base (:root) and night is `html.dark`, as in theme.css.
+   ============================================ */
+
+:root {
+  --color-zinc-50: #0f1415;
+  --color-zinc-100: #181c1d;
+  --color-zinc-200: #2a3032;
+  --color-zinc-300: #3f484a;
+  --color-zinc-400: #4b5557;
+  --color-zinc-500: #667073;
+  --color-zinc-600: #9ba5a7;
+  --color-zinc-700: #bec8ca;
+  --color-zinc-800: #e6e9e9;
+  --color-zinc-900: #ffffff;
+  --color-zinc-950: #f7fafa;
+  --color-emerald-50: #00252a;
+  --color-emerald-100: #00363d;
+  --color-emerald-200: #004f57;
+  --color-emerald-300: #005862;
+  --color-emerald-400: #016873;
+  --color-emerald-500: #005862;
+  --color-emerald-600: #004f57;
+  --color-emerald-700: #003f46;
+  --color-emerald-800: #a1effb;
+  --color-emerald-900: #cdf7fc;
+  --color-emerald-950: #ecfdff;
+  --color-sky-50: #001b3f;
+  --color-sky-100: #0f2f5f;
+  --color-sky-200: #264679;
+  --color-sky-300: #315084;
+  --color-sky-400: #405e93;
+  --color-sky-500: #5f87c9;
+  --color-sky-600: #405e93;
+  --color-sky-700: #315084;
+  --color-sky-800: #a6c4ff;
+  --color-sky-900: #d7e2ff;
+  --color-sky-950: #eef3ff;
+  --color-red-50: oklch(25.8% 0.092 26.042);
+  --color-red-100: oklch(39.6% 0.141 25.723);
+  --color-red-200: oklch(44.4% 0.177 26.899);
+  --color-red-300: oklch(50.5% 0.213 27.518);
+  --color-red-400: oklch(57.7% 0.245 27.325);
+  --color-red-800: oklch(88.5% 0.062 18.334);
+  --color-red-900: oklch(93.6% 0.032 17.717);
+  --color-red-950: oklch(97.1% 0.013 17.38);
+  --color-amber-50: oklch(27.9% 0.077 45.635);
+  --color-amber-100: oklch(41.4% 0.112 45.904);
+  --color-amber-200: oklch(47.3% 0.137 46.201);
+  --color-amber-300: oklch(55.5% 0.163 48.998);
+  --color-amber-400: oklch(66.6% 0.179 58.318);
+  --color-amber-800: oklch(92.4% 0.12 95.746);
+  --color-amber-900: oklch(96.2% 0.059 95.617);
+  --color-amber-950: oklch(98.7% 0.022 95.277);
+  --color-violet-50: oklch(28.3% 0.141 291.089);
+  --color-violet-100: oklch(38% 0.189 293.745);
+  --color-violet-200: oklch(43.2% 0.232 292.759);
+  --color-violet-300: oklch(49.1% 0.27 292.581);
+  --color-violet-400: oklch(54.1% 0.281 293.009);
+  --color-violet-800: oklch(89.4% 0.057 293.283);
+  --color-violet-900: oklch(94.3% 0.029 294.588);
+  --color-violet-950: oklch(96.9% 0.016 293.756);
+  --color-teal-50: oklch(27.7% 0.046 192.524);
+  --color-teal-100: oklch(38.6% 0.063 188.416);
+  --color-teal-200: oklch(43.7% 0.078 188.216);
+  --color-teal-300: oklch(51.1% 0.096 186.391);
+  --color-teal-400: oklch(60% 0.118 184.704);
+  --color-teal-800: oklch(91% 0.096 180.426);
+  --color-teal-900: oklch(95.3% 0.051 180.801);
+  --color-teal-950: oklch(98.4% 0.014 180.72);
+  --color-blue-50: oklch(28.2% 0.091 267.935);
+  --color-blue-100: oklch(37.9% 0.146 265.522);
+  --color-blue-200: oklch(42.4% 0.199 265.638);
+  --color-blue-300: oklch(48.8% 0.243 264.376);
+  --color-blue-400: oklch(54.6% 0.245 262.881);
+  --color-blue-800: oklch(88.2% 0.059 254.128);
+  --color-blue-900: oklch(93.2% 0.032 255.585);
+  --color-blue-950: oklch(97% 0.014 254.604);
+}
+
+html.dark {
+  --color-zinc-50: #f4f7f7;
+  --color-zinc-100: #eaeff0;
+  --color-zinc-200: #dee3e4;
+  --color-zinc-300: #c9d1d2;
+  --color-zinc-400: #a9b4b6;
+  --color-zinc-500: #899294;
+  --color-zinc-600: #5f696b;
+  --color-zinc-700: #3f484a;
+  --color-zinc-800: #252b2c;
+  --color-zinc-900: #171d1e;
+  --color-zinc-950: #0f1415;
+  --color-emerald-50: #ecfdff;
+  --color-emerald-100: #cdf7fc;
+  --color-emerald-200: #a1effb;
+  --color-emerald-300: #85d3df;
+  --color-emerald-400: #55bccb;
+  --color-emerald-500: #24a1ae;
+  --color-emerald-600: #0b8190;
+  --color-emerald-700: #016873;
+  --color-emerald-800: #004f57;
+  --color-emerald-900: #00444b;
+  --color-emerald-950: #00363d;
+  --color-sky-50: #f0f5ff;
+  --color-sky-100: #d7e2ff;
+  --color-sky-200: #c3d6ff;
+  --color-sky-300: #abc7ff;
+  --color-sky-400: #86a9ec;
+  --color-sky-500: #5f87c9;
+  --color-sky-600: #405e93;
+  --color-sky-700: #315084;
+  --color-sky-800: #264679;
+  --color-sky-900: #1c3560;
+  --color-sky-950: #0f2f5f;
+}
+
+/* Night keeps Tailwind's own red, amber, violet, teal and blue: the light-theme swap is undone. */
+html.dark {
+  --color-red-50: oklch(97.1% 0.013 17.38);
+  --color-red-100: oklch(93.6% 0.032 17.717);
+  --color-red-200: oklch(88.5% 0.062 18.334);
+  --color-red-300: oklch(80.8% 0.114 19.571);
+  --color-red-400: oklch(70.4% 0.191 22.216);
+  --color-red-800: oklch(44.4% 0.177 26.899);
+  --color-red-900: oklch(39.6% 0.141 25.723);
+  --color-red-950: oklch(25.8% 0.092 26.042);
+  --color-amber-50: oklch(98.7% 0.022 95.277);
+  --color-amber-100: oklch(96.2% 0.059 95.617);
+  --color-amber-200: oklch(92.4% 0.12 95.746);
+  --color-amber-300: oklch(87.9% 0.169 91.605);
+  --color-amber-400: oklch(82.8% 0.189 84.429);
+  --color-amber-800: oklch(47.3% 0.137 46.201);
+  --color-amber-900: oklch(41.4% 0.112 45.904);
+  --color-amber-950: oklch(27.9% 0.077 45.635);
+  --color-violet-50: oklch(96.9% 0.016 293.756);
+  --color-violet-100: oklch(94.3% 0.029 294.588);
+  --color-violet-200: oklch(89.4% 0.057 293.283);
+  --color-violet-300: oklch(81.1% 0.111 293.571);
+  --color-violet-400: oklch(70.2% 0.183 293.541);
+  --color-violet-800: oklch(43.2% 0.232 292.759);
+  --color-violet-900: oklch(38% 0.189 293.745);
+  --color-violet-950: oklch(28.3% 0.141 291.089);
+  --color-teal-50: oklch(98.4% 0.014 180.72);
+  --color-teal-100: oklch(95.3% 0.051 180.801);
+  --color-teal-200: oklch(91% 0.096 180.426);
+  --color-teal-300: oklch(85.5% 0.138 181.071);
+  --color-teal-400: oklch(77.7% 0.152 181.912);
+  --color-teal-800: oklch(43.7% 0.078 188.216);
+  --color-teal-900: oklch(38.6% 0.063 188.416);
+  --color-teal-950: oklch(27.7% 0.046 192.524);
+  --color-blue-50: oklch(97% 0.014 254.604);
+  --color-blue-100: oklch(93.2% 0.032 255.585);
+  --color-blue-200: oklch(88.2% 0.059 254.128);
+  --color-blue-300: oklch(80.9% 0.105 251.813);
+  --color-blue-400: oklch(70.7% 0.165 254.624);
+  --color-blue-800: oklch(42.4% 0.199 265.638);
+  --color-blue-900: oklch(37.9% 0.146 265.522);
+  --color-blue-950: oklch(28.2% 0.091 267.935);
+}

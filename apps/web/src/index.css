@@ -1,8 +1,10 @@
 @import 'tailwindcss';
+/* Day and night (F41): the palettes, and the names of Tailwind's colors pointed at them. */
+@import './theme.css';
+@import './theme-bridge.css';
 
 @layer base {
   html {
-    color-scheme: dark;
     -webkit-tap-highlight-color: transparent;
     /* The app scrolls inside its own panels; the page itself does not bounce or chain. */
     overscroll-behavior: none;

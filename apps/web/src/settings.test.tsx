@@ -72,7 +72,7 @@ describe('the order of the settings (F40)', () => {
       'Acerca de',
     ]);
     expect(groups.map((entry) => entry.sections.map((section) => section.id))).toEqual([
-      ['account', 'github', 'connectors'],
+      ['account', 'appearance', 'github', 'connectors'],
       ['claude', 'cursor', 'agents', 'orchestrations'],
       ['coolify'],
       ['users'],
@@ -88,7 +88,15 @@ describe('the order of the settings (F40)', () => {
       'Acerca de',
     ]);
     const ids = visibleSettings('member').map((section) => section.id);
-    expect(ids).toEqual(['account', 'github', 'connectors', 'agents', 'orchestrations', 'about']);
+    expect(ids).toEqual([
+      'account',
+      'appearance',
+      'github',
+      'connectors',
+      'agents',
+      'orchestrations',
+      'about',
+    ]);
     for (const hidden of ['claude', 'cursor', 'coolify', 'users'] as const) {
       expect(ids).not.toContain(hidden);
       expect(allowedSection(hidden, 'member')).toBeUndefined();

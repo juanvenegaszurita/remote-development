@@ -200,3 +200,4 @@ Los mensajes de Cursor (sesión o API key rechazada, no aparece «Nueva conversa
 | No llega el código por correo | El correo debe estar invitado en **Personas** (o en `ADMIN_EMAILS`), y Resend debe tener tu dominio verificado. Por seguridad, la pantalla responde igual si el correo no existe |
 | El servidor no arranca | Falta una forma de acceso, `MASTER_KEY` tiene un formato inválido, o definiste `ANTHROPIC_API_KEY`. Mira los logs del contenedor |
 | Los tokens guardados dejaron de funcionar tras un cambio | Cambiaste la `MASTER_KEY`. Con otra clave no se pueden leer; vuelve a la anterior o vuelve a cargar los tokens |
+| La app no sigue el modo claro/oscuro del dispositivo | En **Configuración → Apariencia** elige **Sistema** ([tema 18](18-apariencia.md)) |

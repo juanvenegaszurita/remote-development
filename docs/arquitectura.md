@@ -609,6 +609,10 @@ La PWA puede ejecutar comandos en tu servidor, así que trata su acceso como si 
 - **Conectores:** cada persona solo ve y usa los suyos, y la API nunca devuelve un secreto. Los secretos van cifrados en SQLite y, durante un turno, en un archivo de `/workspace/data/tmp` que el sandbox de Bash no lee; nunca en `argv`, en el entorno de `claude` ni en los logs. Un servidor MCP corre fuera del sandbox de Bash (lo lanza el CLI), así que agregar uno por URL o por comando queda para los administradores; Jira y Gmail apuntan a servidores fijos. Claude puede usar las herramientas de un conector de la persona que escribe con lo que diga el contenido que lea (correos, tickets): un correo malicioso puede pedirle cosas, así que Gmail no envía salvo a los destinatarios permitidos y nunca borra.
 - **Notificaciones push:** el aviso viaja cifrado de punta a punta por el servicio push del navegador (Google, Apple o Mozilla) y solo dice el proyecto y cómo terminó el turno, nunca texto del chat. El servidor solo envía a hosts de esos servicios (una suscripción no puede apuntarlo a otra dirección), guarda la clave privada VAPID cifrada con `MASTER_KEY` y olvida las suscripciones que el servicio da por caducadas (404/410). El service worker no muestra el aviso si la app está abierta y visible.
 
+## Tema de día y de noche
+
+El tema vive en el cliente. `theme.css` define los tokens de la paleta (día en `:root`, noche en `html.dark`) y `theme-bridge.css` hace que las escalas `zinc`, `emerald` y `sky` de Tailwind v4 apunten a ellos, de modo que las clases de los componentes no cambian. `theme.ts` guarda `system | light | dark` en `localStorage` (`devpod-theme`; «sistema» es no tener la clave), alterna `html.dark` y el `theme-color`. Como la CSP exige `script-src 'self'`, el tema inicial lo aplica `public/theme-init.js`, un script externo en la cabecera, antes del primer pintado; el service worker lo sirve cache-first. No se guarda en el servidor: es una preferencia del navegador.
+
 ## Plan por fases
 
 El MVP (fases 0 a 2) ya permite programar desde el celular y ver el resultado desplegado.

@@ -21,6 +21,7 @@ export type Route =
  */
 export const SETTINGS_SECTIONS = [
   'account',
+  'appearance',
   'github',
   'connectors',
   'claude',
