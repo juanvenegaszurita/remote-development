@@ -43,8 +43,10 @@ afterEach(() => {
 
 describe('route', () => {
   it('reads and writes #/cursor', () => {
-    expect(parseRoute('#/cursor')).toEqual({ name: 'cursor' });
-    expect(routeHash({ name: 'cursor' })).toBe('#/cursor');
+    // The old address still opens it, as a section of the settings (F40).
+    expect(parseRoute('#/cursor')).toEqual({ name: 'settings', section: 'cursor' });
+    expect(parseRoute('#/settings/cursor')).toEqual({ name: 'settings', section: 'cursor' });
+    expect(routeHash({ name: 'settings', section: 'cursor' })).toBe('#/settings/cursor');
   });
 });
 

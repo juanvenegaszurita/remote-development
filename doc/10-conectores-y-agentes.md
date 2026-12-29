@@ -2,7 +2,7 @@
 
 ## Conectores
 
-Como los conectores de Claude: agregas servicios que Claude puede usar durante un chat (leer tus tickets de Jira, buscar en tu correo, llamar a un servidor MCP). Están en la pantalla **Conectores**.
+Como los conectores de Claude: agregas servicios que Claude puede usar durante un chat (leer tus tickets de Jira, buscar en tu correo, llamar a un servidor MCP). Están en **Configuración → Conectores**.
 
 **Son de quien los agrega.** Los turnos que tú envías cargan **tus** conectores activos; nadie más los ve ni los usa, ni siquiera un admin. Los turnos que no manda una persona (por ejemplo el mensaje de commit sugerido) no cargan ninguno.
 
@@ -25,7 +25,7 @@ Límite actual: los servidores MCP remotos que solo aceptan OAuth (sin token ni 
 
 ## Agentes globales
 
-En la pantalla **Agentes** defines asistentes especializados que sirven en **todos** los proyectos. Cada agente tiene:
+En **Configuración → Agentes** defines asistentes especializados que sirven en **todos** los proyectos. Cada agente tiene:
 
 - un **nombre**;
 - **cuándo usarlo** (Claude decide por esta descripción si debe delegarle algo);

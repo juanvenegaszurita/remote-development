@@ -171,7 +171,7 @@ export function isCursorAuthFailure(outcome: TurnOutcome): boolean {
 }
 
 export const CURSOR_AUTH_FAILED_MESSAGE =
-  'Cursor rechazó la sesión o la API key (vencida, revocada o inválida). Un admin puede iniciar sesión de nuevo o poner una API key nueva en la pantalla Cursor.';
+  'Cursor rechazó la sesión o la API key (vencida, revocada o inválida). Un admin puede iniciar sesión de nuevo o poner una API key nueva en Configuración → Cursor.';
 
 /** What the CLI 2.1.332 says when CLAUDE_CODE_OAUTH_TOKEN is expired or invalid. */
 const AUTH_FAILURE = /Failed to authenticate|OAuth access token|authentication_failed/i;
@@ -184,7 +184,7 @@ export function isAuthFailure(outcome: TurnOutcome, sawAuthRetry: boolean): bool
 }
 
 export const AUTH_FAILED_MESSAGE =
-  'Claude rechazó el token de la suscripción (CLAUDE_CODE_OAUTH_TOKEN vencido o inválido). Un admin puede iniciar sesión de nuevo desde la app (Sesión de Claude), o generar uno nuevo con claude setup-token y actualizarlo en las variables de Coolify.';
+  'Claude rechazó el token de la suscripción (CLAUDE_CODE_OAUTH_TOKEN vencido o inválido). Un admin puede iniciar sesión de nuevo desde la app (Configuración → Claude), o generar uno nuevo con claude setup-token y actualizarlo en las variables de Coolify.';
 
 const toSessionDto = (row: SessionRow): SessionDto => ({
   id: row.id,

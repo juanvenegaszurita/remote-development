@@ -204,8 +204,13 @@ describe('ConnectorsPage', () => {
 
 describe('connectors route and pairs', () => {
   it('has its own hash', () => {
-    expect(parseRoute('#/connectors')).toEqual({ name: 'connectors' });
-    expect(routeHash({ name: 'connectors' })).toBe('#/connectors');
+    // The old address still opens it, as a section of the settings (F40).
+    expect(parseRoute('#/connectors')).toEqual({ name: 'settings', section: 'connectors' });
+    expect(parseRoute('#/settings/connectors')).toEqual({
+      name: 'settings',
+      section: 'connectors',
+    });
+    expect(routeHash({ name: 'settings', section: 'connectors' })).toBe('#/settings/connectors');
   });
 
   it('splits on the first separator and refuses lines without one', () => {

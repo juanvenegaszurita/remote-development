@@ -24,6 +24,7 @@ Esta guía es para quien **usa** DevPod. Si quieres saber cómo está hecho o qu
 | 14 | [Base de datos del proyecto](14-base-de-datos.md) | Ver las tablas de tu PostgreSQL de Coolify desde la app (solo lectura) |
 | 15 | [Versiones y actualizaciones](15-versiones-y-actualizaciones.md) | Cómo se numera y se etiqueta cada despliegue, y cómo la app obliga a actualizar |
 | 16 | [Contexto para la IA](16-contexto-para-la-ia.md) | Un texto por proyecto que Claude y Cursor reciben en todas las conversaciones |
+| 17 | [Configuración](17-configuracion.md) | Dónde está cada ajuste de la app, en un solo lugar y en orden |
 
 ## Para empezar rápido
 
@@ -38,6 +39,7 @@ Esta guía es para quien **usa** DevPod. Si quieres saber cómo está hecho o qu
 - **Proyecto:** una carpeta en el servidor con uno o varios repos de GitHub, sus chats y su configuración. Los proyectos son independientes entre sí.
 - **Rama de preview:** la rama a la que **Publicar** sube los cambios (por defecto `preview`). Coolify despliega esa rama.
 - **Turno:** un mensaje tuyo y todo lo que Claude hace para responderlo. En un proyecto corre un turno a la vez; proyectos distintos corren en paralelo.
+- **Configuración:** el único lugar donde se ajusta la app (cuenta, GitHub, conectores, Claude, Cursor, agentes, Coolify, personas, versión). Los ajustes de un proyecto están en **Editar proyecto**. [Tema 17](17-configuracion.md).
 - **Admin:** persona con permiso para cambiar lo que afecta a todo el pod (la sesión de Claude, la conexión con Coolify, las personas).
 
 > Los textos de la interfaz están en español. Los nombres de botones y pantallas que aparecen en esta guía son los que verás en pantalla.

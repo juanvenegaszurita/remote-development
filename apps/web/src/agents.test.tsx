@@ -139,11 +139,18 @@ describe('helpers', () => {
   });
 
   it('routes to the agents', () => {
-    expect(parseRoute('#/agents')).toEqual({ name: 'agents', tab: 'agents' });
+    // The old addresses lead to the same sections of the settings (F40).
+    expect(parseRoute('#/agents')).toEqual({ name: 'settings', section: 'agents' });
     expect(parseRoute('#/agents/orchestrations')).toEqual({
-      name: 'agents',
-      tab: 'orchestrations',
+      name: 'settings',
+      section: 'orchestrations',
     });
-    expect(routeHash({ name: 'agents', tab: 'orchestrations' })).toBe('#/agents/orchestrations');
+    expect(parseRoute('#/settings/orchestrations')).toEqual({
+      name: 'settings',
+      section: 'orchestrations',
+    });
+    expect(routeHash({ name: 'settings', section: 'orchestrations' })).toBe(
+      '#/settings/orchestrations',
+    );
   });
 });

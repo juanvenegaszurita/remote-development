@@ -31,7 +31,10 @@ export interface CoolifyRoutesDeps {
 }
 
 const PROVISION_MESSAGES: Record<ProvisionError['code'], [number, string]> = {
-  no_connection: [409, 'Primero conecta Coolify con un token de escritura (Coolify, en el menú).'],
+  no_connection: [
+    409,
+    'Primero conecta Coolify con un token de escritura (Configuración → Coolify).',
+  ],
   repo_missing: [404, 'No existe ese repo en el proyecto.'],
   repo_not_ready: [409, 'El repo todavía no está listo.'],
   already_has_app: [409, 'Este repo ya tiene una app de Coolify.'],

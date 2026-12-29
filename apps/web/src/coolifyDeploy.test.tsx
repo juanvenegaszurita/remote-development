@@ -101,8 +101,10 @@ afterEach(() => {
 
 describe('route', () => {
   it('reads and writes #/coolify', () => {
-    expect(parseRoute('#/coolify')).toEqual({ name: 'coolify' });
-    expect(routeHash({ name: 'coolify' })).toBe('#/coolify');
+    // The old address still opens it, as a section of the settings (F40).
+    expect(parseRoute('#/coolify')).toEqual({ name: 'settings', section: 'coolify' });
+    expect(parseRoute('#/settings/coolify')).toEqual({ name: 'settings', section: 'coolify' });
+    expect(routeHash({ name: 'settings', section: 'coolify' })).toBe('#/settings/coolify');
   });
 });
 

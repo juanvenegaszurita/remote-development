@@ -1,4 +1,3 @@
-import { AgentsPage } from '../components/AgentsPage.js';
 import { ArchiveButton } from '../components/ArchiveButton.js';
 import { DeleteProjectButton } from '../components/DeleteProjectButton.js';
 import { ChangesPanel } from '../components/ChangesPanel.js';
@@ -8,7 +7,6 @@ import { EmptyState } from '../components/EmptyState.js';
 import { Icon, type IconName } from '../components/Icon.js';
 import { NewProjectButton } from '../components/NewProjectButton.js';
 import { NewProjectForm } from '../components/NewProjectForm.js';
-import { NotificationsButton } from '../components/NotificationsButton.js';
 import { ProjectList } from '../components/ProjectList.js';
 import { ProjectStatus } from '../components/ProjectStatus.js';
 import { FilesPanel, filesRoute } from '../components/FilesPanel.js';
@@ -17,12 +15,8 @@ import { PublishButton } from '../components/PublishButton.js';
 import { canManage, ProjectMembers } from '../components/ProjectMembers.js';
 import { SpecPanel } from '../components/SpecPanel.js';
 import { UsagePanel } from '../components/UsagePanel.js';
-import { UserBadge, UsersOrNothing } from '../components/UsersPage.js';
-import { ClaudeSessionPage } from '../components/ClaudeSessionPage.js';
-import { CoolifyPage } from '../components/CoolifyPage.js';
-import { CursorPage } from '../components/CursorPage.js';
-import { GithubPage } from '../components/GithubPage.js';
-import { ConnectorsPage } from '../components/ConnectorsPage.js';
+import { SettingsPage } from '../components/SettingsPage.js';
+import { UserBadge } from '../components/UsersPage.js';
 import type { ProjectTab } from '../route.js';
 import { selectedProject } from './selected.js';
 import type { LayoutProps } from './types.js';
@@ -43,77 +37,25 @@ export function MobileLayout(props: LayoutProps) {
       <div className="flex h-full flex-col">
         <header className="pt-safe flex items-center justify-between border-b border-zinc-800 px-4">
           <div className="flex h-14 min-w-0 items-center gap-2">
-            <UserBadge user={props.user} />
+            <button
+              type="button"
+              onClick={() => props.navigate({ name: 'settings', section: 'account' })}
+              aria-label="Mi cuenta"
+              className="rounded-full"
+            >
+              <UserBadge user={props.user} />
+            </button>
             <h1 className="text-lg font-semibold tracking-tight">Proyectos</h1>
           </div>
           <div className="flex items-center">
             <button
               type="button"
-              onClick={() => props.navigate({ name: 'agents', tab: 'agents' })}
-              aria-label="Agentes"
+              onClick={() => props.navigate({ name: 'settings' })}
+              aria-label="Configuración"
               className="grid size-11 place-items-center rounded-xl text-zinc-400 active:bg-zinc-900"
             >
-              <Icon name="agent" />
+              <Icon name="settings" />
             </button>
-            <button
-              type="button"
-              onClick={() => props.navigate({ name: 'connectors' })}
-              aria-label="Conectores"
-              className="grid size-11 place-items-center rounded-xl text-zinc-400 active:bg-zinc-900"
-            >
-              <Icon name="plug" />
-            </button>
-            {props.user.role === 'admin' && (
-              <button
-                type="button"
-                onClick={() => props.navigate({ name: 'cursor' })}
-                aria-label="Cursor"
-                className="grid size-11 place-items-center rounded-xl text-zinc-400 active:bg-zinc-900"
-              >
-                <Icon name="edit" />
-              </button>
-            )}
-            {props.user.role === 'admin' && (
-              <button
-                type="button"
-                onClick={() => props.navigate({ name: 'coolify' })}
-                aria-label="Coolify"
-                className="grid size-11 place-items-center rounded-xl text-zinc-400 active:bg-zinc-900"
-              >
-                <Icon name="globe" />
-              </button>
-            )}
-            {props.user.role === 'admin' && (
-              <button
-                type="button"
-                onClick={() => props.navigate({ name: 'claude' })}
-                aria-label="Sesión de Claude"
-                className="grid size-11 place-items-center rounded-xl text-zinc-400 active:bg-zinc-900"
-              >
-                <Icon name="agent" />
-              </button>
-            )}
-            {props.user.role === 'admin' && (
-              <button
-                type="button"
-                onClick={() => props.navigate({ name: 'users' })}
-                aria-label="Personas"
-                className="grid size-11 place-items-center rounded-xl text-zinc-400 active:bg-zinc-900"
-              >
-                <Icon name="users" />
-              </button>
-            )}
-            <NotificationsButton className="grid size-11 place-items-center rounded-xl text-zinc-400 active:bg-zinc-900" />
-            {props.onLogout && (
-              <button
-                type="button"
-                onClick={props.onLogout}
-                aria-label="Cerrar sesión"
-                className="grid size-11 place-items-center rounded-xl text-zinc-400 active:bg-zinc-900"
-              >
-                <Icon name="logout" />
-              </button>
-            )}
           </div>
         </header>
         <main className="min-h-0 flex-1 overflow-y-auto">
@@ -130,14 +72,6 @@ export function MobileLayout(props: LayoutProps) {
               className="min-w-0 flex-1 py-3"
               onClick={() => props.navigate({ name: 'new' })}
             />
-            <button
-              type="button"
-              onClick={() => props.navigate({ name: 'github' })}
-              className="flex shrink-0 items-center gap-2 rounded-xl px-4 text-sm text-zinc-300 ring-1 ring-zinc-800 active:bg-zinc-900"
-            >
-              <Icon name="key" className="size-4 text-zinc-500" />
-              Tokens
-            </button>
           </div>
         </div>
       </div>
@@ -146,154 +80,16 @@ export function MobileLayout(props: LayoutProps) {
 
   const back = () => props.navigate({ name: 'projects' });
 
-  if (route.name === 'agents') {
+  if (route.name === 'settings') {
     return (
-      <div className="flex h-full flex-col">
-        <header className="pt-safe flex items-center gap-1 border-b border-zinc-800 pr-4 pl-1">
-          <button
-            type="button"
-            onClick={back}
-            aria-label="Volver a proyectos"
-            className="grid size-11 shrink-0 place-items-center rounded-xl text-zinc-300 active:bg-zinc-900"
-          >
-            <Icon name="back" />
-          </button>
-          <h1 className="flex h-14 items-center font-semibold">Agentes y orquestaciones</h1>
-        </header>
-        <main className="pb-safe min-h-0 flex-1">
-          <AgentsPage
-            tab={route.tab}
-            navigate={props.navigate}
-            readOnly={props.user.role !== 'admin'}
-          />
-        </main>
-      </div>
-    );
-  }
-
-  if (route.name === 'connectors') {
-    return (
-      <div className="flex h-full flex-col">
-        <header className="pt-safe flex items-center gap-1 border-b border-zinc-800 pr-4 pl-1">
-          <button
-            type="button"
-            onClick={back}
-            aria-label="Volver a proyectos"
-            className="grid size-11 shrink-0 place-items-center rounded-xl text-zinc-300 active:bg-zinc-900"
-          >
-            <Icon name="back" />
-          </button>
-          <h1 className="flex h-14 items-center font-semibold">Conectores</h1>
-        </header>
-        <main className="pb-safe min-h-0 flex-1">
-          <ConnectorsPage user={props.user} />
-        </main>
-      </div>
-    );
-  }
-
-  if (route.name === 'github') {
-    return (
-      <div className="flex h-full flex-col">
-        <header className="pt-safe flex items-center gap-1 border-b border-zinc-800 pr-4 pl-1">
-          <button
-            type="button"
-            onClick={back}
-            aria-label="Volver a proyectos"
-            className="grid size-11 shrink-0 place-items-center rounded-xl text-zinc-300 active:bg-zinc-900"
-          >
-            <Icon name="back" />
-          </button>
-          <h1 className="flex h-14 items-center font-semibold">Tokens de GitHub</h1>
-        </header>
-        <main className="pb-safe min-h-0 flex-1">
-          <GithubPage />
-        </main>
-      </div>
-    );
-  }
-
-  if (route.name === 'cursor') {
-    return (
-      <div className="flex h-full flex-col">
-        <header className="pt-safe flex items-center gap-1 border-b border-zinc-800 pr-4 pl-1">
-          <button
-            type="button"
-            onClick={back}
-            aria-label="Volver a proyectos"
-            className="grid size-11 shrink-0 place-items-center rounded-xl text-zinc-300 active:bg-zinc-900"
-          >
-            <Icon name="back" />
-          </button>
-          <h1 className="flex h-14 items-center font-semibold">Cursor</h1>
-        </header>
-        <main className="pb-safe min-h-0 flex-1">
-          <CursorPage user={props.user} />
-        </main>
-      </div>
-    );
-  }
-
-  if (route.name === 'coolify') {
-    return (
-      <div className="flex h-full flex-col">
-        <header className="pt-safe flex items-center gap-1 border-b border-zinc-800 pr-4 pl-1">
-          <button
-            type="button"
-            onClick={back}
-            aria-label="Volver a proyectos"
-            className="grid size-11 shrink-0 place-items-center rounded-xl text-zinc-300 active:bg-zinc-900"
-          >
-            <Icon name="back" />
-          </button>
-          <h1 className="flex h-14 items-center font-semibold">Coolify</h1>
-        </header>
-        <main className="pb-safe min-h-0 flex-1">
-          <CoolifyPage user={props.user} />
-        </main>
-      </div>
-    );
-  }
-
-  if (route.name === 'claude') {
-    return (
-      <div className="flex h-full flex-col">
-        <header className="pt-safe flex items-center gap-1 border-b border-zinc-800 pr-4 pl-1">
-          <button
-            type="button"
-            onClick={back}
-            aria-label="Volver a proyectos"
-            className="grid size-11 shrink-0 place-items-center rounded-xl text-zinc-300 active:bg-zinc-900"
-          >
-            <Icon name="back" />
-          </button>
-          <h1 className="flex h-14 items-center font-semibold">Sesión de Claude</h1>
-        </header>
-        <main className="pb-safe min-h-0 flex-1">
-          <ClaudeSessionPage user={props.user} />
-        </main>
-      </div>
-    );
-  }
-
-  if (route.name === 'users') {
-    return (
-      <div className="flex h-full flex-col">
-        <header className="pt-safe flex items-center gap-1 border-b border-zinc-800 pr-4 pl-1">
-          <button
-            type="button"
-            onClick={back}
-            aria-label="Volver a proyectos"
-            className="grid size-11 shrink-0 place-items-center rounded-xl text-zinc-300 active:bg-zinc-900"
-          >
-            <Icon name="back" />
-          </button>
-          <h1 className="flex h-14 items-center font-semibold">Personas</h1>
-        </header>
-        <main className="pb-safe min-h-0 flex-1">
-          <UsersOrNothing user={props.user} />
-        </main>
-      </div>
+      <SettingsPage
+        section={route.section}
+        desktop={false}
+        user={props.user}
+        projects={props.projects}
+        navigate={props.navigate}
+        onLogout={props.onLogout}
+      />
     );
   }
 

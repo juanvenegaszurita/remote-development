@@ -109,7 +109,11 @@ function Shell({ onLogout, user }: { onLogout: (() => void) | undefined; user: C
     >
       <TokenBanner
         status={status}
-        onRenew={user.role === 'admin' ? () => navigate({ name: 'claude' }) : undefined}
+        onRenew={
+          user.role === 'admin'
+            ? () => navigate({ name: 'settings', section: 'claude' })
+            : undefined
+        }
       />
       <div className="min-h-0 flex-1">
         {isDesktop ? <DesktopLayout {...props} /> : <MobileLayout {...props} />}

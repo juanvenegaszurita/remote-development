@@ -252,7 +252,7 @@ function OrchestrateDialog({ project, onClose }: { project: ProjectDto; onClose:
           {state.status === 'ready' && list.length === 0 && (
             <p className="text-sm text-zinc-400">
               No hay orquestaciones.{' '}
-              <a href="#/agents/orchestrations" className="text-emerald-400" onClick={onClose}>
+              <a href="#/settings/orchestrations" className="text-emerald-400" onClick={onClose}>
                 Crea una
               </a>{' '}
               con tus agentes.

@@ -1,6 +1,5 @@
 import { useRef } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
-import { AgentsPage } from '../components/AgentsPage.js';
 import { ArchiveButton } from '../components/ArchiveButton.js';
 import { DeleteProjectButton } from '../components/DeleteProjectButton.js';
 import { ChangesPanel } from '../components/ChangesPanel.js';
@@ -11,7 +10,6 @@ import { EmptyState } from '../components/EmptyState.js';
 import { Icon } from '../components/Icon.js';
 import { NewProjectButton } from '../components/NewProjectButton.js';
 import { NewProjectForm } from '../components/NewProjectForm.js';
-import { NotificationsButton } from '../components/NotificationsButton.js';
 import { ProjectList, repoLabel } from '../components/ProjectList.js';
 import { ProjectStatus } from '../components/ProjectStatus.js';
 import { PublishButton } from '../components/PublishButton.js';
@@ -19,13 +17,9 @@ import { canManage, ProjectMembers } from '../components/ProjectMembers.js';
 import { FilesPanel, filesRoute } from '../components/FilesPanel.js';
 import { PreviewPanel } from '../components/PreviewPanel.js';
 import { SpecPanel } from '../components/SpecPanel.js';
-import { ClaudeSessionPage } from '../components/ClaudeSessionPage.js';
-import { CoolifyPage } from '../components/CoolifyPage.js';
-import { CursorPage } from '../components/CursorPage.js';
-import { GithubPage } from '../components/GithubPage.js';
-import { ConnectorsPage } from '../components/ConnectorsPage.js';
 import { UsagePanel } from '../components/UsagePanel.js';
-import { UserBadge, UsersOrNothing } from '../components/UsersPage.js';
+import { SettingsPage } from '../components/SettingsPage.js';
+import { UserBadge } from '../components/UsersPage.js';
 import type { ProjectDto } from '@devpod/shared';
 import type { ProjectTab, Route } from '../route.js';
 import { ColumnButtons, ColumnRail, ColumnResizer } from './ColumnControls.js';
@@ -40,14 +34,7 @@ export function DesktopLayout(props: LayoutProps) {
   const grid = useRef<HTMLDivElement>(null);
   const [columns, setColumns] = useColumns();
   const { name } = props.route;
-  const fullPage =
-    name === 'agents' ||
-    name === 'users' ||
-    name === 'connectors' ||
-    name === 'github' ||
-    name === 'claude' ||
-    name === 'coolify' ||
-    name === 'cursor';
+  const fullPage = name === 'settings';
   // Forms and notices live in the chat's column: it opens for them, whatever was saved.
   const chatNeeded = !fullPage && (name !== 'project' || project?.status !== 'ready');
   const minimized = minimizedNow(columns, chatNeeded);
@@ -103,21 +90,9 @@ export function DesktopLayout(props: LayoutProps) {
           <span className="text-sm text-zinc-500">
             {props.route.name === 'new'
               ? 'Nuevo proyecto'
-              : props.route.name === 'agents'
-                ? 'Agentes'
-                : props.route.name === 'users'
-                  ? 'Personas'
-                  : props.route.name === 'connectors'
-                    ? 'Conectores'
-                    : props.route.name === 'github'
-                      ? 'Tokens de GitHub'
-                      : props.route.name === 'claude'
-                        ? 'Sesión de Claude'
-                        : props.route.name === 'coolify'
-                          ? 'Coolify'
-                          : props.route.name === 'cursor'
-                            ? 'Cursor'
-                            : 'Ningún proyecto abierto'}
+              : props.route.name === 'settings'
+                ? 'Configuración'
+                : 'Ningún proyecto abierto'}
           </span>
         )}
         <div className="flex shrink-0 items-center gap-2">
@@ -141,19 +116,14 @@ export function DesktopLayout(props: LayoutProps) {
               />
             </>
           )}
-          <NotificationsButton className="grid size-9 place-items-center rounded-lg text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100" />
-          <UserBadge user={props.user} />
-          {props.onLogout && (
-            <button
-              type="button"
-              onClick={props.onLogout}
-              aria-label="Cerrar sesión"
-              title="Cerrar sesión"
-              className="grid size-9 place-items-center rounded-lg text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
-            >
-              <Icon name="logout" className="size-5" />
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => props.navigate({ name: 'settings', section: 'account' })}
+            aria-label="Mi cuenta"
+            className="rounded-full"
+          >
+            <UserBadge user={props.user} />
+          </button>
         </div>
       </header>
 
@@ -180,75 +150,13 @@ export function DesktopLayout(props: LayoutProps) {
           <div className="space-y-2 border-t border-zinc-800 p-3">
             <button
               type="button"
-              onClick={() => props.navigate({ name: 'agents', tab: 'agents' })}
-              aria-current={props.route.name === 'agents' ? 'page' : undefined}
+              onClick={() => props.navigate({ name: 'settings' })}
+              aria-current={props.route.name === 'settings' ? 'page' : undefined}
               className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-900 aria-[current=page]:bg-zinc-900 aria-[current=page]:text-zinc-100"
             >
-              <Icon name="agent" className="size-4 text-zinc-500" />
-              Agentes
+              <Icon name="settings" className="size-4 text-zinc-500" />
+              Configuración
             </button>
-            <button
-              type="button"
-              onClick={() => props.navigate({ name: 'connectors' })}
-              aria-current={props.route.name === 'connectors' ? 'page' : undefined}
-              className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-900 aria-[current=page]:bg-zinc-900 aria-[current=page]:text-zinc-100"
-            >
-              <Icon name="plug" className="size-4 text-zinc-500" />
-              Conectores
-            </button>
-            <button
-              type="button"
-              onClick={() => props.navigate({ name: 'github' })}
-              aria-current={props.route.name === 'github' ? 'page' : undefined}
-              className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-900 aria-[current=page]:bg-zinc-900 aria-[current=page]:text-zinc-100"
-            >
-              <Icon name="key" className="size-4 text-zinc-500" />
-              Tokens de GitHub
-            </button>
-            {props.user.role === 'admin' && (
-              <button
-                type="button"
-                onClick={() => props.navigate({ name: 'cursor' })}
-                aria-current={props.route.name === 'cursor' ? 'page' : undefined}
-                className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-900 aria-[current=page]:bg-zinc-900 aria-[current=page]:text-zinc-100"
-              >
-                <Icon name="agent" className="size-4 text-zinc-500" />
-                Cursor
-              </button>
-            )}
-            {props.user.role === 'admin' && (
-              <button
-                type="button"
-                onClick={() => props.navigate({ name: 'coolify' })}
-                aria-current={props.route.name === 'coolify' ? 'page' : undefined}
-                className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-900 aria-[current=page]:bg-zinc-900 aria-[current=page]:text-zinc-100"
-              >
-                <Icon name="globe" className="size-4 text-zinc-500" />
-                Coolify
-              </button>
-            )}
-            {props.user.role === 'admin' && (
-              <button
-                type="button"
-                onClick={() => props.navigate({ name: 'claude' })}
-                aria-current={props.route.name === 'claude' ? 'page' : undefined}
-                className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-900 aria-[current=page]:bg-zinc-900 aria-[current=page]:text-zinc-100"
-              >
-                <Icon name="agent" className="size-4 text-zinc-500" />
-                Sesión de Claude
-              </button>
-            )}
-            {props.user.role === 'admin' && (
-              <button
-                type="button"
-                onClick={() => props.navigate({ name: 'users' })}
-                aria-current={props.route.name === 'users' ? 'page' : undefined}
-                className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-900 aria-[current=page]:bg-zinc-900 aria-[current=page]:text-zinc-100"
-              >
-                <Icon name="users" className="size-4 text-zinc-500" />
-                Personas
-              </button>
-            )}
             <NewProjectButton
               className="w-full"
               active={props.route.name === 'new'}
@@ -258,37 +166,16 @@ export function DesktopLayout(props: LayoutProps) {
         </ColumnBody>
       </aside>
 
-      {props.route.name === 'agents' ? (
+      {props.route.name === 'settings' ? (
         <main className="col-span-2 min-h-0">
-          <AgentsPage
-            tab={props.route.tab}
+          <SettingsPage
+            section={props.route.section}
+            desktop
+            user={props.user}
+            projects={props.projects}
             navigate={props.navigate}
-            readOnly={props.user.role !== 'admin'}
+            onLogout={props.onLogout}
           />
-        </main>
-      ) : props.route.name === 'users' ? (
-        <main className="col-span-2 min-h-0">
-          <UsersOrNothing user={props.user} />
-        </main>
-      ) : props.route.name === 'connectors' ? (
-        <main className="col-span-2 min-h-0">
-          <ConnectorsPage user={props.user} />
-        </main>
-      ) : props.route.name === 'github' ? (
-        <main className="col-span-2 min-h-0">
-          <GithubPage />
-        </main>
-      ) : props.route.name === 'claude' ? (
-        <main className="col-span-2 min-h-0">
-          <ClaudeSessionPage user={props.user} />
-        </main>
-      ) : props.route.name === 'coolify' ? (
-        <main className="col-span-2 min-h-0">
-          <CoolifyPage user={props.user} />
-        </main>
-      ) : props.route.name === 'cursor' ? (
-        <main className="col-span-2 min-h-0">
-          <CursorPage user={props.user} />
         </main>
       ) : (
         <>

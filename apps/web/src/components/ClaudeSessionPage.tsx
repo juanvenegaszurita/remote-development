@@ -44,7 +44,7 @@ function ClaudeSessionAdmin() {
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-2xl space-y-6 px-4 py-6 lg:px-6 lg:py-8">
         <div>
-          <h2 className="text-lg font-semibold">Sesión de Claude</h2>
+          <h2 className="text-lg font-semibold">Claude</h2>
           <p className="mt-1 text-sm text-zinc-500">
             Los chats de todos los proyectos usan la suscripción de Claude con la que se inicia
             sesión aquí. El token se guarda cifrado en el servidor y no se vuelve a mostrar.

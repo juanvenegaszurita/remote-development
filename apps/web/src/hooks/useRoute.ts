@@ -1,4 +1,5 @@
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { rememberProject } from './lastProject.js';
 import { parseRoute, routeHash, type Route } from '../route.js';
 
 const subscribe = (onChange: () => void) => {
@@ -15,5 +16,11 @@ export function useRoute(): [Route, (route: Route) => void] {
   const navigate = useCallback((route: Route) => {
     window.location.hash = routeHash(route);
   }, []);
-  return [parseRoute(hash), navigate];
+  const route = parseRoute(hash);
+  const projectId = route.name === 'project' || route.name === 'edit' ? route.projectId : undefined;
+  // The settings can lead back to the settings of the project that was open.
+  useEffect(() => {
+    if (projectId !== undefined) rememberProject(projectId);
+  }, [projectId]);
+  return [route, navigate];
 }

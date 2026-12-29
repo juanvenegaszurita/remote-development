@@ -11,7 +11,7 @@ DevPod clona y publica con un token de GitHub. Los guardas **una vez** y despué
    - **Contents: lectura y escritura**, para clonar y publicar.
    - Para **crear repos** desde DevPod: además **Administration: lectura y escritura** y acceso a **All repositories** (con repos elegidos, el token no alcanzaría al repo nuevo).
    - Para que DevPod agregue una **clave de despliegue** a un repo ([tema 8](08-preview-y-coolify.md)): también **Administration: lectura y escritura** sobre ese repo.
-3. En DevPod, abre **Tokens** (en la lista de proyectos, o «Tokens de GitHub» en el menú), pega el token y dale un nombre.
+3. En DevPod, abre **Configuración → GitHub**, pega el token y dale un nombre.
 
 Los tokens guardados son **solo tuyos**, se cifran y no se vuelven a mostrar. Si renuevas uno, lo cambias en esa pantalla y llega a todos los repos que lo usan. Quitar un token no rompe los proyectos que ya lo copiaron.
 

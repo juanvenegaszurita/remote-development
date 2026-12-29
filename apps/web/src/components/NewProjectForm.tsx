@@ -217,7 +217,10 @@ export function NewProjectForm(props: {
             {tokens?.length === 0 && (
               <>
                 . Si lo guardas en{' '}
-                <a href="#/github" className="text-emerald-400 underline underline-offset-2">
+                <a
+                  href="#/settings/github"
+                  className="text-emerald-400 underline underline-offset-2"
+                >
                   Tokens de GitHub
                 </a>
                 , eliges los repos de una lista.

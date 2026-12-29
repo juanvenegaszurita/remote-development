@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { type AppStatus, TOKEN_WARNING_DAYS } from '@devpod/shared';
 
 const RENEW =
-  'Un admin puede renovarlo en Sesión de Claude, o generar uno nuevo con claude setup-token y actualizar CLAUDE_CODE_OAUTH_TOKEN y CLAUDE_TOKEN_EXPIRES_AT en Coolify.';
+  'Un admin puede renovarlo en Configuración → Claude, o generar uno nuevo con claude setup-token y actualizar CLAUDE_CODE_OAUTH_TOKEN y CLAUDE_TOKEN_EXPIRES_AT en Coolify.';
 
 /** Text of the warning, or null when there is nothing to say. */
 export function tokenWarning(token: AppStatus['claudeToken']): string | null {

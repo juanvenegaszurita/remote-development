@@ -8,7 +8,7 @@ Hay dos formas de darle ese token al pod. Solo los **admins** pueden cambiarlo.
 
 Es la forma más cómoda, y sirve también para **renovar** cuando está por vencer.
 
-1. Abre la pantalla **Sesión de Claude** (en el menú, o con el botón **Iniciar sesión** del aviso de vencimiento).
+1. Abre **Configuración → Claude** (o usa el botón **Iniciar sesión** del aviso de vencimiento).
 2. Pulsa **Iniciar sesión con Claude**. Tras unos segundos aparece el botón **Abrir Claude**.
 3. Ábrelo (se abre en otra pestaña), inicia sesión con tu cuenta de Claude y autoriza. Claude te muestra un **código**.
 4. Copia el código **completo** (incluye lo que va después del `#`) y pégalo en la app. Pulsa **Enviar código**.
@@ -32,7 +32,7 @@ Es el camino de respaldo si el inicio de sesión desde la app llegara a fallar (
 
 ## Cuál gana
 
-Si hay un token guardado desde la app y también la variable, **gana el guardado**: es la decisión más reciente de una persona. En la pantalla **Sesión de Claude**, **Olvidar la sesión guardada** lo borra y el pod vuelve a usar la variable. Si no hay ninguna, los chats no pueden responder y la pantalla dice «Sin sesión».
+Si hay un token guardado desde la app y también la variable, **gana el guardado**: es la decisión más reciente de una persona. En **Configuración → Claude**, **Olvidar la sesión guardada** lo borra y el pod vuelve a usar la variable. Si no hay ninguna, los chats no pueden responder y la pantalla dice «Sin sesión».
 
 ## Cuando Claude deja de responder por el token
 

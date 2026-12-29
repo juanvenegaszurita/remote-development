@@ -132,7 +132,7 @@ describe('rollback from the publish list (F30)', () => {
       status: 409,
       error: 'no_connection',
       message:
-        'Primero conecta Coolify con un token de escritura (un admin lo hace en la pantalla Coolify).',
+        'Primero conecta Coolify con un token de escritura (un admin lo hace en Configuración → Coolify).',
     };
     render(<PublishHistory projectId="p1" />);
     fireEvent.click(

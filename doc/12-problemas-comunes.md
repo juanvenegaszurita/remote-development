@@ -6,8 +6,8 @@ Los mensajes están como los ves en la app. Si no encuentras el tuyo, mira el te
 
 | Qué ves | Qué pasa | Qué hacer |
 | --- | --- | --- |
-| «Claude rechazó el token de la suscripción…» | El token venció, fue revocado o no es válido | Un admin inicia sesión de nuevo en **Sesión de Claude** ([tema 3](03-sesion-de-claude.md)), o renueva `CLAUDE_CODE_OAUTH_TOKEN` en Coolify |
-| «Sin sesión» en la pantalla Sesión de Claude | No hay ningún token | Inicia sesión desde la app |
+| «Claude rechazó el token de la suscripción…» | El token venció, fue revocado o no es válido | Un admin inicia sesión de nuevo en **Configuración → Claude** ([tema 3](03-sesion-de-claude.md)), o renueva `CLAUDE_CODE_OAUTH_TOKEN` en Coolify |
+| «Sin sesión» en Configuración → Claude | No hay ningún token | Inicia sesión desde la app |
 | El turno termina con «Sandbox no disponible» | El aislamiento de Claude no pudo arrancar en el pod | Revisa que el contenedor tenga `seccomp=unconfined`, `apparmor=unconfined` y `systempaths=unconfined` ([tema 1](01-instalacion.md)) |
 | El chat se detiene y avisa de la cuota | Se agotó tu sesión de 5 horas o la semana de la suscripción | Espera a la hora que indica el aviso; el panel **Uso** muestra cuánto llevas |
 | «Claude está trabajando en este proyecto…» | Hay un turno (o una publicación) en curso en ese proyecto | Espera a que termine, o pulsa **Detener** |
@@ -143,7 +143,7 @@ Los mensajes de Cursor (sesión o API key rechazada, no aparece «Nueva conversa
 | Preview dice **Sin Coolify** | El pod no tiene `COOLIFY_API_*` ni una conexión guardada, o el repo no tiene el UUID de su app ([tema 8](08-preview-y-coolify.md)) |
 | Preview dice **Sin datos** | Coolify no respondió; el mensaje explica por qué. Revisa su dirección y el token |
 | **Falló** | El build falló en Coolify: mira sus logs |
-| «Primero conecta Coolify con un token de escritura» | Conecta Coolify en la pantalla **Coolify** |
+| «Primero conecta Coolify con un token de escritura» | Conecta Coolify en **Configuración → Coolify** |
 | «Coolify respondió 403…» o «sin permiso» | El token no tiene `read`, `write` y `deploy` (y `read:sensitive` para las bases de datos) |
 | «Coolify respondió 422: campo: …» | Tu versión de Coolify no acepta ese campo o valor. El mensaje dice cuál; corrígelo en el formulario, o avisa si es un fallo de DevPod |
 | «El nombre solo lleva letras, números y guion bajo (_)…» junto a una variable | El nombre de una variable (o la «variable que recibe su URL» de una base de datos) tiene un espacio, un guion, un punto o empieza con un número. Usa por ejemplo `DATABASE_URL`. El formulario marca el campo en rojo y no envía nada hasta que lo corrijas |
@@ -180,7 +180,7 @@ Los mensajes de Cursor (sesión o API key rechazada, no aparece «Nueva conversa
 | Qué ves | Qué hacer |
 | --- | --- |
 | No hay botón **Desplegar esta versión** en una publicación | La publicación falló al subir, el repo no tiene app de Coolify enlazada, o es la más nueva (esa solo tiene botón mientras haya un rollback activo) |
-| «Primero conecta Coolify con un token de escritura…» | El rollback usa la conexión guardada: un admin la crea en la pantalla **Coolify** |
+| «Primero conecta Coolify con un token de escritura…» | El rollback usa la conexión guardada: un admin la crea en **Configuración → Coolify** |
 | «Coolify respondió 422: git_commit_sha…» | Tu versión de Coolify no acepta fijar el commit por la API. Avisa para ajustarlo; mientras, usa el **Rollback** de la propia app en Coolify |
 | El deploy salió igual que antes | Coolify ignoró el commit pedido. Es lo que falta verificar; avisa |
 | La app sigue sirviendo la versión vieja después de publicar | Mira que la publicación subió bien y que la conexión de Coolify sigue guardada: Publicar necesita quitar la fijación con ella. Si no, usa **Volver a la más nueva** |

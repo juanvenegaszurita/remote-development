@@ -31,7 +31,7 @@ export function AgentsPage({
             type="button"
             role="tab"
             aria-selected={tab === id}
-            onClick={() => navigate({ name: 'agents', tab: id })}
+            onClick={() => navigate({ name: 'settings', section: id })}
             className={`-mb-px border-b-2 px-3 py-2 text-sm ${
               tab === id
                 ? 'border-emerald-400 text-zinc-100'

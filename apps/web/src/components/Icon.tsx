@@ -24,6 +24,9 @@ const paths = {
   skip: 'M6 5l8 7-8 7zM17 5v14',
   bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0',
   edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',
+  // Sliders: the settings.
+  settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4',
+  info: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v6M12 7.5v.01',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
   trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
   chevron: 'M6 9l6 6 6-6',

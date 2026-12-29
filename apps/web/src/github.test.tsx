@@ -201,8 +201,10 @@ describe('add a repo to a project', () => {
 
 describe('GithubPage', () => {
   it('lives at #/github', () => {
-    expect(parseRoute('#/github')).toEqual({ name: 'github' });
-    expect(routeHash({ name: 'github' })).toBe('#/github');
+    // The old address still opens it, as a section of the settings (F40).
+    expect(parseRoute('#/github')).toEqual({ name: 'settings', section: 'github' });
+    expect(parseRoute('#/settings/github')).toEqual({ name: 'settings', section: 'github' });
+    expect(routeHash({ name: 'settings', section: 'github' })).toBe('#/settings/github');
   });
 
   it('adds a token and shows an error next to its field', async () => {

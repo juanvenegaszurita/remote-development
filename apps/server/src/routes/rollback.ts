@@ -9,7 +9,7 @@ const messages: Record<RollbackErrorCode, [number, string]> = {
   no_app: [409, 'Este repo no tiene una app de Coolify enlazada.'],
   no_connection: [
     409,
-    'Primero conecta Coolify con un token de escritura (un admin lo hace en la pantalla Coolify).',
+    'Primero conecta Coolify con un token de escritura (un admin lo hace en Configuración → Coolify).',
   ],
 };
 

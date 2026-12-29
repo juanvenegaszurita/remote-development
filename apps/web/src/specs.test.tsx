@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import type { ProjectDto, PublishRecord, WorkflowRunDto } from '@devpod/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChangesPanel } from './components/ChangesPanel.js';
-import { NotificationsButton } from './components/NotificationsButton.js';
+import { AccountSection } from './components/AccountSection.js';
 import { PublishHistory } from './components/PublishHistory.js';
 import { keyBytes } from './hooks/usePush.js';
 import { SpecPanel } from './components/SpecPanel.js';
@@ -310,9 +310,13 @@ describe('notifications', () => {
   });
 
   it('explains when this browser cannot receive notices', async () => {
-    render(<NotificationsButton className="x" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Notificaciones' }));
+    render(
+      <AccountSection
+        user={{ id: 'u1', email: 'ana@example.com', name: 'Ana', role: 'member' }}
+        onLogout={undefined}
+      />,
+    );
     await screen.findByText(/pantalla de inicio/);
-    expect(screen.queryByRole('button', { name: 'Activar' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Activar notificaciones' })).toBeNull();
   });
 });

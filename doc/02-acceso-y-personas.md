@@ -25,7 +25,7 @@ Los correos de `ADMIN_EMAILS` son administradores siempre.
 
 ## Invitar personas (solo admins)
 
-En la pantalla **Personas** (ícono de personas, solo los admins la ven):
+En **Configuración → Personas** (solo los admins la ven):
 
 1. Escribe el correo de la persona y elige su rol.
 2. Esa persona ya puede pedir su código en la pantalla de entrada.

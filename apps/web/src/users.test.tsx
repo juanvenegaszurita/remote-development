@@ -184,7 +184,9 @@ describe('helpers', () => {
   });
 
   it('routes #/users', () => {
-    expect(parseRoute('#/users')).toEqual({ name: 'users' });
-    expect(routeHash({ name: 'users' })).toBe('#/users');
+    // The old address still opens it, as a section of the settings (F40).
+    expect(parseRoute('#/users')).toEqual({ name: 'settings', section: 'users' });
+    expect(parseRoute('#/settings/users')).toEqual({ name: 'settings', section: 'users' });
+    expect(routeHash({ name: 'settings', section: 'users' })).toBe('#/settings/users');
   });
 });

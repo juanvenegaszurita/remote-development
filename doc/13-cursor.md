@@ -24,7 +24,7 @@ Es decir: Cursor responde en el **chat de una conversación**, y todo lo demás 
 
 1. **Instalar el programa en el pod.** Está apagado por omisión para que la imagen sea la de siempre. Construye con `INSTALL_CURSOR=1` (en Coolify, como variable de build) y vuelve a desplegar. Usa el instalador oficial de Cursor, que no permite fijar una versión; revisa el log del build la primera vez.
 2. **Iniciar sesión con tu cuenta de Cursor**, sin API key (como con Claude):
-   1. Abre la pantalla **Cursor** (solo admins) y pulsa **Iniciar sesión con Cursor**.
+   1. Abre **Configuración → Cursor** (solo admins) y pulsa **Iniciar sesión con Cursor**.
    2. Pulsa **Abrir Cursor**, inicia sesión en Cursor y aprueba. Sirve desde el celular.
    3. No hay nada que pegar: la pantalla se actualiza sola cuando apruebas y dice «Sesión iniciada con tu cuenta».
    - **Cancelar** detiene el proceso, el límite es de 10 minutos y solo puede haber un inicio de sesión a la vez.
@@ -55,7 +55,7 @@ Claude trae su propio aislamiento; Cursor no, así que DevPod lo ejecuta **dentr
 
 | Qué ves | Qué hacer |
 | --- | --- |
-| No aparece «Nueva conversación con Cursor» | Falta instalar el programa (`INSTALL_CURSOR=1`) o iniciar sesión (o guardar una API key). La pantalla **Cursor** dice cuál |
+| No aparece «Nueva conversación con Cursor» | Falta instalar el programa (`INSTALL_CURSOR=1`) o iniciar sesión (o guardar una API key). **Configuración → Cursor** dice cuál |
 | El inicio de sesión no muestra el enlace, o termina con «Cursor no terminó el inicio de sesión» | Intenta de nuevo; si se repite, usa la API key como alternativa y avisa con el mensaje exacto |
 | La sesión de Cursor «desapareció» tras un redeploy | El volumen `cursor-home` no se conservó. Inicia sesión otra vez |
 | «Cursor rechazó la sesión o la API key…» | La sesión o la key venció o se revocó. Un admin inicia sesión de nuevo o pone una key nueva |

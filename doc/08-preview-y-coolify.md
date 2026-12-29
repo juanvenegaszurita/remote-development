@@ -39,7 +39,7 @@ Un admin conecta Coolify una vez y después crea, con un formulario, la app de c
 ### 1. Conectar Coolify (una vez, solo admins)
 
 1. En Coolify: **Keys & Tokens → API tokens**. Crea un token con los permisos **read**, **write**, **deploy** y **read:sensitive**. (El último hace falta para que Coolify muestre la URL de las bases de datos que cree.)
-2. En DevPod, abre la pantalla **Coolify**, escribe la **dirección** (por ejemplo `https://coolify.tudominio.cl`) y pega el token.
+2. En DevPod, abre **Configuración → Coolify**, escribe la **dirección** (por ejemplo `https://coolify.tudominio.cl`) y pega el token.
 3. Pulsa **Comprobar y guardar**. DevPod lista los servidores de Coolify para comprobar que funciona; si lo rechaza, ves el motivo y **no se guarda nada**.
 
 El token se guarda cifrado y no se vuelve a mostrar.
@@ -90,4 +90,4 @@ En la pestaña **Preview**, cada publicación del historial tiene el botón **De
 
 ## Quitar la conexión
 
-En la pantalla **Coolify**, **Quitar el token guardado**. DevPod ya no podrá crear apps ni pedir deploys; las apps existentes siguen como están. Si el pod tiene `COOLIFY_API_*`, se usan para seguir los deploys. Las apps creadas con clave de despliegue **dejarán de desplegarse solas** al publicar: tendrás que lanzar el deploy desde Coolify, o crear de nuevo la conexión.
+En **Configuración → Coolify**, **Quitar el token guardado**. DevPod ya no podrá crear apps ni pedir deploys; las apps existentes siguen como están. Si el pod tiene `COOLIFY_API_*`, se usan para seguir los deploys. Las apps creadas con clave de despliegue **dejarán de desplegarse solas** al publicar: tendrás que lanzar el deploy desde Coolify, o crear de nuevo la conexión.
