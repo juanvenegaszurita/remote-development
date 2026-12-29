@@ -20,7 +20,7 @@ import {
   publishRecordSchema,
   publishResultSchema,
 } from '@devpod/shared';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TurnQueue } from '../src/agent/queue.js';
 import { buildApp } from '../src/app.js';
 import { GitHubError, type GitHubClient, type NewRepo } from '../src/credentials/github.js';
@@ -1088,7 +1088,12 @@ describe('creating the repo when it does not exist (F21)', () => {
     expect((await post({ createIfMissing: { private: 'yes' } })).statusCode).toBe(400);
     const ok = await post({ createIfMissing: { private: true } });
     expect(ok.statusCode).toBe(202);
+    const { id } = ok.json() as { id: string };
     await app.close();
-    await idle();
+    // The clone runs in the background: it must end before the folder and the database go
+    // (a queue other than the project's says nothing about it).
+    await vi.waitFor(() => expect(projects.get(id)?.status).not.toBe('creating'), {
+      timeout: 15_000,
+    });
   });
 });
