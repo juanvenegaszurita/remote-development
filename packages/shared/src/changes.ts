@@ -146,10 +146,18 @@ export const repoSyncResultSchema = z.object({
    * - no_remote_branch: GitHub has no such branch yet.
    * - up_to_date: everything on GitHub was already here.
    * - fast_forwarded: the folder moved to GitHub's commit (nothing local was missing there).
-   * - needs_merge: both sides have commits: Claude merges them in a chat turn.
+   * - rebased: the local commits were put on top of GitHub's (a rebase, F42).
+   * - needs_merge: both sides have commits (or the rebase hit conflicts): the AI solves it in a chat turn.
    * - failed: GitHub could not be read (`error` says why, without the token).
    */
-  status: z.enum(['no_remote_branch', 'up_to_date', 'fast_forwarded', 'needs_merge', 'failed']),
+  status: z.enum([
+    'no_remote_branch',
+    'up_to_date',
+    'fast_forwarded',
+    'rebased',
+    'needs_merge',
+    'failed',
+  ]),
   /** GitHub's commit, when it was read. */
   upstream: z.string().nullable(),
   /** Commits on GitHub that were missing here. */

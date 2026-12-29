@@ -47,10 +47,32 @@ Cosas que conviene saber:
 
 ## Traer de GitHub
 
-Si alguien subió commits a la rama de preview fuera de DevPod, **Publicar** se niega. El botón **Traer** (en Cambios) los trae:
+Si alguien subió commits a la rama de preview fuera de DevPod, **Publicar** se niega. **Traer de GitHub (pull)**, en el [menú de git](#menú-de-git), los trae:
 
 - Si no tienes nada pendiente, avanza solo.
-- Si ambos lados tienen commits nuevos, DevPod le pide a Claude que haga el merge, y después publicas.
+- Si ambos lados tienen commits nuevos, DevPod abre una conversación y la IA hace el merge (o, si eliges rebase, resuelve los conflictos), y después publicas.
+
+## Menú de git
+
+En **Cambios**, el botón con el nombre de la rama (por ejemplo `main ⌄`) abre el menú de git. Lo puede usar cualquiera con acceso al proyecto. Con varios repos, arriba eliges sobre cuál actúa. Si Claude está trabajando, el menú avisa y espera.
+
+| Grupo | Comando | Qué hace |
+| --- | --- | --- |
+| **Rama** | Cambiar de rama… | Cambia la carpeta a otra rama (también a una que solo está en GitHub). Pide que no haya cambios sin commit |
+| | Nueva rama… | Crea una rama y cambia a ella; puede partir de otra rama o de una de GitHub |
+| | Borrar una rama… | La borra de la carpeta (en GitHub sigue). Si tiene commits que ninguna otra rama tiene, hay que marcar que la borre igual |
+| **Sincronizar con GitHub** | Actualizar ramas | Lee las ramas de GitHub sin tocar tu carpeta |
+| | Traer de GitHub (pull)… | Trae una rama de GitHub (por omisión la de preview) a tu rama. **Merge** junta las dos historias; **Rebase** pone tus commits encima de los de GitHub, en línea recta (necesita la carpeta sin cambios pendientes) |
+| | Subir a GitHub (push)… | Sube tu último commit a una rama de GitHub (por omisión, la que se llama como la tuya; si no existe, se crea). **Forzar** reemplaza la rama de GitHub, por ejemplo tras un rebase |
+| **Historia** | Rebase sobre otra rama… | Pone tu rama encima de otra, local o de GitHub |
+| | Guardar cambios aparte / Recuperar lo guardado aparte | Deja la carpeta limpia y devuelve los cambios después |
+| | Deshacer el último commit… | El commit vuelve a ser cambios pendientes. Solo si todavía no está en GitHub |
+
+**Si hay conflictos** (en un pull o un rebase), DevPod abre una conversación nueva donde la IA los resuelve y termina el rebase o el merge. Si tu pod tiene Cursor, el diálogo deja elegir **quién los resuelve**: Claude (por omisión) o Cursor. El chat se abre solo.
+
+**Subir forzado, con cuidado:** usa `--force-with-lease`. Solo reemplaza la rama si sigue como la leyó DevPod por última vez. Si alguien subió algo después, o la rama nunca se leyó aquí, no se pisa: usa **Actualizar ramas**, revisa y vuelve a intentar. Los commits de GitHub que no estén aquí se pierden en esa rama.
+
+**Cambios y Publicar al cambiar de rama:** la lista de **Cambios** sigue midiendo contra la **última publicación**, no contra la rama: en otra rama verás en qué se diferencia de lo publicado. **Publicar** sigue subiendo lo que tengas a la rama de preview (solo si avanza en línea recta), y **Descartar** vuelve la rama en la que estás a lo último publicado.
 
 ## Descartar
 

@@ -1,6 +1,8 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import { publishInputSchema } from '@devpod/shared';
+import { gitOperationSchema, publishInputSchema } from '@devpod/shared';
+import { GitOpError } from '../git/branches.js';
+import { GITOP_TEXT } from '../projects/gitOps.js';
 import { PublishError, type PublishErrorCode } from '../git/publish.js';
 import { SyncError, type SyncErrorCode } from '../git/sync.js';
 import { PathError } from '../projects/paths.js';
@@ -59,6 +61,10 @@ const syncMessages: Record<SyncErrorCode, [number, string]> = {
 };
 
 export function sendChangesError(reply: FastifyReply, error: unknown): FastifyReply {
+  if (error instanceof GitOpError) {
+    const [status, message] = GITOP_TEXT[error.code];
+    return reply.code(status).send({ error: error.code, message });
+  }
   if (error instanceof SyncError) {
     const [status, message] = syncMessages[error.code];
     return reply.code(status).send({ error: error.code, message });
@@ -139,6 +145,34 @@ export function registerChangesRoutes(app: FastifyInstance, changes: ProjectChan
   app.post<{ Params: { id: string } }>('/api/projects/:id/sync', async (request, reply) => {
     try {
       return await changes.sync(request.params.id);
+    } catch (error) {
+      return sendChangesError(reply, error);
+    }
+  });
+
+  app.get<{ Params: { id: string }; Querystring: { repo?: string } }>(
+    '/api/projects/:id/git',
+    async (request, reply) => {
+      try {
+        return await changes.git.status(request.params.id, request.query.repo);
+      } catch (error) {
+        return sendChangesError(reply, error);
+      }
+    },
+  );
+
+  app.post<{ Params: { id: string } }>('/api/projects/:id/git', async (request, reply) => {
+    const body = gitOperationSchema.safeParse(request.body);
+    if (!body.success) {
+      const first = body.error.issues[0];
+      return reply.code(400).send({
+        error: 'invalid_input',
+        message: first?.message ?? 'Datos inválidos',
+        field: first?.path.join('.'),
+      });
+    }
+    try {
+      return await changes.git.run(request.params.id, body.data);
     } catch (error) {
       return sendChangesError(reply, error);
     }

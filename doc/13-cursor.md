@@ -10,7 +10,7 @@ Además de Claude, una conversación puede correr en **Cursor** (el agente `curs
 | --- | --- | --- |
 | Chat, leer y editar archivos, correr comandos | Sí | Sí |
 | Retomar la conversación | Sí | Sí |
-| Cambios, Publicar, Traer, Descartar | Sí | Sí (es lo mismo: salen de git) |
+| Cambios, Publicar, menú de git, Descartar | Sí | Sí (es lo mismo: salen de git). Cursor también puede ser quien resuelva los conflictos de un pull o un rebase |
 | Agentes globales y orquestaciones | Sí | No |
 | Spec-Driven (fases con aprobación) | Sí | No |
 | Conectores (Jira, Gmail, MCP) | Sí | No |

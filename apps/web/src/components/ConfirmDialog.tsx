@@ -9,6 +9,8 @@ export function ConfirmDialog(props: {
   busy: boolean;
   /** The confirm button waits (for example until a name is typed). */
   confirmDisabled?: boolean;
+  /** `primary` for a harmless choice (switching branch); danger, red, is the default. */
+  tone?: 'danger' | 'primary';
   error: string | null;
   onConfirm: () => void;
   onCancel: () => void;
@@ -34,7 +36,7 @@ export function ConfirmDialog(props: {
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="confirm-title"
-        className="pb-safe w-full max-w-sm rounded-2xl bg-zinc-900 p-5 ring-1 ring-zinc-700"
+        className="pb-safe max-h-[90dvh] w-full max-w-sm overflow-y-auto rounded-2xl bg-zinc-900 p-5 ring-1 ring-zinc-700"
         onClick={(event) => event.stopPropagation()}
       >
         <h2 id="confirm-title" className="font-semibold text-zinc-100">
@@ -60,7 +62,11 @@ export function ConfirmDialog(props: {
             type="button"
             onClick={props.onConfirm}
             disabled={busy || props.confirmDisabled === true}
-            className="rounded-xl bg-red-500/20 px-4 py-2.5 font-medium text-red-200 ring-1 ring-red-500/40 hover:bg-red-500/30 disabled:opacity-50"
+            className={`rounded-xl px-4 py-2.5 font-medium ring-1 disabled:opacity-50 ${
+              props.tone === 'primary'
+                ? 'bg-emerald-500/20 text-emerald-200 ring-emerald-500/40 hover:bg-emerald-500/30'
+                : 'bg-red-500/20 text-red-200 ring-red-500/40 hover:bg-red-500/30'
+            }`}
           >
             {busy ? props.busyLabel : props.confirmLabel}
           </button>

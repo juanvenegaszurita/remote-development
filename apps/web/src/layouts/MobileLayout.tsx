@@ -227,6 +227,7 @@ export function MobileLayout(props: LayoutProps) {
             key={project.id}
             project={project}
             layout="unified"
+            providers={props.status?.providers}
             onOpenChat={() =>
               props.navigate({ name: 'project', projectId: route.projectId, tab: 'chat' })
             }

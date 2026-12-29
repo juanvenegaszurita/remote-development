@@ -8,6 +8,7 @@ export * from './database.js';
 export * from './context.js';
 export * from './files.js';
 export * from './sql.js';
+export * from './git.js';
 export * from './github.js';
 export * from './projects.js';
 export * from './providers.js';

@@ -20,7 +20,7 @@ import { SpecPanel } from '../components/SpecPanel.js';
 import { UsagePanel } from '../components/UsagePanel.js';
 import { SettingsPage } from '../components/SettingsPage.js';
 import { UserBadge } from '../components/UsersPage.js';
-import type { ProjectDto } from '@devpod/shared';
+import type { ProjectDto, ProviderStatus } from '@devpod/shared';
 import type { ProjectTab, Route } from '../route.js';
 import { ColumnButtons, ColumnRail, ColumnResizer } from './ColumnControls.js';
 import { cssWidth, minimize, minimizedNow, open, toggleMaximized, useColumns } from './columns.js';
@@ -247,6 +247,7 @@ export function DesktopLayout(props: LayoutProps) {
                   key={project.id}
                   project={project}
                   isAdmin={props.user.role === 'admin'}
+                  providers={props.status?.providers}
                   route={props.route}
                   navigate={props.navigate}
                   actions={
@@ -283,8 +284,10 @@ function RightColumn({
   route,
   navigate,
   actions,
+  providers,
 }: {
   project: ProjectDto;
+  providers?: ProviderStatus[] | undefined;
   isAdmin: boolean;
   route: Route;
   navigate: (route: Route) => void;
@@ -344,7 +347,7 @@ function RightColumn({
         ) : tab === 'preview' ? (
           <PreviewPanel project={project} isAdmin={isAdmin} />
         ) : (
-          <ChangesPanel project={project} layout="split" />
+          <ChangesPanel project={project} layout="split" providers={providers} />
         )}
       </div>
     </div>

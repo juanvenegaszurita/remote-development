@@ -4,6 +4,7 @@ import {
   type DiffSummary,
   type FileChange,
   type ProjectDto,
+  type ProviderStatus,
   type RepoDiff,
 } from '@devpod/shared';
 import { ApiError } from '../api.js';
@@ -11,9 +12,9 @@ import { useDiff, useFileDiff } from '../hooks/useDiff.js';
 import { ConfirmDialog } from './ConfirmDialog.js';
 import { DiffViewer } from './DiffViewer.js';
 import { EmptyState } from './EmptyState.js';
+import { GitMenu } from './GitMenu.js';
 import { Icon } from './Icon.js';
 import { repoName } from './PublishButton.js';
-import { SyncButton } from './SyncButton.js';
 
 const statusLabel: Record<FileChange['status'], [string, string]> = {
   added: ['A', 'text-emerald-400'],
@@ -38,11 +39,14 @@ export function ChangesPanel({
   project,
   layout,
   onOpenChat,
+  providers,
 }: {
   project: ProjectDto;
   layout: 'split' | 'unified';
-  /** Phone: show the chat where Claude merges what came from GitHub. */
+  /** Phone: show the chat where the AI solves what came from GitHub. */
   onOpenChat?: (() => void) | undefined;
+  /** The providers of the pod: who can solve the conflicts of a pull or a rebase. */
+  providers?: ProviderStatus[] | undefined;
 }) {
   if (project.status !== 'ready') {
     return (
@@ -53,7 +57,9 @@ export function ChangesPanel({
       </Frame>
     );
   }
-  return <Changes project={project} layout={layout} onOpenChat={onOpenChat} />;
+  return (
+    <Changes project={project} layout={layout} onOpenChat={onOpenChat} providers={providers} />
+  );
 }
 
 interface Notice {
@@ -95,10 +101,12 @@ function Changes({
   project,
   layout,
   onOpenChat,
+  providers,
 }: {
   project: ProjectDto;
   layout: 'split' | 'unified';
   onOpenChat?: (() => void) | undefined;
+  providers?: ProviderStatus[] | undefined;
 }) {
   const { state, reload, discard } = useDiff(project.id);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -164,7 +172,12 @@ function Changes({
         </span>
       )}
       <span className="ml-auto" />
-      <SyncButton project={project} onOpenChat={onOpenChat} onResult={setNotice} />
+      <GitMenu
+        project={project}
+        providers={providers}
+        onOpenChat={onOpenChat}
+        onResult={setNotice}
+      />
       {diff && diff.files.length > 0 && (
         <button
           type="button"

@@ -11,6 +11,8 @@ Lo que se aprendió trabajando con Claude en este repo y no está en `docs/plan.
 
 ## Detalles del código que cuestan tiempo
 
+- **Menú Git (F42):** el modelo es «`HEAD` ↔ una rama de GitHub»: la rama local es casi incidental. Publicar empuja `HEAD` a `preview`; Traer lee `origin/<rama>` (la de preview por omisión) y la integra en `HEAD`. `base_commit` solo cambia con hechos de la rama de preview (`syncRepos`, push a `preview`, rebase sobre `origin/preview`); cambiar de rama no lo toca. Los comandos de red salen de un repo bare temporal (`git/branches.ts`, como `publish.ts` y `sync.ts`); nunca se corre `fetch` ni `push` en la carpeta. Los tests de git usan un remoto bare local (`file://` por ruta) y un segundo clon para simular «lo que otra persona subió». Los textos de error en español están en `GITOP_TEXT` (`projects/gitOps.ts`). Un rebase con conflictos se deja en curso (`.git/rebase-merge`) para que lo termine la IA; el prompt pide `GIT_EDITOR=true git rebase --continue`.
+
 - **Tema (F41):** los colores `zinc`/`emerald`/`sky` de Tailwind están remapeados en `apps/web/src/theme-bridge.css` a los tokens de `theme.css` (día en `:root`, noche en `html.dark`). En pantallas nuevas usa esos nombres, no hex fijos. `theme-init.js` es externo por la CSP; si cambia la regla en `theme.ts`, cámbiala también ahí (una prueba los compara). `theme-bridge.css` se generó con un script a partir de `node_modules/tailwindcss/theme.css`; si añades una escala nueva, mantén los 11 pasos en las dos paletas (lo comprueba `theme.test.tsx`).
 
 - Después de cambiar `packages/shared` hay que compilarlo (`npm run build -w packages/shared`) para que el servidor lo vea en sus tests.

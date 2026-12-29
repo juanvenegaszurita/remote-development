@@ -128,7 +128,10 @@ Los mensajes de Cursor (sesión o API key rechazada, no aparece «Nueva conversa
 | --- | --- |
 | «No hay cambios para publicar.» | No hay nada pendiente respecto al último commit publicado |
 | «Los cambios cambiaron desde que los revisaste. Revisa el diff de nuevo.» | Claude (u otro chat) modificó archivos mientras mirabas. Vuelve a revisar y publica |
-| «La rama de preview … en GitHub tiene commits que no están aquí. No se forzó el push…» | Alguien subió commits por fuera. Pulsa **Traer** en Cambios y vuelve a publicar ([tema 6](06-chat-y-cambios.md)) |
+| «La rama de preview … en GitHub tiene commits que no están aquí. No se forzó el push…» | Alguien subió commits por fuera. Abre el menú de git en Cambios y usa **Traer de GitHub (pull)**, luego vuelve a publicar ([tema 6](06-chat-y-cambios.md)) |
+| «Hay cambios sin commit. Publícalos, descártalos o guárdalos aparte…» | Cambiar de rama, rebasar y recuperar lo guardado piden la carpeta limpia: usa **Publicar**, **Descartar** o **Guardar cambios aparte** en el menú de git |
+| «Hay un rebase o un merge a medias» | Un rebase se detuvo por conflictos. La conversación que se abrió debe terminarlo; si no, pídele a la IA en ese chat que lo termine o lo cancele (`git rebase --abort`) |
+| «No se forzó» / «cambió desde la última vez que se leyó» al subir forzado | Alguien subió algo a esa rama después de tu última lectura (o nunca se leyó aquí). Usa **Actualizar ramas**, revisa qué hay y vuelve a intentar |
 | «GitHub rechazó el push (¿rama protegida o token sin permiso de escritura?)» | Quita la protección de la rama de preview o corrige el permiso del token. El commit quedó guardado en el pod |
 | «No se pudo subir a GitHub… puedes reintentar» | Falla de red o de GitHub. Reintenta; el commit ya está hecho |
 | «Este proyecto no tiene un token de GitHub guardado para publicar.» | El proyecto fue archivado o su token se borró. Cambia el token en **Editar proyecto** |
