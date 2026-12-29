@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -12,6 +12,9 @@ import { packageDirs } from '../src/devtools/turn.js';
 let canSandbox = true;
 try {
   checkSandbox();
+  // The sandbox script turns each app's port into a socket with socat. Without it (the
+  // runners of GitHub do not have it) the app never answers and the test only times out.
+  if (spawnSync('socat', ['-V'], { stdio: 'ignore' }).status !== 0) canSandbox = false;
 } catch {
   canSandbox = false;
 }
